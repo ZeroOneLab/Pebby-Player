@@ -38,7 +38,10 @@ extern "C" {
 /* ================================================================
  *  通用基础功能
  * ================================================================ */
-#define APP_LOG_EN                      0               /**< @brief 日志服务使能 */
+
+/* ── 系统时钟 ── */
+#define APP_CLOCK_SYSCLK_HZ             84000000u       /**< @brief 产品期望主频（Hz，开机自检用；实际频率由 bsp_clock.c 的寄存器配置表决定） */
+#define APP_LOG_EN                      1               /**< @brief 日志服务使能 */
 #define APP_EVENT_EN                    0               /**< @brief 事件服务使能 */
 #define APP_SHELL_EN                    0               /**< @brief 调试终端使能 */
 #define APP_WDT_EN                      0               /**< @brief 看门狗服务使能 */
@@ -66,23 +69,12 @@ extern "C" {
 #define APP_IR_EN                       (APP_IR0_DEV_EN)        /**< @brief 红外遥控功能使能（自动聚合） */
 
 /* ── 按键 ── */
-#define APP_KEY_EN                      0               /**< @brief 按键功能使能（4 键一组） */
+#define APP_KEY_EN                      1               /**< @brief 按键功能使能（5 键一组） */
 #define APP_KEY0_DEV_NAME               "key0"          /**< @brief 按键0 设备注册名称 */
 #define APP_KEY1_DEV_NAME               "key1"          /**< @brief 按键1 设备注册名称 */
 #define APP_KEY2_DEV_NAME               "key2"          /**< @brief 按键2 设备注册名称 */
 #define APP_KEY3_DEV_NAME               "key3"          /**< @brief 按键3 设备注册名称 */
-#define APP_KEY4_DEV_NAME               "key4"          /**< @brief 按键3 设备注册名称 */
-
-
-/* ================================================================
- *  数字量输出功能
- * ================================================================ */
-/* ── 聚合 ── */
-#define APP_DOUT_EN                     (APP_LED0_DEV_EN)  /**< @brief 数字量输出使能（自动聚合） */
-
-/* ── LED0 ── */
-#define APP_LED0_DEV_EN                 0               /**< @brief LED0 指示灯使能 */
-#define APP_LED0_DEV_NAME               "led0"          /**< @brief LED0 指示灯设备注册名称 */
+#define APP_KEY4_DEV_NAME               "key4"          /**< @brief 按键4 设备注册名称 */
 
 
 /* ================================================================

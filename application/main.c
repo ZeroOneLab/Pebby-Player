@@ -1,13 +1,11 @@
-#include "stm32f4xx.h"
-
-//#include "app_main.h"
+#include "app_main.h"
 
 int main(void)
 {
-//	app_main();
-	
-    while (1) 
+    /* 应用入口：创建主任务并启动调度器（不返回） */
+    app_main();
+
+    while (1)
     {
-  
     }
 }

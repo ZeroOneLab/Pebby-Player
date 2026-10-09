@@ -7,6 +7,8 @@
  * 职责划分：引脚 / 时钟 / 中断 / 波特率等硬件事实全部硬编码在 BSP 配置表，
  *   换板只改表；调用方只传通道号。
  *
+ * 当前登记通道：仅 0 号（USART1，日志 / SHELL 共用），其余通道随驱动移植再登记。
+ *
  * 接收模型：
  *   - 默认轮询：bsp_uart_recv() 阻塞等 RXNE，按调用方时序收包；
  *   - 中断消费：bsp_uart_set_rx_hook() 注册回调，每收一个字节在 ISR 上下文回调。
@@ -15,8 +17,8 @@
  *   bsp_uart_init(0);                            // 轮询接收通道
  *   bsp_uart_recv(0, buf, size, 100);
  *
- *   bsp_uart_init(1);                            // 中断回调接收通道
- *   bsp_uart_set_rx_hook(1, on_uart_rx, NULL);   // on_uart_rx 每字节在 ISR 回调
+ *   bsp_uart_init(0);                            // 中断回调接收通道
+ *   bsp_uart_set_rx_hook(0, on_uart_rx, NULL);   // on_uart_rx 每字节在 ISR 回调
  */
 
 #ifndef BSP_UART_H
@@ -49,7 +51,7 @@ int bsp_uart_get_baud(uint8_t idx, uint32_t *out_baud);
  * @param   [in] idx:        串口通道号
  * @param   [in] data:       发送数据缓冲区
  * @param   [in] size:       发送字节数
- * @param   [in] timeout_ms: 每字节等待上限（ms）
+ * @param   [in] timeout_ms: 整包发送超时（ms，超时来源 = HAL_GetTick 的 DWT 毫秒 tick）
  * @retval  ERR_OK      成功
  * @retval  ERR_TIMEOUT 等待超时
  * @retval  ERR_PARAM   无效通道号 / 空洞 / 空指针
@@ -62,7 +64,7 @@ int bsp_uart_send(uint8_t idx, const uint8_t *data, uint16_t size,
  * @param   [in]  idx:        串口通道号
  * @param   [out] data:       接收数据缓冲区
  * @param   [in]  size:       期望接收字节数
- * @param   [in]  timeout_ms: 每字节等待上限
+ * @param   [in]  timeout_ms: 整包接收超时（ms，超时来源 = HAL_GetTick 的 DWT 毫秒 tick）
  * @retval  ERR_OK      收齐 size 字节
  * @retval  ERR_TIMEOUT 等待超时
  * @retval  ERR_PARAM   无效通道号 / 空洞 / 空指针

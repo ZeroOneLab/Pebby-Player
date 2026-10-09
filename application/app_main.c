@@ -56,6 +56,7 @@
 #include "board_config.h"               
 #include "bsp_delay.h"           
 #include "bsp_system.h"   
+#include "bsp_clock.h"   
 
 
 #if APP_SENSOR_SERVICE_EN
@@ -80,36 +81,23 @@
 #if APP_KEY_EN
 #include "key_dev.h"
 #if BOARD_KEY_GPIO_EN
-static key_gpio_t       s_key0, s_key1, s_key2, s_key3;
+static key_gpio_t       s_key0, s_key1, s_key2, s_key3, s_key4;
 #define APP_KEY_CREATE()  do { \
     key_gpio_create(&s_key0, APP_KEY0_DEV_NAME, BOARD_KEY_0_GPIO_IDX); \
     key_gpio_create(&s_key1, APP_KEY1_DEV_NAME, BOARD_KEY_1_GPIO_IDX); \
     key_gpio_create(&s_key2, APP_KEY2_DEV_NAME, BOARD_KEY_2_GPIO_IDX); \
     key_gpio_create(&s_key3, APP_KEY3_DEV_NAME, BOARD_KEY_3_GPIO_IDX); \
+    key_gpio_create(&s_key4, APP_KEY4_DEV_NAME, BOARD_KEY_4_GPIO_IDX); \
 } while(0)
 #endif
 #endif
 
 
-/* ── 数字量输出设备（LED/继电器/调光，输出方式由 board_config.h 开关选择） ── */
-#if APP_LED0_DEV_EN
-#if BOARD_LED_0_GPIO_EN
-#include "dout_dev.h"
-static dout_gpio_t      s_led0;
-#define APP_LED0_CREATE()  dout_gpio_create(&s_led0, APP_LED0_DEV_NAME, BOARD_LED_0_GPIO_IDX)
-#endif
-#endif
-
 /* ── 传感器设备 ── */
 
 /* ── 存储设备 ── */
 #if APP_FLASH0_DEV_EN
-#if BOARD_FLASH_SFUD_EN
-#include "flash_sfud.h"
-static flash_sfud_t     s_flash0;
-#define APP_FLASH0_CREATE()  flash_sfud_create(&s_flash0, APP_FLASH0_DEV_NAME, \
-                                                      BOARD_EXT_FLASH_0_SPI_SFUD_IDX)
-#elif BOARD_FLASH_INTERNAL_EN
+#if BOARD_FLASH_INTERNAL_EN
 #include "flash_internal.h"
 static flash_internal_t s_flash0;
 #define APP_FLASH0_CREATE()  flash_internal_create(&s_flash0, APP_FLASH0_DEV_NAME)
@@ -159,10 +147,9 @@ static const char *key_event_str(key_event_t ev)
 static void app_main_task(void *arg)
 {
     UNUSED(arg);
-    /* ================================================================
-     *  1. 系统层初始化
-     * ================================================================ */
-    bsp_system_init();
+
+    /* 系统层初始化（bsp_system_init + bsp_clock_init）已在 app_main() 内、
+       启动调度器之前完成：FreeRTOS 的 SysTick 重载值依赖最终主频 */
 
     /* ── USB 服务 ── */
 #if APP_USB_EN
@@ -185,27 +172,27 @@ static void app_main_task(void *arg)
 #endif
 
     os_svc_task_delay(500); /* 等待 USB 设备枚举完成，避免开机 LOG 丢失 */
+		
+#if APP_LOG_EN
+    log_svc_init();
+#endif
 
 #if APP_SHELL_EN
     shell_svc_init();
 #endif
 
-#if APP_LOG_EN
-    log_svc_init();
-#endif
-
     LOG_RAW("\r\n");
-    LOG_RAW("===============================================================\r\n");
-    LOG_RAW("                                                               \r\n");
-    LOG_RAW("       ########  #######          ####  #######  ########      \r\n");
-    LOG_RAW("            ##  ##     ##          ##  ##     ##    ##         \r\n");
-    LOG_RAW("           ##   ##     ##          ##  ##     ##    ##         \r\n");
-    LOG_RAW("          ##    ##     ## #######  ##  ##     ##    ##         \r\n");
-    LOG_RAW("         ##     ##     ##          ##  ##     ##    ##         \r\n");
-    LOG_RAW("        ##      ##     ##          ##  ##     ##    ##         \r\n");
-    LOG_RAW("       ########  #######          ####  #######     ##         \r\n");
-    LOG_RAW("                                                               \r\n");
-    LOG_RAW("===============================================================\r\n");
+    LOG_RAW("============================================================\r\n");
+    LOG_RAW("                                                            \r\n");
+    LOG_RAW("       ########  ######## ########  ########  ##    ##      \r\n");
+    LOG_RAW("       ##     ## ##       ##     ## ##     ##  ##  ##       \r\n");
+    LOG_RAW("       ##     ## ##       ##     ## ##     ##   ####        \r\n");
+    LOG_RAW("       ########  ######   ########  ########     ##         \r\n");
+    LOG_RAW("       ##        ##       ##     ## ##     ##    ##         \r\n");
+    LOG_RAW("       ##        ##       ##     ## ##     ##    ##         \r\n");
+    LOG_RAW("       ##        ######## ########  ########     ##         \r\n");
+    LOG_RAW("                                                            \r\n");
+    LOG_RAW("============================================================\r\n");
     LOG_RAW("  # 程序名称: ZO-IOT       \r\n");
     LOG_RAW("  # 固件版本: Ver %-8s     \r\n", APP_FIRMWARE_VERSION);
     LOG_RAW("  # 编译时间: %s %s        \r\n", __DATE__, __TIME__);
@@ -214,6 +201,18 @@ static void app_main_task(void *arg)
     LOG_RAW("\r\n");
     reset_reason_t reason = bsp_system_get_reset_reason();
     LOG_I("[BOOT] Reset Reason: %s ", bsp_system_get_reset_reason_str(reason));
+
+    /* ── 时钟树自证：实际频率 vs 产品期望值 ── */
+    {
+        bsp_clock_freq_t clk = bsp_clock_get_freq();
+        LOG_I("[BOOT] SYSCLK %lu Hz / HCLK %lu Hz / PCLK1 %lu Hz / PCLK2 %lu Hz",
+              (unsigned long)clk.sysclk, (unsigned long)clk.hclk,
+              (unsigned long)clk.pclk1, (unsigned long)clk.pclk2);
+        if (clk.sysclk != APP_CLOCK_SYSCLK_HZ) {
+            LOG_W("[BOOT] clock mismatch: expect %lu Hz",
+                  (unsigned long)APP_CLOCK_SYSCLK_HZ);
+        }
+    }
 
 #if APP_EVENT_EN
     event_svc_init();
@@ -236,12 +235,6 @@ static void app_main_task(void *arg)
 #endif
 
     /* ── 模拟采集（ADC） ── */
-
-
-    /* ── 人机交互设备 ── */
-#if APP_LED0_DEV_EN
-    APP_LED0_CREATE();
-#endif
 
 
     /* ── 按键设备 ── */
@@ -291,15 +284,6 @@ static void app_main_task(void *arg)
 
     LOG_I("[BOOT] all services started");
 
-#if APP_LED0_DEV_EN
-    LOG_I("[POST] %s on", APP_LED0_DEV_NAME);
-    dout_dev_on(&s_led0.base);
-    os_svc_task_delay(500);
-    LOG_I("[POST] %s off", APP_LED0_DEV_NAME);
-    dout_dev_off(&s_led0.base);
-    os_svc_task_delay(500);
-#endif
-
 #if APP_SENSOR_SERVICE_EN
     LOG_I("[POST] sensor selftest ...");
 #if APP_ENV0_DEV_EN
@@ -336,6 +320,7 @@ static void app_main_task(void *arg)
             key_scan(&s_key1.base, s_tick);
             key_scan(&s_key2.base, s_tick);
             key_scan(&s_key3.base, s_tick);
+            key_scan(&s_key4.base, s_tick);
         }
 #endif
 
@@ -359,15 +344,17 @@ static void app_main_task(void *arg)
             ev = key_get_event(&s_key3.base);
             if (ev != KEY_EVENT_NONE)
                 LOG_I("[KEY] %s event=%s", APP_KEY3_DEV_NAME, key_event_str(ev));
+
+            ev = key_get_event(&s_key4.base);
+            if (ev != KEY_EVENT_NONE)
+                LOG_I("[KEY] %s event=%s", APP_KEY4_DEV_NAME, key_event_str(ev));
         }
 #endif
 
 
-        /* ── 1000ms 周期（%1000）：LED0 闪烁 ── */
+        /* ── 1000ms 周期（%1000）：心跳日志 ── */
         if ((s_tick % 1000) == 0) {
-#if APP_LED0_DEV_EN
-            dout_dev_toggle(&s_led0.base);
-#endif
+            LOG_I("[HB] tick=%lu ms", (unsigned long)s_tick);
         }
 
         s_tick += 10;
@@ -383,10 +370,13 @@ void app_main(void)
 {
     os_task_handle_t task;
 
+    bsp_system_init();      /* HAL 库引导 + DWT 毫秒时基 */
+    bsp_clock_init();       /* 按 bsp_clock.c 的配置表把 RCC 写成目标主频 */
+
     task = os_svc_task_create("app_main",
                           app_main_task,
                           NULL,
-                          640,
+                          512,
                           OS_PRIO_NORMAL);
     if (!task) {
         LOG_E("app_main task create failed");

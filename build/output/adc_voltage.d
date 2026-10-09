@@ -1,9 +1,0 @@
-..\..\build\output\adc_voltage.o: ..\..\framework\drivers\sensor\adc_voltage\adc_voltage.c
-..\..\build\output\adc_voltage.o: ..\..\framework\drivers\sensor\adc_voltage\adc_voltage.h
-..\..\build\output\adc_voltage.o: ..\..\framework\drivers\sensor\adc_voltage\../sensor_dev.h
-..\..\build\output\adc_voltage.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdint.h
-..\..\build\output\adc_voltage.o: ..\..\framework\include\common.h
-..\..\build\output\adc_voltage.o: ..\..\framework\services\log\log_svc.h
-..\..\build\output\adc_voltage.o: ..\..\framework\services\os\os_svc.h
-..\..\build\output\adc_voltage.o: ..\..\board\bsp\bsp_adc.h
-..\..\build\output\adc_voltage.o: ..\..\framework\include\error_code.h

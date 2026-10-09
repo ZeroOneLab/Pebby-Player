@@ -1,11 +1,13 @@
 /**
  * @file    bsp_system.h
- * @brief   芯片系统级控制 —— 复位 / 低功耗 / 系统状态
+ * @brief   芯片系统级控制 —— 库引导 / 时基 / 复位 / 系统状态
  *
- * NVIC_SystemReset、__NOP 等 CMSIS/HAL 操作的薄封装，
+ * HAL_Init、NVIC_SystemReset、__NOP 等 CMSIS/HAL 操作的薄封装，
  * 隔离上层应用对芯片型号的依赖。
  *
- * 未来扩展：进入低功耗模式、MPU 配置、系统时钟状态查询等。
+ * 时基归属：DWT 毫秒 tick 是本模块的时间源，并接管 HAL_GetTick()，
+ * 使 HAL 的阻塞式超时与项目时基同源，SysTick 则完全归 FreeRTOS。
+ * 时钟树（RCC 寄存器配置）不在本模块，见 bsp_clock.h。
  */
 
 #ifndef BSP_SYSTEM_H
@@ -76,17 +78,19 @@ uint32_t bsp_system_get_tick_ms(void);
 uint32_t bsp_system_get_run_time_counter(void);
 
 /**
- * @brief   系统引导初始化：DWT 时基 + 释放 JTAG 引脚
+ * @brief   系统引导初始化：HAL 库引导 + DWT 毫秒时基
  * @retval  无
- * @note    必须在首次查询 tick / 使用 bsp_delay / 初始化复用 JTAG 引脚前调用一次。
- *          内部调用 bsp_system_tick_init()，并关闭 JTAG-DP（保留 SWD）。
+ * @note    必须在首次查询 tick / 使用 bsp_delay / 配置时钟树（bsp_clock_init）
+ *          / 启动调度器前调用一次。
+ *          内部执行 HAL_Init() 与 bsp_system_tick_init()；
+ *          F4 无 AFIO，PA15/PB3/PB4 作普通 GPIO 时直接配置即可，无需释放 JTAG。
  */
 void bsp_system_init(void);
 
 /**
  * @brief   初始化 DWT 周期计数（毫秒 tick 时间源，与 RTOS SysTick 无关）
  * @retval  无
- * @note    标准库无 HAL 时基：bsp_system_get_tick_ms() 与 bsp_delay_*()
+ * @note    bsp_system_get_tick_ms() / bsp_delay_*() / 被接管的 HAL_GetTick()
  *          均依赖本函数使能 DWT；名义频率取 board_config.h 的 BOARD_SYSTEM_TICK_HZ。
  *          FreeRTOS 的 SysTick 频率自行管理，互不影响。
  */

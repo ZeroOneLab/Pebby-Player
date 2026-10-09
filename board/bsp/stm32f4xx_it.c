@@ -23,6 +23,9 @@
 /* USER CODE BEGIN Includes */
 #include "FreeRTOS.h"
 #include "task.h"
+
+#define LOG_TAG "stm32f4xx_it"
+#include "log_svc.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -88,7 +91,7 @@ void NMI_Handler(void)
 void HardFault_Handler(void)
 {
   /* USER CODE BEGIN HardFault_IRQn 0 */
-
+  LOG_E("HardFault_Handler!");
   /* USER CODE END HardFault_IRQn 0 */
   while (1)
   {

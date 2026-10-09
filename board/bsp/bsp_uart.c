@@ -1,65 +1,53 @@
 /**
  * @file    bsp_uart.c
- * @brief   BSP 层 UART 实现（STM32F103 / 标准外设库）—— 多通道收发
+ * @brief   BSP 层 UART 实现（STM32F401RE / HAL）—— 多通道收发
  *
  * 通道配置表 s_ch[] 是本文件核心：将逻辑通道号绑定到具体 USART / 引脚 / 波特率。
- * 上层只感知逻辑通道号（如 BOARD_SHELL_0_UART_IDX、BOARD_LOG_0_UART_IDX），不感知硬件细节。
+ * 上层只感知逻辑通道号（如 BOARD_LOG_0_UART_IDX），不感知硬件细节。
+ * 当前仅登记通道 0（USART1，日志 / SHELL 共用），其余通道随驱动移植再登记。
  *
  * 接收模型：默认轮询（bsp_uart_recv 阻塞等 RXNE）；需要中断逐字节消费的通道
  * 经 bsp_uart_set_rx_hook() 注册回调，BSP 仅在注册回调后使能该通道 RXNE 中断。
+ * 中断入口（USARTx_IRQHandler）按项目惯例定义在本文件。
  */
 
 #include "bsp_uart.h"
 
-#include "stm32f10x.h"
-#include "stm32f10x_gpio.h"
-#include "stm32f10x_rcc.h"
-#include "stm32f10x_usart.h"
-#include "misc.h"
-#include "error_code.h"
-#include "common.h"
-
 #include "board_config.h"
-#include "bsp_system.h"
+#include "error_code.h"
+
+#include "stm32f4xx_hal.h"
 
 /* ================================================================
- *  通道配置表（逻辑通道 → 硬件 USART / 引脚 / 波特率）
+ *  通道配置表（逻辑通道 → 硬件 USART / 引脚 / 复用号 / 波特率）
  *  硬件绑定与通道级配置集中在本表：改配置只改本表，再重新调用 bsp_uart_init()。
  *  时钟使能 / 中断号属死的硬件事实，由文件内 helper 按外设穷举，不入表；
- *  表含运行时状态（接收回调），存放于 RAM。
+ *  表含运行时状态（HAL 句柄 / 接收回调），存放于 RAM。
  * ================================================================ */
 
 typedef struct {
-    USART_TypeDef *usart;    /**< 硬件 USART 指针                  */
-    GPIO_TypeDef  *tx_port;  /**< TX 端口                          */
-    uint16_t       tx_pin;   /**< TX 引脚                          */
-    GPIO_TypeDef  *rx_port;  /**< RX 端口                          */
-    uint16_t       rx_pin;   /**< RX 引脚                          */
-    uint32_t       baud;     /**< 波特率                           */
+    USART_TypeDef      *usart;    /**< 硬件 USART 指针                  */
+    UART_HandleTypeDef  hdl;      /**< HAL 句柄（运行期状态随表常驻）   */
+    GPIO_TypeDef       *tx_port;  /**< TX 端口                          */
+    uint16_t            tx_pin;   /**< TX 引脚                          */
+    uint8_t             tx_af;    /**< TX 复用功能号                    */
+    GPIO_TypeDef       *rx_port;  /**< RX 端口                          */
+    uint16_t            rx_pin;   /**< RX 引脚                          */
+    uint8_t             rx_af;    /**< RX 复用功能号                    */
+    uint32_t            baud;     /**< 波特率                           */
     /* ── 运行时状态（回调/参数与 ISR 共享，声明 volatile） ── */
     bsp_uart_rx_hook_t volatile rx_hook;  /**< 接收回调（NULL=轮询消费）    */
     void *volatile               rx_arg;  /**< 接收回调参数                 */
     uint8_t                      inited;  /**< 已初始化（中断使能切换判断） */
 } uart_ch_t;
 
+/* 通道 0 = USART1：BOARD_LOG_0_UART_IDX 与 BOARD_SHELL_0_UART_IDX 同值，共用本通道 */
 static uart_ch_t s_ch[] = {
-    [BOARD_SHELL_0_UART_IDX] = {
+    [BOARD_LOG_0_UART_IDX] = {
         .usart = USART1,
-        .tx_port = GPIOA, .tx_pin = GPIO_Pin_9,
-        .rx_port = GPIOA, .rx_pin = GPIO_Pin_10,
-        .baud = 115200u, 
-    },
-    [BOARD_ESP8266_0_UART_IDX] = {
-        .usart = USART3,
-        .tx_port = GPIOB, .tx_pin = GPIO_Pin_10,
-        .rx_port = GPIOB, .rx_pin = GPIO_Pin_11,
-        .baud = 115200u,   /* ESP8266，115200bps */
-    },
-    [BOARD_RS485_0_UART_IDX] = {
-        .usart = USART2,
-        .tx_port = GPIOA, .tx_pin = GPIO_Pin_2,
-        .rx_port = GPIOA, .rx_pin = GPIO_Pin_3,
-        .baud = 4800u,  
+        .tx_port = GPIOA, .tx_pin = GPIO_PIN_9,  .tx_af = GPIO_AF7_USART1,
+        .rx_port = GPIOA, .rx_pin = GPIO_PIN_10, .rx_af = GPIO_AF7_USART1,
+        .baud = 1000000u,
     },
 };
 
@@ -69,33 +57,28 @@ static uart_ch_t s_ch[] = {
  *  内部辅助
  * ================================================================ */
 
-/* 使能 USART 外设时钟：USART1 在 APB2，其余在 APB1 */
+/* 使能 USART 外设时钟：USART1 / USART6 在 APB2，USART2 在 APB1 */
 static void bsp_uart_clock_enable(USART_TypeDef *usart)
 {
-    if      (usart == USART1) RCC_APB2PeriphClockCmd(RCC_APB2Periph_USART1, ENABLE);
-    else if (usart == USART2) RCC_APB1PeriphClockCmd(RCC_APB1Periph_USART2, ENABLE);
-    else if (usart == USART3) RCC_APB1PeriphClockCmd(RCC_APB1Periph_USART3, ENABLE);
-    else if (usart == UART4)  RCC_APB1PeriphClockCmd(RCC_APB1Periph_UART4,  ENABLE);
-    else if (usart == UART5)  RCC_APB1PeriphClockCmd(RCC_APB1Periph_UART5,  ENABLE);
+    if      (usart == USART1) __HAL_RCC_USART1_CLK_ENABLE();
+    else if (usart == USART2) __HAL_RCC_USART2_CLK_ENABLE();
+    else if (usart == USART6) __HAL_RCC_USART6_CLK_ENABLE();
 }
 
-/* 使能 GPIO 端口时钟：所有 GPIO 均在 APB2 */
+/* 使能 GPIO 端口时钟：F4 存在的 GPIO 口（A/B/C/H）均在 AHB1 */
 static void bsp_uart_gpio_clock_enable(GPIO_TypeDef *port)
 {
-    if      (port == GPIOA) RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOA, ENABLE);
-    else if (port == GPIOB) RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOB, ENABLE);
-    else if (port == GPIOC) RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOC, ENABLE);
-    else if (port == GPIOD) RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOD, ENABLE);
-    else if (port == GPIOE) RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOE, ENABLE);
+    if      (port == GPIOA) __HAL_RCC_GPIOA_CLK_ENABLE();
+    else if (port == GPIOB) __HAL_RCC_GPIOB_CLK_ENABLE();
+    else if (port == GPIOC) __HAL_RCC_GPIOC_CLK_ENABLE();
+    else if (port == GPIOH) __HAL_RCC_GPIOH_CLK_ENABLE();
 }
 
 /* 返回 USART 中断号：按外设穷举映射 */
 static IRQn_Type bsp_uart_irqn(USART_TypeDef *usart)
 {
     if      (usart == USART2) return USART2_IRQn;
-    else if (usart == USART3) return USART3_IRQn;
-    else if (usart == UART4)  return UART4_IRQn;
-    else if (usart == UART5)  return UART5_IRQn;
+    else if (usart == USART6) return USART6_IRQn;
     return USART1_IRQn;
 }
 
@@ -114,40 +97,39 @@ int bsp_uart_init(uint8_t idx)
     bsp_uart_gpio_clock_enable(s_ch[idx].rx_port);
     bsp_uart_clock_enable(s_ch[idx].usart);
 
-    /* ── GPIO：TX = 复用推挽，RX = 浮空输入（默认串口引脚）── */
+    /* ── GPIO：TX / RX 均为复用推挽，复用功能号由表给出（F4 引脚复用靠 AFR）── */
     GPIO_InitTypeDef gpio;
-    gpio.GPIO_Pin   = s_ch[idx].tx_pin;
-    gpio.GPIO_Speed = GPIO_Speed_50MHz;
-    gpio.GPIO_Mode  = GPIO_Mode_AF_PP;
-    GPIO_Init(s_ch[idx].tx_port, &gpio);
+    gpio.Mode      = GPIO_MODE_AF_PP;
+    gpio.Pull      = GPIO_NOPULL;
+    gpio.Speed     = GPIO_SPEED_FREQ_VERY_HIGH;
 
-    gpio.GPIO_Pin  = s_ch[idx].rx_pin;
-    gpio.GPIO_Mode = GPIO_Mode_IN_FLOATING;
-    GPIO_Init(s_ch[idx].rx_port, &gpio);
+    gpio.Pin       = s_ch[idx].tx_pin;
+    gpio.Alternate = s_ch[idx].tx_af;
+    HAL_GPIO_Init(s_ch[idx].tx_port, &gpio);
+
+    gpio.Pin       = s_ch[idx].rx_pin;
+    gpio.Alternate = s_ch[idx].rx_af;
+    HAL_GPIO_Init(s_ch[idx].rx_port, &gpio);
 
     /* ── USART：8N1、收发使能、无流控（波特率取通道表） ── */
-    USART_InitTypeDef usart_cfg;
-    usart_cfg.USART_BaudRate            = s_ch[idx].baud;
-    usart_cfg.USART_WordLength          = USART_WordLength_8b;
-    usart_cfg.USART_StopBits            = USART_StopBits_1;
-    usart_cfg.USART_Parity              = USART_Parity_No;
-    usart_cfg.USART_Mode                = USART_Mode_Rx | USART_Mode_Tx;
-    usart_cfg.USART_HardwareFlowControl = USART_HardwareFlowControl_None;
-    USART_Init(s_ch[idx].usart, &usart_cfg);
-    USART_Cmd(s_ch[idx].usart, ENABLE);
+    s_ch[idx].hdl.Instance          = s_ch[idx].usart;
+    s_ch[idx].hdl.Init.BaudRate     = s_ch[idx].baud;
+    s_ch[idx].hdl.Init.WordLength   = UART_WORDLENGTH_8B;
+    s_ch[idx].hdl.Init.StopBits     = UART_STOPBITS_1;
+    s_ch[idx].hdl.Init.Parity       = UART_PARITY_NONE;
+    s_ch[idx].hdl.Init.Mode         = UART_MODE_TX_RX;
+    s_ch[idx].hdl.Init.HwFlowCtl    = UART_HWCONTROL_NONE;
+    s_ch[idx].hdl.Init.OverSampling = UART_OVERSAMPLING_16;
+    if (HAL_UART_Init(&s_ch[idx].hdl) != HAL_OK)
+        return ERR_FAIL;
 
-    /* ── NVIC：RXNE 中断（优先级 10，≥5 可安全调用 FreeRTOS ISR API）── */
-    NVIC_PriorityGroupConfig(NVIC_PriorityGroup_4);   /* 幂等，与 FreeRTOS 一致 */
-    NVIC_InitTypeDef nvic;
-    nvic.NVIC_IRQChannel                   = (uint8_t)bsp_uart_irqn(s_ch[idx].usart);
-    nvic.NVIC_IRQChannelPreemptionPriority = 10;
-    nvic.NVIC_IRQChannelSubPriority        = 0;
-    nvic.NVIC_IRQChannelCmd                = ENABLE;
-    NVIC_Init(&nvic);
+    /* ── NVIC：RXNE 中断（优先级 10，落在 FreeRTOS"安全区"5~15，可安全调用 ISR API）── */
+    HAL_NVIC_SetPriority(bsp_uart_irqn(s_ch[idx].usart), 10, 0);
+    HAL_NVIC_EnableIRQ(bsp_uart_irqn(s_ch[idx].usart));
 
     /* 有接收回调才使能 RXNE 中断；无回调 = 留给 bsp_uart_recv 轮询消费 */
-    USART_ITConfig(s_ch[idx].usart, USART_IT_RXNE,
-                   s_ch[idx].rx_hook ? ENABLE : DISABLE);
+    if (s_ch[idx].rx_hook)
+        __HAL_UART_ENABLE_IT(&s_ch[idx].hdl, UART_IT_RXNE);
 
     s_ch[idx].inited = 1;
     return ERR_OK;
@@ -163,7 +145,10 @@ int bsp_uart_set_rx_hook(uint8_t idx, bsp_uart_rx_hook_t hook, void *arg)
 
     /* 已初始化则立即切换中断使能；未初始化由 init 按钩子状态处理 */
     if (s_ch[idx].inited) {
-        USART_ITConfig(s_ch[idx].usart, USART_IT_RXNE, hook ? ENABLE : DISABLE);
+        if (hook)
+            __HAL_UART_ENABLE_IT(&s_ch[idx].hdl, UART_IT_RXNE);
+        else
+            __HAL_UART_DISABLE_IT(&s_ch[idx].hdl, UART_IT_RXNE);
     }
     return ERR_OK;
 }
@@ -177,18 +162,6 @@ int bsp_uart_get_baud(uint8_t idx, uint32_t *out_baud)
     return ERR_OK;
 }
 
-/* 等待 USART 标志置位 */
-static int uart_wait_flag(USART_TypeDef *usart, uint16_t flag, uint32_t timeout_ms)
-{
-    uint32_t deadline = bsp_system_get_tick_ms() + timeout_ms;
-
-    while (USART_GetFlagStatus(usart, flag) == RESET) {
-        if ((int32_t)(deadline - bsp_system_get_tick_ms()) <= 0)
-            return ERR_TIMEOUT;
-    }
-    return ERR_OK;
-}
-
 int bsp_uart_send(uint8_t idx, const uint8_t *data, uint16_t size,
                   uint32_t timeout_ms)
 {
@@ -196,17 +169,8 @@ int bsp_uart_send(uint8_t idx, const uint8_t *data, uint16_t size,
     if (data == NULL) return ERR_PARAM;
     if (size == 0U) return ERR_OK;
 
-    USART_TypeDef *usart = s_ch[idx].usart;
-
-    /* 逐字节等 TXE 再写 DR */
-    for (uint16_t i = 0; i < size; i++) {
-        if (uart_wait_flag(usart, USART_FLAG_TXE, timeout_ms) != ERR_OK)
-            return ERR_TIMEOUT;
-        USART_SendData(usart, data[i]);
-    }
-
-    /* 等 TC：确保最后一个字节真正发出（发送完成后串口处于空闲） */
-    if (uart_wait_flag(usart, USART_FLAG_TC, timeout_ms) != ERR_OK)
+    /* 阻塞发送；超时来源 = HAL_GetTick()（bsp_system 接管的 DWT 毫秒 tick） */
+    if (HAL_UART_Transmit(&s_ch[idx].hdl, (uint8_t *)data, size, timeout_ms) != HAL_OK)
         return ERR_TIMEOUT;
 
     return ERR_OK;
@@ -219,19 +183,15 @@ int bsp_uart_recv(uint8_t idx, uint8_t *data, uint16_t size,
     if (data == NULL) return ERR_PARAM;
     if (size == 0U) return ERR_OK;
 
-    USART_TypeDef *usart = s_ch[idx].usart;
+    /* 阻塞接收；超时来源 = HAL_GetTick()（bsp_system 接管的 DWT 毫秒 tick） */
+    if (HAL_UART_Receive(&s_ch[idx].hdl, data, size, timeout_ms) != HAL_OK)
+        return ERR_TIMEOUT;
 
-    /* 逐字节等 RXNE 再读 DR（读 DR 自动清 RXNE） */
-    for (uint16_t i = 0; i < size; i++) {
-        if (uart_wait_flag(usart, USART_FLAG_RXNE, timeout_ms) != ERR_OK)
-            return ERR_TIMEOUT;
-        data[i] = (uint8_t)(USART_ReceiveData(usart) & 0xFF);
-    }
     return ERR_OK;
 }
 
 /* ================================================================
- *  串口中断处理
+ *  串口中断处理（中断入口按项目惯例定义在 bsp 模块内）
  * ================================================================ */
 
 /* 中断内分发：把收到的字节交给通道已注册的回调 */
@@ -244,36 +204,12 @@ static void uart_rx_dispatch(uint8_t idx, uint8_t byte)
 
 void USART1_IRQHandler(void)
 {
-    if (USART_GetITStatus(USART1, USART_IT_RXNE) != RESET) {
-        uint8_t byte = (uint8_t)(USART_ReceiveData(USART1) & 0xFF);
-        uart_rx_dispatch(BOARD_SHELL_0_UART_IDX, byte);
+    if (__HAL_UART_GET_FLAG(&s_ch[BOARD_LOG_0_UART_IDX].hdl, UART_FLAG_RXNE)) {
+        uint8_t byte = (uint8_t)(s_ch[BOARD_LOG_0_UART_IDX].hdl.Instance->DR & 0xFF);
+        uart_rx_dispatch(BOARD_LOG_0_UART_IDX, byte);
     }
     /* ORE 清标志（读 SR 再读 DR）：仅清标志不处理数据，防止溢出后中断重复触发 */
-    if (USART_GetFlagStatus(USART1, USART_FLAG_ORE) != RESET) {
-        (void)USART_ReceiveData(USART1);
-    }
-}
-
-void USART2_IRQHandler(void)
-{
-    if (USART_GetITStatus(USART2, USART_IT_RXNE) != RESET) {
-        uint8_t byte = (uint8_t)(USART_ReceiveData(USART2) & 0xFF);
-        uart_rx_dispatch(BOARD_RS485_0_UART_IDX, byte);
-    }
-    /* ORE 清标志（读 SR 再读 DR）：仅清标志不处理数据，防止溢出后中断重复触发 */
-    if (USART_GetFlagStatus(USART2, USART_FLAG_ORE) != RESET) {
-        (void)USART_ReceiveData(USART2);
-    }
-}
-
-void USART3_IRQHandler(void)
-{
-    if (USART_GetITStatus(USART3, USART_IT_RXNE) != RESET) {
-        uint8_t byte = (uint8_t)(USART_ReceiveData(USART3) & 0xFF);
-        uart_rx_dispatch(BOARD_ESP8266_0_UART_IDX, byte);
-    }
-    /* ORE 清标志（读 SR 再读 DR）：仅清标志不处理数据，防止溢出后中断重复触发 */
-    if (USART_GetFlagStatus(USART3, USART_FLAG_ORE) != RESET) {
-        (void)USART_ReceiveData(USART3);
+    if (__HAL_UART_GET_FLAG(&s_ch[BOARD_LOG_0_UART_IDX].hdl, UART_FLAG_ORE)) {
+        __HAL_UART_CLEAR_OREFLAG(&s_ch[BOARD_LOG_0_UART_IDX].hdl);
     }
 }

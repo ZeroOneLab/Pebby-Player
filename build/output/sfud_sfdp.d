@@ -1,9 +1,0 @@
-..\..\build\output\sfud_sfdp.o: ..\..\framework\middleware\SFUD\sfud\src\sfud_sfdp.c
-..\..\build\output\sfud_sfdp.o: ..\..\framework\middleware\SFUD\sfud\inc\sfud.h
-..\..\build\output\sfud_sfdp.o: ..\..\framework\middleware\SFUD\sfud\inc\sfud_def.h
-..\..\build\output\sfud_sfdp.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdio.h
-..\..\build\output\sfud_sfdp.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdlib.h
-..\..\build\output\sfud_sfdp.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdint.h
-..\..\build\output\sfud_sfdp.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdbool.h
-..\..\build\output\sfud_sfdp.o: ..\..\framework\middleware\SFUD\sfud\inc\sfud_cfg.h
-..\..\build\output\sfud_sfdp.o: ..\..\framework\middleware\SFUD\sfud\inc\sfud_flash_def.h

@@ -1,0 +1,6 @@
+# ── 构建产物（保留目录，忽略内容） ──
+# Keil 生成的目标文件 / 映像 / 列表 / 映射等一律不入版本库
+build/output/*
+build/listing/*
+!build/output/.gitkeep
+!build/listing/.gitkeep

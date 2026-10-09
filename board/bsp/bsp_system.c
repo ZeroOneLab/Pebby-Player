@@ -1,6 +1,12 @@
 /**
  * @file    bsp_system.c
- * @brief   芯片系统级控制实现
+ * @brief   芯片系统级控制实现（STM32F401RE / HAL）
+ *
+ * 本模块负责「库引导 + 时基 + 系统状态」：
+ *   - bsp_system_init()：HAL 库引导（HAL_Init）+ DWT 毫秒时基
+ *   - HAL 时基接管：HAL_GetTick() 统一走 DWT（SysTick 完全归 FreeRTOS）
+ *   - 复位原因 / 芯片唯一 ID / VTOR / SRAM 查询 / 软复位 / HardFault 诊断
+ * 时钟树不在本模块（见 bsp_clock.c）。
  */
 
 #include "bsp_system.h"
@@ -8,11 +14,8 @@
 #define LOG_TAG "bsp_system"
 #include "log_svc.h"
 
-#include "board_config.h"         
-#include "stm32f10x.h"     
-#include "stm32f10x_rcc.h" 
-#include "stm32f10x_gpio.h"
-#include "bsp_dwt.h"       
+#include "board_config.h"
+#include "stm32f4xx_hal.h"
 #include "bsp_uart.h"
 
 #include "FreeRTOS.h"
@@ -26,10 +29,10 @@ static char g_chip_id[24 + 1];
 const char *bsp_system_get_chip_id(void)
 {
     memset(g_chip_id, 0, sizeof(g_chip_id));
-    #define CHIP_UID_WORD0_ADDR 0x1FFFF7E8U // STM32F10x 系列芯片唯一 ID 地址（96 位）
-    uint32_t uuid1 = *((uint32_t *)(CHIP_UID_WORD0_ADDR));
-    uint32_t uuid2 = *((uint32_t *)(CHIP_UID_WORD0_ADDR + 4));
-    uint32_t uuid3 = *((uint32_t *)(CHIP_UID_WORD0_ADDR + 8));
+    /* STM32F401xE 芯片唯一 ID 基地址（96 位，UID_BASE 见 stm32f401xe.h） */
+    uint32_t uuid1 = *((uint32_t *)(UID_BASE));
+    uint32_t uuid2 = *((uint32_t *)(UID_BASE + 4));
+    uint32_t uuid3 = *((uint32_t *)(UID_BASE + 8));
     snprintf(g_chip_id, sizeof(g_chip_id), "%08X%08X%08X", uuid1, uuid2, uuid3);
     return g_chip_id;
 }
@@ -69,22 +72,22 @@ const char *bsp_system_get_reset_reason_str(reset_reason_t reason)
 
 reset_reason_t bsp_system_get_reset_reason(void)
 {
-    uint32_t csr = RCC->CSR;
     reset_reason_t reason;
 
     /* 芯片寄存器 → 通用语义映射（换芯片只改此处）。
-       注：STM32F103 中等密度无 BORRSTF（欠压复位标志），故无 BROWNOUT 分支 */
-    if      (csr & RCC_CSR_IWDGRSTF)  reason = RESET_REASON_IWDG;
-    else if (csr & RCC_CSR_WWDGRSTF)  reason = RESET_REASON_WWDG;
-    else if (csr & RCC_CSR_SFTRSTF)   reason = RESET_REASON_SOFTWARE;
-    else if (csr & RCC_CSR_PINRSTF)   reason = RESET_REASON_PIN;
-    else if (csr & RCC_CSR_PORRSTF)   reason = RESET_REASON_POWER_ON;
-    else if (csr & RCC_CSR_LPWRRSTF)  reason = RESET_REASON_LOW_POWER;
-    else                              reason = RESET_REASON_UNKNOWN;
+       注：STM32F4 七类复位标志齐全，F1 时代缺的 BORRSTF（欠压复位）在此有效 */
+    if      (__HAL_RCC_GET_FLAG(RCC_FLAG_BORRST))  reason = RESET_REASON_BROWNOUT;
+    else if (__HAL_RCC_GET_FLAG(RCC_FLAG_IWDGRST)) reason = RESET_REASON_IWDG;
+    else if (__HAL_RCC_GET_FLAG(RCC_FLAG_WWDGRST)) reason = RESET_REASON_WWDG;
+    else if (__HAL_RCC_GET_FLAG(RCC_FLAG_SFTRST))  reason = RESET_REASON_SOFTWARE;
+    else if (__HAL_RCC_GET_FLAG(RCC_FLAG_PINRST))  reason = RESET_REASON_PIN;
+    else if (__HAL_RCC_GET_FLAG(RCC_FLAG_PORRST))  reason = RESET_REASON_POWER_ON;
+    else if (__HAL_RCC_GET_FLAG(RCC_FLAG_LPWRRST)) reason = RESET_REASON_LOW_POWER;
+    else                                           reason = RESET_REASON_UNKNOWN;
 
-    /* 清除所有复位标志（RCC_ClearFlag 写 RMVF 位），避免下次启动误判 */
-    RCC_ClearFlag();
-    
+    /* 清除所有复位标志（写 RCC_CSR 的 RMVF 位），避免下次启动误判 */
+    __HAL_RCC_CLEAR_RESET_FLAGS();
+
     return reason;
 }
 
@@ -104,34 +107,47 @@ uint32_t bsp_system_get_sram_base(void)
 
 uint32_t bsp_system_get_sram_size(void)
 {
-    return 20u * 1024u;  /* STM32F103C8: 20KB SRAM */
+    return BOARD_RAM_SIZE;
 }
 
 /* ================================================================
- *  系统引导初始化（app_main 最先调用）
+ *  HAL 时基接管
+ *
+ *  HAL 的阻塞式超时（HAL_UART_Transmit / HAL_RCC_OscConfig 等）统一走 DWT 毫秒 tick：
+ *  SysTick 完全归 FreeRTOS（port.c 按 configCPU_CLOCK_HZ 自行配置重载值），
+ *  不再依赖 HAL 的 uwTick，避免"两套 1ms 时基互相覆盖"。
+ *  前置条件：bsp_system_init() 已调用；DWT 未使能时返回 0（超时判断不成立）。
+ * ================================================================ */
+
+uint32_t HAL_GetTick(void)
+{
+    return bsp_system_get_tick_ms();
+}
+
+/* ================================================================
+ *  系统引导初始化（必须在时钟树配置与启动调度器之前调用）
  * ================================================================ */
 
 /**
- * @brief   系统级引导初始化：DWT 时基 + 释放 JTAG 引脚
+ * @brief   系统级引导初始化：HAL 库引导 + DWT 毫秒时基
  * @retval  无
- * @note    必须在首次查询 tick / 使用 bsp_delay / 初始化复用 JTAG 引脚前调用一次。
- *          JTAG 释放：SWJ_CFG=010（JTAG-DP 关、SW-DP 开，SWD 调试保留），
- *          释放 PA15/PB3/PB4 供普通 GPIO / 外设复用（本板均改作他用）。
- *          直接读改写 AFIO->MAPR，只动 SWJ_CFG 字段，不影响其他重映射位。
+ * @note    HAL_Init()：Cache / NVIC 优先级分组 / 弱 MSP；
+ *          随后使能 DWT 时基（HAL 的 HSE 起振超时、bsp_delay、日志时间戳都依赖它）。
+ *          调用顺序：bsp_system_init() → bsp_clock_init() → 启动调度器。
  */
 void bsp_system_init(void)
 {
+    /* ── HAL 库引导 ── */
+    HAL_Init();
+
     /* ── DWT 周期计数时基（毫秒 tick 时间源） ── */
     bsp_system_tick_init();
-    
-    RCC_APB2PeriphClockCmd(RCC_APB2Periph_AFIO, ENABLE);
-    GPIO_PinRemapConfig(GPIO_Remap_SWJ_JTAGDisable, ENABLE);
 }
 
 /* ================================================================
- *  DWT 周期计数 → 毫秒 tick（标准库无 HAL_GetTick，用 DWT 替代）
+ *  DWT 周期计数 → 毫秒 tick（HAL 时基由本模块接管，不用 HAL_InitTick）
  *
- *  DWT->CYCCNT 为 32 位（72MHz 下约 59.6s 回绕一次）、复位值随机：
+ *  DWT->CYCCNT 为 32 位（84MHz 下约 51.1s 回绕一次）、复位值随机：
  *  用 64 位相位累加器做回绕补偿保证毫秒单调递增；基准由 bsp_system_tick_init
  *  在清零 CYCCNT 后显式锚定，时间从 0 起（毫秒约 49.7 天后溢出，可接受）。
  *  供超时检测、日志时间戳、bsp_delay_*（同源）使用。
@@ -189,8 +205,8 @@ uint32_t bsp_system_get_run_time_counter(void)
     uint64_t cycles = s_tick_cycles;
     __set_PRIMASK(primask);
 
-    /* 72MHz >> 16 ≈ 1.1kHz：分辨率 0.9ms（tick 的 11 倍），
-       32 位回绕周期 ≈ 45 天，任何统计窗口内不会回绕 */
+    /* 84MHz >> 16 ≈ 1.28kHz：分辨率 0.78ms，32 位回绕周期 ≈ 38 天，
+       任何统计窗口内不会回绕 */
     cnt = (uint32_t)(cycles >> 16);
     return cnt;
 }
@@ -198,9 +214,8 @@ uint32_t bsp_system_get_run_time_counter(void)
 /**
  * @brief   初始化 DWT 周期计数（毫秒 tick 时间源，与 RTOS SysTick 无关）
  * @retval  无
- * @note    标准库无 HAL 时基，tick 由 DWT 提供：bsp_system_get_tick_ms() /
- *          bsp_delay_us() 均依赖此处使能 DWT（TRCENA + CYCCNTENA）。
- *          名义频率取 board_config.h 的 BOARD_SYSTEM_TICK_HZ（仅日志）。
+ * @note    HAL 时基由本模块接管（HAL_GetTick → bsp_system_get_tick_ms），
+ *          故 SysTick 只服务 FreeRTOS；bsp_delay_us() 亦依赖此处使能 DWT。
  *          FreeRTOS 的 SysTick 频率由 configTICK_RATE_HZ 自行管理，互不影响。
  */
 void bsp_system_tick_init(void)
@@ -219,20 +234,10 @@ void bsp_system_tick_init(void)
     s_tick_last_cyccnt = DWT->CYCCNT;
     s_tick_first       = 0;
     __set_PRIMASK(primask);
-
-    RCC_ClocksTypeDef clk;
-    RCC_GetClocksFreq(&clk);
-    // LOG_I("sys tick ready: %lu Hz",
-    //       (unsigned long)BOARD_SYSTEM_TICK_HZ);
-    // LOG_I("core %lu MHz, HSE %lu MHz, PCLK1 %lu MHz, PCLK2 %lu MHz",
-    //       (unsigned long)(SystemCoreClock / 1000000U),
-    //       (unsigned long)(BOARD_HSE_HZ / 1000000U),
-    //       (unsigned long)(clk.PCLK1_Frequency / 1000000U),
-    //       (unsigned long)(clk.PCLK2_Frequency / 1000000U));
 }
 
 /* ================================================================
- *  HardFault 诊断（由 stm32f10x_it.c 汇编包装调用；暂未接线）
+ *  HardFault 诊断（由 stm32f4xx_it.c 的 HardFault_Handler 调用；暂未接线）
  * ================================================================ */
 
 void bsp_system_hardfault_dump(uint32_t *stack_frame, uint32_t exc_return)
@@ -287,47 +292,6 @@ void bsp_system_hardfault_dump(uint32_t *stack_frame, uint32_t exc_return)
     if (hfsr & (1 << 1))  LOG_E("HFSR: VECTTBL");
 
     while (1);
-}
-
-/* ================================================================
- *  FreeRTOS 中断接线（SVC / PendSV / SysTick）
- *
- *  startup 向量表指向的 CMSIS 名字，包装转发到 FreeRTOS 端口函数
- *  （portable/RVDS/ARM_CM3/port.c 提供的非 static 符号）。
- *  对应地，stm32f10x_it.c 不重复定义这三个函数，避免重名冲突。
- * ================================================================ */
-
-
-void SVC_Handler(void)
-{
-		extern void vPortSVCHandler(void);
-    vPortSVCHandler();
-}
-
-void PendSV_Handler(void)
-{
-		extern void xPortPendSVHandler(void);
-    xPortPendSVHandler();
-}
-
-void SysTick_Handler(void)
-{
-		extern void xPortSysTickHandler(void);
-    xPortSysTickHandler();
-}
-
-/**
-  * @brief  This function handles Hard Fault exception.
-  * @param  None
-  * @retval None
-  */
-void HardFault_Handler(void)
-{
-  /* Go to infinite loop when Hard Fault exception occurs */
-  LOG_E("HardFault_Handler!");
-  while (1)
-  {
-  }
 }
 
 /* ================================================================

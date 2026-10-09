@@ -1,9 +1,0 @@
-..\..\build\output\ws2812.o: ..\..\framework\drivers\hmi\rgb_led\ws2812\ws2812.c
-..\..\build\output\ws2812.o: ..\..\framework\drivers\hmi\rgb_led\ws2812\ws2812.h
-..\..\build\output\ws2812.o: ..\..\framework\drivers\hmi\rgb_led\rgb_led_dev.h
-..\..\build\output\ws2812.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdint.h
-..\..\build\output\ws2812.o: ..\..\framework\services\log\log_svc.h
-..\..\build\output\ws2812.o: ..\..\framework\include\error_code.h
-..\..\build\output\ws2812.o: ..\..\framework\include\common.h
-..\..\build\output\ws2812.o: ..\..\framework\services\os\os_svc.h
-..\..\build\output\ws2812.o: ..\..\board\bsp\bsp_pwm.h
