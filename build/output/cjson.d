@@ -1,0 +1,10 @@
+..\..\build\output\cjson.o: ..\..\framework\middleware\cJSON\cJSON.c
+..\..\build\output\cjson.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\string.h
+..\..\build\output\cjson.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdio.h
+..\..\build\output\cjson.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\math.h
+..\..\build\output\cjson.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdlib.h
+..\..\build\output\cjson.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\limits.h
+..\..\build\output\cjson.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\ctype.h
+..\..\build\output\cjson.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\float.h
+..\..\build\output\cjson.o: ..\..\framework\middleware\cJSON\cJSON.h
+..\..\build\output\cjson.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stddef.h

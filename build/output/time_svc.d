@@ -1,0 +1,9 @@
+..\..\build\output\time_svc.o: ..\..\framework\services\time\time_svc.c
+..\..\build\output\time_svc.o: ..\..\framework\services\time\time_svc.h
+..\..\build\output\time_svc.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdint.h
+..\..\build\output\time_svc.o: ..\..\framework\services\log\log_svc.h
+..\..\build\output\time_svc.o: ..\..\framework\include\error_code.h
+..\..\build\output\time_svc.o: ..\..\framework\include\common.h
+..\..\build\output\time_svc.o: ..\..\application\app_config.h
+..\..\build\output\time_svc.o: ..\..\board\bsp\bsp_rtc.h
+..\..\build\output\time_svc.o: ..\..\framework\services\os\os_svc.h

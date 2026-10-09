@@ -1,0 +1,12 @@
+..\..\build\output\app_ui_net.o: ..\..\application\app_ui\app_ui_net.c
+..\..\build\output\app_ui_net.o: ..\..\application\app_ui\app_ui_net.h
+..\..\build\output\app_ui_net.o: ..\..\application\app_config.h
+..\..\build\output\app_ui_net.o: ..\..\framework\include\common.h
+..\..\build\output\app_ui_net.o: ..\..\framework\services\net\net_svc\net_svc.h
+..\..\build\output\app_ui_net.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdint.h
+..\..\build\output\app_ui_net.o: ..\..\framework\drivers\net\net_dev.h
+..\..\build\output\app_ui_net.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stddef.h
+..\..\build\output\app_ui_net.o: ..\..\application\app_settings\app_settings_net.h
+..\..\build\output\app_ui_net.o: ..\..\framework\services\os\os_svc.h
+..\..\build\output\app_ui_net.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdio.h
+..\..\build\output\app_ui_net.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\string.h

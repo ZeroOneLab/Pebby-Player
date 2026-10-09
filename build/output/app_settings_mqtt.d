@@ -1,0 +1,11 @@
+..\..\build\output\app_settings_mqtt.o: ..\..\application\app_settings\app_settings_mqtt.c
+..\..\build\output\app_settings_mqtt.o: ..\..\application\app_settings\app_settings_mqtt.h
+..\..\build\output\app_settings_mqtt.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdint.h
+..\..\build\output\app_settings_mqtt.o: ..\..\application\app_config.h
+..\..\build\output\app_settings_mqtt.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdio.h
+..\..\build\output\app_settings_mqtt.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\string.h
+..\..\build\output\app_settings_mqtt.o: ..\..\framework\services\settings\settings_svc.h
+..\..\build\output\app_settings_mqtt.o: ..\..\framework\services\settings\nvs_svc.h
+..\..\build\output\app_settings_mqtt.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stddef.h
+..\..\build\output\app_settings_mqtt.o: ..\..\framework\services\log\log_svc.h
+..\..\build\output\app_settings_mqtt.o: ..\..\framework\include\error_code.h

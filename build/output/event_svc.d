@@ -1,0 +1,10 @@
+..\..\build\output\event_svc.o: ..\..\framework\services\event\event_svc.c
+..\..\build\output\event_svc.o: ..\..\framework\services\event\event_svc.h
+..\..\build\output\event_svc.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdint.h
+..\..\build\output\event_svc.o: ..\..\framework\services\event\event_types.h
+..\..\build\output\event_svc.o: ..\..\framework\services\log\log_svc.h
+..\..\build\output\event_svc.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stddef.h
+..\..\build\output\event_svc.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\string.h
+..\..\build\output\event_svc.o: ..\..\framework\include\common.h
+..\..\build\output\event_svc.o: ..\..\framework\services\os\os_svc.h
+..\..\build\output\event_svc.o: ..\..\framework\include\error_code.h

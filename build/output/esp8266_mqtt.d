@@ -1,0 +1,14 @@
+..\..\build\output\esp8266_mqtt.o: ..\..\framework\drivers\net\esp8266\esp8266_mqtt.c
+..\..\build\output\esp8266_mqtt.o: ..\..\framework\drivers\net\esp8266\esp8266_mqtt.h
+..\..\build\output\esp8266_mqtt.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdint.h
+..\..\build\output\esp8266_mqtt.o: ..\..\framework\drivers\net\net_dev.h
+..\..\build\output\esp8266_mqtt.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stddef.h
+..\..\build\output\esp8266_mqtt.o: ..\..\framework\include\common.h
+..\..\build\output\esp8266_mqtt.o: ..\..\framework\drivers\net\esp8266\esp8266.h
+..\..\build\output\esp8266_mqtt.o: ..\..\framework\services\log\log_svc.h
+..\..\build\output\esp8266_mqtt.o: ..\..\framework\middleware\EmbATlink\at_driver.h
+..\..\build\output\esp8266_mqtt.o: ..\..\framework\middleware\EmbATlink\at_port.h
+..\..\build\output\esp8266_mqtt.o: ..\..\framework\include\error_code.h
+..\..\build\output\esp8266_mqtt.o: ..\..\framework\services\os\os_svc.h
+..\..\build\output\esp8266_mqtt.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdio.h
+..\..\build\output\esp8266_mqtt.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\string.h

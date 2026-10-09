@@ -1,0 +1,9 @@
+..\..\build\output\elog.o: ..\..\framework\middleware\EasyLogger\easylogger\src\elog.c
+..\..\build\output\elog.o: ..\..\framework\middleware\EasyLogger\easylogger\inc\elog.h
+..\..\build\output\elog.o: ..\..\framework\middleware\EasyLogger\easylogger\inc\elog_cfg.h
+..\..\build\output\elog.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdint.h
+..\..\build\output\elog.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stddef.h
+..\..\build\output\elog.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdbool.h
+..\..\build\output\elog.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\string.h
+..\..\build\output\elog.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdarg.h
+..\..\build\output\elog.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdio.h

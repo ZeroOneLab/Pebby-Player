@@ -1,0 +1,219 @@
+/**
+ * @file    audio_dev.h
+ * @brief   音频设备驱动抽象层
+ *
+ * 设计模式：
+ *   - audio_dev_base_t 基类 + audio_dev_ops_t 虚表 → 统一接口
+ *   - 具体编解码器通过 xxx_create() 填充基类并登记
+ *   - 应用层通过 audio_dev_base_t* 操作，不依赖具体芯片
+ *   - 芯片不支持的音频能力返回 ERR_NOT_SUPPORT
+ *
+ * 使用示例：
+ *   es8388_t codec;
+ *   es8388_create(&codec, "codec", <i2c_ch>, <i2s_ch>, 0x10);
+ *   audio_dev_init(&codec.base);
+ *   audio_dev_write(&codec.base, pcm, len);
+ */
+
+#ifndef AUDIO_DEV_H
+#define AUDIO_DEV_H
+
+#include <stdint.h>
+
+#include "common.h"
+
+/* ================================================================
+ *  前置声明
+ * ================================================================ */
+typedef struct audio_dev_base audio_dev_base_t;
+typedef struct audio_dev_ops  audio_dev_ops_t;
+typedef struct audio_dev_info audio_dev_info_t;
+typedef struct audio_dev_config   audio_dev_config_t;
+
+/* ================================================================
+ *  枚举
+ * ================================================================ */
+
+/** @brief 音频设备状态 */
+typedef enum {
+    AUDIO_DEV_STAT_UNINITED = 0, /**< 未初始化 */
+    AUDIO_DEV_STAT_READY    = 1, /**< 就绪     */
+    AUDIO_DEV_STAT_ERROR    = 2, /**< 异常     */
+} audio_dev_status_t;
+
+/* ================================================================
+ *  类型定义
+ * ================================================================ */
+
+/** @brief 音频播放参数（每首歌可能不同） */
+typedef struct audio_dev_config {
+    uint32_t sample_rate;  /**< 采样率（Hz） */
+    uint8_t  bits;         /**< 位宽 16/24  */
+    uint8_t  channels;     /**< 声道数 1/2  */
+} audio_dev_config_t;
+
+/** @brief 音频设备描述信息（只读） */
+typedef struct audio_dev_info {
+    const char *vendor;  /**< 厂商名称                      */
+    const char *model;   /**< 型号                          */
+    const char *type;    /**< 类型："dac" / "adc" / "codec" */
+} audio_dev_info_t;
+
+/**
+ * @brief 虚表——音频设备操作。
+ *
+ * 所有函数均须实现。芯片不支持的功能返回 ERR_NOT_SUPPORT。
+ */
+typedef struct audio_dev_ops {
+    int (*init)      (audio_dev_base_t *dev);                             /**< 初始化（上电 + 默认寄存器配置）               */
+    int (*deinit)    (audio_dev_base_t *dev);                             /**< 反初始化（下电省电）                          */
+    int (*config)    (audio_dev_base_t *dev, const audio_dev_config_t *cfg);  /**< 配置音频参数（每首歌调用）                    */
+    int (*enable)    (audio_dev_base_t *dev, uint8_t on);                 /**< 启动/停止播放硬件（1=启动, 0=停止）           */
+    int (*set_volume)(audio_dev_base_t *dev, uint8_t vol);                /**< 设置播放音量（0=最响, 33=静音）               */
+    int (*write)     (audio_dev_base_t *dev, const uint8_t *data, uint32_t len); /**< 写入 PCM 数据（播放）                 */
+    int (*read)      (audio_dev_base_t *dev, uint8_t *data, uint32_t len);      /**< 读取 PCM 数据（录音）。仅 DAC 返回 ERR_NOT_SUPPORT */
+} audio_dev_ops_t;
+
+/** @brief 基类——所有音频设备的公共字段 */
+typedef struct audio_dev_base {
+    const char          *name;    /**< 设备名称            */
+    const audio_dev_ops_t *ops;   /**< 虚表指针            */
+    audio_dev_status_t   status;  /**< 当前状态            */
+    audio_dev_info_t     info;    /**< 设备描述信息（只读）  */
+} audio_dev_base_t;
+
+/* ================================================================
+ *  核心 API —— dispatch 层，虚表转发 + 参数校验
+ * ================================================================ */
+
+/**
+ * @brief   初始化音频设备（上电 + 默认寄存器配置）
+ * @param   [in] dev: 音频设备指针
+ * @retval  ERR_OK:     成功
+ * @retval  ERR_PARAM:  参数无效（dev/ops 无效）
+ * @retval  其他负值:   驱动 init 返回的错误
+ */
+int audio_dev_init(audio_dev_base_t *dev);
+
+/**
+ * @brief   反初始化音频设备（下电省电）
+ * @param   [in] dev: 音频设备指针
+ * @retval  ERR_OK:       成功
+ * @retval  ERR_PARAM:    参数无效（dev/ops 无效）
+ * @retval  ERR_NOT_READY: 设备未就绪
+ * @retval  其他负值:     驱动 deinit 返回的错误
+ */
+int audio_dev_deinit(audio_dev_base_t *dev);
+
+/**
+ * @brief   配置音频参数（每首歌调用）
+ * @param   [in] dev: 音频设备指针
+ * @param   [in] cfg: 音频参数配置
+ * @retval  ERR_OK:       成功
+ * @retval  ERR_PARAM:    参数无效（dev/ops/cfg 无效）
+ * @retval  ERR_NOT_READY: 设备未就绪
+ * @retval  其他负值:     驱动 config 返回的错误
+ */
+int audio_dev_config(audio_dev_base_t *dev, const audio_dev_config_t *cfg);
+
+/**
+ * @brief   启动/停止播放硬件
+ * @param   [in] dev: 音频设备指针
+ * @param   [in] on:  1=启动 0=停止
+ * @retval  ERR_OK:       成功
+ * @retval  ERR_PARAM:    参数无效（dev/ops 无效）
+ * @retval  ERR_NOT_READY: 设备未就绪
+ * @retval  其他负值:     驱动 enable 返回的错误
+ */
+int audio_dev_enable(audio_dev_base_t *dev, uint8_t on);
+
+/**
+ * @brief   设置播放音量
+ * @param   [in] dev: 音频设备指针
+ * @param   [in] vol: 音量（0=最响, 33=静音）
+ * @retval  ERR_OK:       成功
+ * @retval  ERR_PARAM:    参数无效（dev/ops 无效）
+ * @retval  ERR_NOT_READY: 设备未就绪
+ * @retval  其他负值:     驱动 set_volume 返回的错误
+ */
+int audio_dev_set_volume(audio_dev_base_t *dev, uint8_t vol);
+
+/**
+ * @brief   写入 PCM 数据（播放）
+ * @param   [in] dev:  音频设备指针
+ * @param   [in] data: PCM 数据
+ * @param   [in] len:  数据长度
+ * @retval  ERR_OK:       成功
+ * @retval  ERR_PARAM:    参数无效（dev/ops/data 无效）
+ * @retval  ERR_NOT_READY: 设备未就绪
+ * @retval  其他负值:     驱动 write 返回的错误
+ */
+int audio_dev_write(audio_dev_base_t *dev, const uint8_t *data, uint32_t len);
+
+/**
+ * @brief   读取 PCM 数据（录音）
+ * @param   [in]  dev:  音频设备指针
+ * @param   [out] data: PCM 数据缓冲
+ * @param   [in]  len:  期望读取长度
+ * @retval  ERR_OK:       成功
+ * @retval  ERR_PARAM:    参数无效（dev/ops/data 无效）
+ * @retval  ERR_NOT_READY: 设备未就绪
+ * @retval  ERR_NOT_SUPPORT: 设备不支持录音
+ * @retval  其他负值:     驱动 read 返回的错误
+ */
+int audio_dev_read(audio_dev_base_t *dev, uint8_t *data, uint32_t len);
+
+/**
+ * @brief   获取设备描述信息
+ * @param   [in] dev:  设备句柄
+ * @retval  非 NULL:  只读信息指针
+ * @retval  NULL:     dev 为 NULL
+ */
+const audio_dev_info_t *audio_dev_get_info(audio_dev_base_t *dev);
+
+/* ================================================================
+ *  设备注册表（增/删/查/遍历）
+ * ================================================================ */
+
+/**
+ * @brief   注册音频设备到全局注册表
+ * @param   [in] dev: 音频设备指针
+ * @retval  ERR_OK:     成功
+ * @retval  ERR_PARAM:  参数无效（dev 为空）
+ * @retval  ERR_FULL:   注册表已满
+ */
+int audio_dev_registry_add(audio_dev_base_t *dev);
+
+/**
+ * @brief   按名称移除音频设备
+ * @param   [in] name: 设备名称
+ * @retval  ERR_OK:       成功
+ * @retval  ERR_PARAM:    参数无效（name 为空）
+ * @retval  ERR_NOT_FOUND: 未找到该设备
+ */
+int audio_dev_registry_remove(const char *name);
+
+/**
+ * @brief   获取已注册设备数量
+ * @param   无
+ * @retval  已注册设备数量
+ */
+uint8_t audio_dev_registry_get_count(void);
+
+/**
+ * @brief   按名称查找音频设备
+ * @param   [in] name: 设备名称
+ * @retval  非 NULL:   设备指针
+ * @retval  NULL:     未找到
+ */
+audio_dev_base_t* audio_dev_registry_find(const char *name);
+
+/**
+ * @brief   按索引获取音频设备
+ * @param   [in] index: 索引（0-based）
+ * @retval  非 NULL:   设备指针
+ * @retval  NULL:     索引越界
+ */
+audio_dev_base_t* audio_dev_registry_get_by_index(uint8_t index);
+
+#endif

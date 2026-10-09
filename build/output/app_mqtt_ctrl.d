@@ -1,0 +1,9 @@
+..\..\build\output\app_mqtt_ctrl.o: ..\..\application\app_mqtt\app_mqtt_ctrl.c
+..\..\build\output\app_mqtt_ctrl.o: ..\..\application\app_mqtt\app_mqtt_ctrl.h
+..\..\build\output\app_mqtt_ctrl.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdint.h
+..\..\build\output\app_mqtt_ctrl.o: ..\..\application\app_config.h
+..\..\build\output\app_mqtt_ctrl.o: ..\..\framework\services\net\mqtt\mqtt_property.h
+..\..\build\output\app_mqtt_ctrl.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdbool.h
+..\..\build\output\app_mqtt_ctrl.o: ..\..\framework\include\common.h
+..\..\build\output\app_mqtt_ctrl.o: ..\..\framework\include\error_code.h
+..\..\build\output\app_mqtt_ctrl.o: ..\..\framework\drivers\io\dout\dout_dev.h

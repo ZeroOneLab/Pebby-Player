@@ -1,0 +1,9 @@
+..\..\build\output\app_ui_output.o: ..\..\application\app_ui\app_ui_output.c
+..\..\build\output\app_ui_output.o: ..\..\application\app_ui\app_ui_output.h
+..\..\build\output\app_ui_output.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdint.h
+..\..\build\output\app_ui_output.o: ..\..\application\app_config.h
+..\..\build\output\app_ui_output.o: ..\..\framework\include\error_code.h
+..\..\build\output\app_ui_output.o: ..\..\framework\drivers\io\dout\dout_dev.h
+..\..\build\output\app_ui_output.o: ..\..\framework\drivers\hmi\rgb_led\rgb_led_dev.h
+..\..\build\output\app_ui_output.o: ..\..\framework\services\os\os_svc.h
+..\..\build\output\app_ui_output.o: ..\..\framework\services\log\log_svc.h

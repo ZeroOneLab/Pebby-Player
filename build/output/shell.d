@@ -1,0 +1,11 @@
+..\..\build\output\shell.o: ..\..\framework\middleware\letter-shell\src\shell.c
+..\..\build\output\shell.o: ..\..\framework\middleware\letter-shell\src\shell.h
+..\..\build\output\shell.o: ..\..\framework\middleware\letter-shell\src\shell_cfg.h
+..\..\build\output\shell.o: ..\..\framework\services\shell\shell_cfg_user.h
+..\..\build\output\shell.o: ..\..\framework\services\os\os_svc.h
+..\..\build\output\shell.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdint.h
+..\..\build\output\shell.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\string.h
+..\..\build\output\shell.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdio.h
+..\..\build\output\shell.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdarg.h
+..\..\build\output\shell.o: ..\..\framework\middleware\letter-shell\src\shell_ext.h
+..\..\build\output\shell.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stddef.h

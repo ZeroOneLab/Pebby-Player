@@ -1,0 +1,9 @@
+..\..\build\output\ir_remote.o: ..\..\framework\drivers\hmi\ir_remote\ir_remote.c
+..\..\build\output\ir_remote.o: ..\..\framework\drivers\hmi\ir_remote\ir_remote.h
+..\..\build\output\ir_remote.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdint.h
+..\..\build\output\ir_remote.o: ..\..\framework\drivers\hmi\ir_remote\ir_nec.h
+..\..\build\output\ir_remote.o: ..\..\framework\include\error_code.h
+..\..\build\output\ir_remote.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\string.h
+..\..\build\output\ir_remote.o: ..\..\framework\include\common.h
+..\..\build\output\ir_remote.o: ..\..\board\bsp\bsp_exti.h
+..\..\build\output\ir_remote.o: ..\..\framework\services\log\log_svc.h

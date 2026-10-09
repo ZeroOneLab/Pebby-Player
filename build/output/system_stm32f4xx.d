@@ -1,0 +1,10 @@
+..\..\build\output\system_stm32f4xx.o: ..\stm32f4xx_hal\CMSIS\Device\ST\STM32F4xx\Source\Templates\system_stm32f4xx.c
+..\..\build\output\system_stm32f4xx.o: ..\stm32f4xx_hal\CMSIS\Device\ST\STM32F4xx\Include\stm32f4xx.h
+..\..\build\output\system_stm32f4xx.o: ..\stm32f4xx_hal\CMSIS\Device\ST\STM32F4xx\Include\stm32f401xe.h
+..\..\build\output\system_stm32f4xx.o: ..\stm32f4xx_hal\CMSIS\Include\core_cm4.h
+..\..\build\output\system_stm32f4xx.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdint.h
+..\..\build\output\system_stm32f4xx.o: ..\stm32f4xx_hal\CMSIS\Include\cmsis_version.h
+..\..\build\output\system_stm32f4xx.o: ..\stm32f4xx_hal\CMSIS\Include\cmsis_compiler.h
+..\..\build\output\system_stm32f4xx.o: ..\stm32f4xx_hal\CMSIS\Include\cmsis_armcc.h
+..\..\build\output\system_stm32f4xx.o: ..\stm32f4xx_hal\CMSIS\Include\mpu_armv7.h
+..\..\build\output\system_stm32f4xx.o: ..\stm32f4xx_hal\CMSIS\Device\ST\STM32F4xx\Include\system_stm32f4xx.h

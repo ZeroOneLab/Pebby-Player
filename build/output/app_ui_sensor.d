@@ -1,0 +1,11 @@
+..\..\build\output\app_ui_sensor.o: ..\..\application\app_ui\app_ui_sensor.c
+..\..\build\output\app_ui_sensor.o: ..\..\application\app_ui\app_ui_sensor.h
+..\..\build\output\app_ui_sensor.o: ..\..\application\app_config.h
+..\..\build\output\app_ui_sensor.o: ..\..\framework\include\error_code.h
+..\..\build\output\app_ui_sensor.o: ..\..\framework\drivers\sensor\sensor_dev.h
+..\..\build\output\app_ui_sensor.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdint.h
+..\..\build\output\app_ui_sensor.o: ..\..\framework\include\common.h
+..\..\build\output\app_ui_sensor.o: ..\..\framework\services\sensor\sensor_svc.h
+..\..\build\output\app_ui_sensor.o: ..\..\framework\services\os\os_svc.h
+..\..\build\output\app_ui_sensor.o: ..\..\framework\services\log\log_svc.h
+..\..\build\output\app_ui_sensor.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdio.h

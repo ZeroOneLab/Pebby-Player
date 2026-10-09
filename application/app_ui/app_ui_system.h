@@ -1,0 +1,81 @@
+/**
+ * @file    app_ui_system.h
+ * @brief   系统设置页面 —— 显示设置 / 语言 / 关于设备 / 重启
+ *
+ * 设计模式：
+ *   - 显示类设置项直接绑定框架 wegui.setting 字段（滑条 / 勾选框），改动即时生效；
+ *     亮度在变化回调里写屏幕，语言在勾选回调里同步 wegui.setting.language
+ *   - 滑条在"确定"退出时保存（End_tip_func），语言勾选切换即保存
+ *   - "关于设备"的型号 / 版本由编译期常量确定
+ *   - 恢复出厂：清除 UI 组持久化参数并回默认值（app_settings_ui_reset）
+ *
+ * 使用示例：
+ *   wegui_enter_menu(&m_system);   // 菜单项已挂在主菜单链上，进入即用
+ */
+
+#ifndef APP_UI_SYSTEM_H
+#define APP_UI_SYSTEM_H
+
+#include <stdint.h>
+
+/* ================================================================
+ *  显示缓冲（wMessage 的 Value_string / Tip_string 指向此处）
+ * ================================================================ */
+
+extern char g_app_sys_model[16];   /**< 产品型号    */
+extern char g_app_sys_version[16]; /**< 固件版本     */
+
+/* ================================================================
+ *  回调（供菜单表取地址）
+ * ================================================================ */
+
+/**
+ * @brief   亮度滑条变化回调——写屏幕对比度（实时预览）
+ * @param   无
+ * @retval  无
+ */
+void app_sys_set_brightness(void);
+
+/**
+ * @brief   亮度滑条确认回调——保存亮度
+ * @param   无
+ * @retval  无
+ */
+void app_sys_save_brightness(void);
+
+/**
+ * @brief   屏幕帧率滑条确认回调——保存屏幕帧率
+ * @param   无
+ * @retval  无
+ */
+void app_sys_save_screen_fps(void);
+
+/**
+ * @brief   UI 帧率滑条确认回调——保存 UI 帧率
+ * @param   无
+ * @retval  无
+ */
+void app_sys_save_ui_fps(void);
+
+/**
+ * @brief   语言勾选变化回调——中/英切换并保存（勾选=中文，取消=English）
+ * @param   无
+ * @retval  无
+ */
+void app_sys_set_lang(void);
+
+/**
+ * @brief   恢复出厂回调——清除全部持久化参数并回默认值
+ * @param   无
+ * @retval  无
+ */
+void app_sys_factory_reset(void);
+
+/**
+ * @brief   重启——软件复位系统（不返回）
+ * @param   无
+ * @retval  无
+ */
+void app_sys_reboot(void);
+
+#endif /* APP_UI_SYSTEM_H */

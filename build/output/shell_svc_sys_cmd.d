@@ -1,0 +1,9 @@
+..\..\build\output\shell_svc_sys_cmd.o: ..\..\framework\services\shell\shell_svc_sys_cmd.c
+..\..\build\output\shell_svc_sys_cmd.o: ..\..\framework\middleware\letter-shell\src\shell.h
+..\..\build\output\shell_svc_sys_cmd.o: ..\..\framework\middleware\letter-shell\src\shell_cfg.h
+..\..\build\output\shell_svc_sys_cmd.o: ..\..\framework\services\shell\shell_cfg_user.h
+..\..\build\output\shell_svc_sys_cmd.o: ..\..\framework\services\os\os_svc.h
+..\..\build\output\shell_svc_sys_cmd.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdint.h
+..\..\build\output\shell_svc_sys_cmd.o: ..\..\framework\services\log\log_svc.h
+..\..\build\output\shell_svc_sys_cmd.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdio.h
+..\..\build\output\shell_svc_sys_cmd.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\string.h

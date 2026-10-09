@@ -1,0 +1,10 @@
+..\..\build\output\app_mqtt_sensor.o: ..\..\application\app_mqtt\app_mqtt_sensor.c
+..\..\build\output\app_mqtt_sensor.o: ..\..\application\app_mqtt\app_mqtt_sensor.h
+..\..\build\output\app_mqtt_sensor.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdint.h
+..\..\build\output\app_mqtt_sensor.o: ..\..\application\app_config.h
+..\..\build\output\app_mqtt_sensor.o: ..\..\framework\services\net\mqtt\mqtt_property.h
+..\..\build\output\app_mqtt_sensor.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdbool.h
+..\..\build\output\app_mqtt_sensor.o: ..\..\framework\include\common.h
+..\..\build\output\app_mqtt_sensor.o: ..\..\framework\include\error_code.h
+..\..\build\output\app_mqtt_sensor.o: ..\..\framework\services\sensor\sensor_svc.h
+..\..\build\output\app_mqtt_sensor.o: ..\..\framework\drivers\sensor\sensor_dev.h

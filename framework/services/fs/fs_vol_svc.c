@@ -1,0 +1,339 @@
+/**
+ * @file    fs_vol_svc.c
+ * @brief   文件系统卷生命周期服务实现 —— 卷注册表 + 热插拔监测任务
+ */
+
+#include "fs_vol_svc.h"
+
+#define LOG_TAG "fs_vol_svc"
+
+#include <string.h>
+
+#include "common.h"
+#include "error_code.h"
+#include "log_svc.h"
+#include "os_svc.h"
+
+#include "event_svc.h"
+#include "event_types.h"
+#include "fs_svc.h"
+
+/* ================================================================
+ *  可调参数
+ * ================================================================ */
+
+#define FS_VOL_MAX              2u      /**< 最大卷数（可热插拔 + 固定混合） */
+#define FS_VOL_POLL_MS          200u    /**< 热插拔轮询周期（ms）            */
+#define FS_VOL_DEBOUNCE         3u      /**< 消抖次数                        */
+#define FS_VOL_UNMOUNT_DELAY_MS 500u    /**< 拔卡后等待订阅者清理            */
+#define FS_VOL_FIXED_RETRY      5u      /**< 固定卷失败重试间隔（×轮询周期）  */
+#define FS_VOL_HOTPLUG_RETRY    5u      /**< 热插拔卷失败重试间隔 */
+
+/* ================================================================
+ *  内部结构
+ * ================================================================ */
+
+/** @brief 卷运行态条目 */
+typedef struct {
+    const fs_vol_dev_t *vdev;     /**< 卷描述符（静态，服务仅引用）          */
+    fs_vol_t          *vol;       /**< 已挂载卷句柄（NULL=未挂载）           */
+    uint8_t            present;   /**< 上次在位状态（热插拔卷）              */
+    uint8_t            debounce;  /**< 消抖计数                              */
+    uint8_t            retry;     /**< 固定卷重试计数                        */
+    uint8_t            suspended; /**< 1=已暂停（介质交给 USB 等外部使用者） */
+} fs_vol_entry_t;
+
+static fs_vol_entry_t s_vols[FS_VOL_MAX];
+static uint8_t        s_vol_cnt;
+static os_mutex_handle_t s_mutex;  /* 卷表互斥锁（递归）：保护注册/注销/任务遍历 */
+
+/* ================================================================
+ *  内部辅助
+ * ================================================================ */
+
+static fs_vol_entry_t *vol_find(const char *drive)
+{
+    uint8_t i;
+    for (i = 0; i < s_vol_cnt; i++) {
+        if (strcmp(s_vols[i].vdev->drive, drive) == 0) return &s_vols[i];
+    }
+    return NULL;
+}
+
+/** @brief 挂载：介质初始化 + FS 挂载 */
+static int vol_mount(fs_vol_entry_t *e)
+{
+    int rc = e->vdev->init();
+    if (rc != ERR_OK) {
+        LOG_E("%s init failed: %d", e->vdev->drive, rc);
+        return rc;
+    }
+
+    e->vol = fs_svc_mount(e->vdev->drive);
+    if (!e->vol) {
+        LOG_E("%s mount failed", e->vdev->drive);
+        e->vdev->deinit();
+        return ERR_HW;
+    }
+
+    /* 挂载后从文件系统侧读取卷总容量（KB → MB）；读失败不显示误导的 0 */
+    uint32_t total_kb = 0;
+    if (fs_svc_disk_free(e->vol, &total_kb, NULL) == ERR_OK) {
+        LOG_I("%s mounted, size=%lu MB", e->vdev->drive, (unsigned long)(total_kb / 1024u));
+    } else {
+        LOG_I("%s mounted, size=N/A", e->vdev->drive);
+    }
+
+    return ERR_OK;
+}
+
+/** @brief 卸载：等订阅者清理 → 卸载 FS → 介质去初始化 */
+static void vol_unmount(fs_vol_entry_t *e)
+{
+    /* 等待事件订阅者完成清理（音频停止、文件关闭等） */
+    os_svc_task_delay(FS_VOL_UNMOUNT_DELAY_MS);
+
+    if (e->vol) {
+        fs_svc_unmount(e->vol);
+        e->vol = NULL;
+    }
+    e->vdev->deinit();
+
+    LOG_I("%s unmounted", e->vdev->drive);
+}
+
+/** @brief 发布卷状态事件（data = 盘符字符串，值拷贝） */
+static void vol_publish(event_type_t type, const fs_vol_entry_t *e)
+{
+    event_svc_publish(type, e->vdev->drive,
+                      (uint32_t)strlen(e->vdev->drive) + 1u);
+}
+
+/* ================================================================
+ *  监测任务
+ * ================================================================ */
+
+static void fs_vol_svc_task(void *arg)
+{
+    UNUSED(arg);
+    uint8_t i;
+
+    /* 启动：固定卷立即挂载；热插拔卷若在位立即挂载 */
+    for (i = 0; i < s_vol_cnt; i++) {
+        fs_vol_entry_t *e = &s_vols[i];
+
+        if (e->suspended) continue;
+
+        if (e->vdev->hotplug) {
+            e->present = (e->vdev->is_available() == ERR_OK) ? 1 : 0;
+            if (e->present && vol_mount(e) == ERR_OK) {
+                vol_publish(EVENT_VOL_INSERTED, e);
+            }
+        } else if (vol_mount(e) == ERR_OK) {
+            vol_publish(EVENT_VOL_INSERTED, e);
+        }
+    }
+
+    while (1) {
+        os_svc_task_delay(FS_VOL_POLL_MS);
+
+        os_svc_mutex_lock_recursive(s_mutex, OS_WAIT_FOREVER);
+        for (i = 0; i < s_vol_cnt; i++) {
+            fs_vol_entry_t *e = &s_vols[i];
+
+            /* 已暂停：介质交给外部使用者，不挂载/不监测 */
+            if (e->suspended) continue;
+
+            /* 固定卷：失败退避重试 */
+            if (!e->vdev->hotplug) {
+                if (!e->vol && (++e->retry >= FS_VOL_FIXED_RETRY)) {
+                    e->retry = 0;
+                    if (vol_mount(e) == ERR_OK) {
+                        vol_publish(EVENT_VOL_INSERTED, e);
+                    }
+                }
+                continue;
+            }
+
+            /* 热插拔卷：轮询在位状态 + 消抖 */
+            uint8_t present = (e->vdev->is_available() == ERR_OK) ? 1 : 0;
+            if (present == e->present) {
+                e->debounce = 0;
+                /* 在位但未挂载（插卡后挂载失败）→ 周期重试，避免单次失败锁死 */
+                if (present && !e->vol && (++e->retry >= FS_VOL_HOTPLUG_RETRY)) {
+                    e->retry = 0;
+                    if (vol_mount(e) == ERR_OK) {
+                        vol_publish(EVENT_VOL_INSERTED, e);
+                    }
+                }
+                continue;
+            }
+            if (++e->debounce < FS_VOL_DEBOUNCE) continue;
+
+            e->debounce = 0;
+            e->present  = present;
+            e->retry    = 0;
+
+            if (present) {
+                /* 插卡 → 挂载 + 发布事件 */
+                if (vol_mount(e) == ERR_OK) {
+                    vol_publish(EVENT_VOL_INSERTED, e);
+                }
+            } else {
+                /* 拔卡 → 先发事件让订阅者清理 → 再卸载 */
+                vol_publish(EVENT_VOL_REMOVED, e);
+                vol_unmount(e);
+            }
+        }
+        os_svc_mutex_unlock_recursive(s_mutex);
+    }
+}
+
+/* ================================================================
+ *  公开 API
+ * ================================================================ */
+
+int fs_vol_svc_init(void)
+{
+    os_task_handle_t task;
+
+    if (!s_mutex) {
+        s_mutex = os_svc_mutex_create_recursive();
+        if (!s_mutex) {
+            LOG_E("fs_vol_svc mutex create failed");
+            return ERR_NO_MEM;
+        }
+    }
+
+    task = os_svc_task_create("fs_vol_svc", fs_vol_svc_task, NULL,
+                              256, OS_PRIO_NORMAL);
+    if (!task) {
+        LOG_E("fs_vol_svc task create failed");
+        return ERR_NO_MEM;
+    }
+    return ERR_OK;
+}
+
+int fs_vol_svc_register(const fs_vol_dev_t *vdev)
+{
+    fs_vol_entry_t *e;
+    int rc = ERR_OK;
+
+    if (!vdev || !vdev->drive || !vdev->init || !vdev->deinit || !vdev->is_available)
+        return ERR_PARAM;
+
+    if (s_mutex) os_svc_mutex_lock_recursive(s_mutex, OS_WAIT_FOREVER);
+
+    if (s_vol_cnt >= FS_VOL_MAX) {
+        rc = ERR_FULL;
+    } else if (vol_find(vdev->drive)) {
+        rc = ERR_EXIST;
+    } else {
+        e        = &s_vols[s_vol_cnt++];
+        e->vdev  = vdev;
+        e->vol   = NULL;
+        e->present  = 0;
+        e->debounce = 0;
+        e->retry    = 0;
+        e->suspended = 0;
+    }
+
+    if (s_mutex) os_svc_mutex_unlock_recursive(s_mutex);
+    return rc;
+}
+
+int fs_vol_svc_unregister(const char *drive)
+{
+    const fs_vol_dev_t *vdev = NULL;
+    fs_vol_t *vol = NULL;
+    uint8_t i;
+
+    if (!drive) return ERR_PARAM;
+
+    /* 锁内查找并移除（后续条目前移，保持顺序） */
+    if (s_mutex) os_svc_mutex_lock_recursive(s_mutex, OS_WAIT_FOREVER);
+
+    for (i = 0; i < s_vol_cnt; i++) {
+        if (strcmp(s_vols[i].vdev->drive, drive) == 0) {
+            vdev = s_vols[i].vdev;
+            vol  = s_vols[i].vol;
+            for (; i + 1 < s_vol_cnt; i++) {
+                s_vols[i] = s_vols[i + 1];
+            }
+            s_vol_cnt--;
+            break;
+        }
+    }
+
+    if (s_mutex) os_svc_mutex_unlock_recursive(s_mutex);
+
+    if (!vdev) return ERR_NOT_FOUND;
+
+    /* 已挂载：在卷表外完成卸载（等订阅者清理 + FS 卸载 + 介质去初始化） */
+    if (vol) {
+        fs_vol_entry_t tmp = { .vdev = vdev, .vol = vol };
+        vol_unmount(&tmp);
+    }
+
+    LOG_I("%s unregistered", drive);
+    return ERR_OK;
+}
+
+int fs_vol_svc_suspend(const char *drive)
+{
+    fs_vol_entry_t *e;
+    int rc = ERR_OK;
+
+    if (!drive) return ERR_PARAM;
+
+    if (s_mutex) os_svc_mutex_lock_recursive(s_mutex, OS_WAIT_FOREVER);
+
+    e = vol_find(drive);
+    if (!e) {
+        rc = ERR_NOT_FOUND;
+    } else if (!e->suspended) {
+        if (e->vol) {
+            vol_publish(EVENT_VOL_REMOVED, e);   /* 通知订阅者释放文件 */
+            vol_unmount(e);                      /* FS 卸载 + 介质去初始化 */
+        }
+        e->suspended = 1u;
+        e->present   = 0u;
+        e->debounce  = 0u;
+        e->retry     = 0u;
+        LOG_I("%s suspended", drive);
+    }
+
+    if (s_mutex) os_svc_mutex_unlock_recursive(s_mutex);
+    return rc;
+}
+
+int fs_vol_svc_resume(const char *drive)
+{
+    fs_vol_entry_t *e;
+    int rc = ERR_OK;
+
+    if (!drive) return ERR_PARAM;
+
+    if (s_mutex) os_svc_mutex_lock_recursive(s_mutex, OS_WAIT_FOREVER);
+
+    e = vol_find(drive);
+    if (!e) {
+        rc = ERR_NOT_FOUND;
+    } else if (e->suspended) {
+        e->suspended = 0u;
+        e->present   = 0u;   /* 复位状态：监测任务下轮按在位重新挂载 */
+        e->debounce  = 0u;
+        e->retry     = 0u;
+        LOG_I("%s resumed", drive);
+    }
+
+    if (s_mutex) os_svc_mutex_unlock_recursive(s_mutex);
+    return rc;
+}
+
+int fs_vol_svc_status(const char *drive)
+{
+    fs_vol_entry_t *e = vol_find(drive);
+    if (!e) return ERR_NOT_FOUND;
+    return (e->vol) ? ERR_OK : ERR_NOT_READY;
+}

@@ -1,0 +1,286 @@
+/**
+ * @file    time_svc.c
+ * @brief   时间服务实现 —— 互斥锁保护 + epoch 换算 + 日期/时间/星期读写
+ */
+
+#include "time_svc.h"
+
+#define LOG_TAG "time_svc"
+#include "log_svc.h"
+#include "error_code.h"
+#include "common.h"
+
+#include "app_config.h"
+#include "bsp_rtc.h"
+#include "os_svc.h"
+
+/* ================================================================
+ *  可调参数
+ * ================================================================ */
+
+#define TIME_MUTEX_TIMEOUT_MS  100u  /**< 互斥锁等待超时（ms） */
+
+/* ================================================================
+ *  静态变量
+ * ================================================================ */
+
+static os_mutex_handle_t s_mutex;   /**< RTC 访问互斥锁 */
+
+/* ================================================================
+ *  内部辅助 —— epoch / 日期 互转
+ * ================================================================ */
+
+/* 判断闰年 */
+static uint8_t is_leap_year(uint16_t year)
+{
+    return ((year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)) ? 1 : 0;
+}
+
+/* 软件计算星期（Zeller 公式；返回值 1=周一 ... 7=周日） */
+static uint8_t calc_weekday(uint16_t year, uint8_t month, uint8_t day)
+{
+    uint16_t y = year;
+    uint8_t  m = month;
+
+    if (m < 3) {
+        m += 12;
+        y -= 1;
+    }
+
+    uint16_t K = (uint16_t)(y % 100);
+    uint16_t J = (uint16_t)(y / 100);
+    uint8_t  h = (uint8_t)((day + (13 * (m + 1)) / 5 + K + K / 4 + J / 4 + 5 * J) % 7);
+
+    return (uint8_t)(((h + 5) % 7) + 1);
+}
+
+/* 每月天数（非闰年，1 月 = index 0） */
+static const uint8_t s_days_in_month[] = {
+    31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31
+};
+
+/* Unix epoch 秒 → 日期 + 时间（7 个输出分量） */
+static void epoch_to_date(uint32_t epoch,
+                          uint16_t *year, uint8_t *month, uint8_t *day,
+                          uint8_t *hours, uint8_t *minutes, uint8_t *seconds)
+{
+    uint32_t days = epoch / 86400u;
+    uint32_t remaining = epoch % 86400u;
+
+    *hours   = (uint8_t)(remaining / 3600u);
+    *minutes = (uint8_t)((remaining % 3600u) / 60u);
+    *seconds = (uint8_t)(remaining % 60u);
+
+    uint16_t y = 1970;
+    while (1) {
+        uint16_t days_in_year = is_leap_year(y) ? 366u : 365u;
+        if (days < days_in_year) break;
+        days -= days_in_year;
+        y++;
+    }
+    *year = y;
+
+    uint8_t m = 0;
+    while (1) {
+        uint8_t dim = s_days_in_month[m];
+        if (m == 1 && is_leap_year(y)) dim = 29;
+        if (days < dim) break;
+        days -= dim;
+        m++;
+    }
+    *month = m + 1;
+    *day   = (uint8_t)(days + 1);
+}
+
+/* 日期 + 时间 → Unix epoch 秒 */
+static uint32_t date_to_epoch(uint16_t year, uint8_t month, uint8_t day,
+                              uint8_t hours, uint8_t minutes, uint8_t seconds)
+{
+    uint32_t days = 0;
+
+    /* 累计整年天数 */
+    for (uint16_t y = 1970; y < year; y++) {
+        days += is_leap_year(y) ? 366u : 365u;
+    }
+
+    /* 累计整月天数 */
+    for (uint8_t m = 0; m < (month - 1); m++) {
+        days += s_days_in_month[m];
+        if (m == 1 && is_leap_year(year)) days += 1;
+    }
+
+    days += day - 1;
+
+    return (uint32_t)(days * 86400ul + (uint32_t)hours * 3600u
+                      + (uint32_t)minutes * 60u + seconds);
+}
+
+/* ================================================================
+ *  公开 API
+ * ================================================================ */
+
+/* 初始化：RTC 就绪（写入默认时间）+ 创建互斥锁 */
+int time_svc_init(void)
+{
+    if (s_mutex) {
+        LOG_W("already initialized");
+        return ERR_OK;
+    }
+
+    int ret = bsp_rtc_init(APP_TIME_DEFAULT_EPOCH);
+    if (ret != ERR_OK) {
+        LOG_E("bsp_rtc_init failed: %d", ret);
+        return ret;
+    }
+
+    s_mutex = os_svc_mutex_create();
+    if (!s_mutex) {
+        LOG_E("mutex create failed");
+        return ERR_NO_MEM;
+    }
+
+    LOG_I("time service started");
+    return ERR_OK;
+}
+
+/* ── 真实时间 ── */
+
+/* 读取真实时间：锁内读 epoch 再换算为时分秒 */
+int time_svc_get_time(uint8_t *hours, uint8_t *minutes, uint8_t *seconds)
+{
+    uint32_t epoch;
+    uint16_t year;
+    uint8_t month, day;
+    int ret;
+
+    if (!hours || !minutes || !seconds) return ERR_PARAM;
+    if (!s_mutex) return ERR_NOT_READY;
+
+    ret = os_svc_mutex_lock(s_mutex, TIME_MUTEX_TIMEOUT_MS);
+    if (ret != ERR_OK) return ERR_TIMEOUT;
+
+    ret = bsp_rtc_get_epoch(&epoch);
+    if (ret == ERR_OK) {
+        epoch_to_date(epoch, &year, &month, &day, hours, minutes, seconds);
+    }
+
+    os_svc_mutex_unlock(s_mutex);
+    return ret;
+}
+
+/* 设置真实时间：保留当前日期，替换时分秒后回写 epoch */
+int time_svc_set_time(uint8_t hours, uint8_t minutes, uint8_t seconds)
+{
+    uint32_t epoch;
+    uint16_t year;
+    uint8_t month, day, cur_h, cur_m, cur_s;
+    int ret;
+
+    if (!s_mutex) return ERR_NOT_READY;
+
+    ret = os_svc_mutex_lock(s_mutex, TIME_MUTEX_TIMEOUT_MS);
+    if (ret != ERR_OK) return ERR_TIMEOUT;
+
+    ret = bsp_rtc_get_epoch(&epoch);
+    if (ret == ERR_OK) {
+        epoch_to_date(epoch, &year, &month, &day, &cur_h, &cur_m, &cur_s);
+        epoch = date_to_epoch(year, month, day, hours, minutes, seconds);
+        ret = bsp_rtc_set_epoch(epoch);
+    }
+
+    os_svc_mutex_unlock(s_mutex);
+    return ret;
+}
+
+/* 读取真实日期与星期 */
+int time_svc_get_date(uint16_t *year, uint8_t *month, uint8_t *day, uint8_t *weekday)
+{
+    uint32_t epoch;
+    uint8_t h, m, s;
+    int ret;
+
+    if (!year || !month || !day || !weekday) return ERR_PARAM;
+    if (!s_mutex) return ERR_NOT_READY;
+
+    ret = os_svc_mutex_lock(s_mutex, TIME_MUTEX_TIMEOUT_MS);
+    if (ret != ERR_OK) return ERR_TIMEOUT;
+
+    ret = bsp_rtc_get_epoch(&epoch);
+    if (ret == ERR_OK) {
+        epoch_to_date(epoch, year, month, day, &h, &m, &s);
+        *weekday = calc_weekday(*year, *month, *day);
+    }
+
+    os_svc_mutex_unlock(s_mutex);
+    return ret;
+}
+
+/* 设置真实日期：保留当前时间，替换年月日后回写 epoch */
+int time_svc_set_date(uint16_t year, uint8_t month, uint8_t day)
+{
+    uint32_t epoch;
+    uint16_t cur_year;
+    uint8_t cur_month, cur_day, h, m, s;
+    int ret;
+
+    if (!s_mutex) return ERR_NOT_READY;
+
+    ret = os_svc_mutex_lock(s_mutex, TIME_MUTEX_TIMEOUT_MS);
+    if (ret != ERR_OK) return ERR_TIMEOUT;
+
+    ret = bsp_rtc_get_epoch(&epoch);
+    if (ret == ERR_OK) {
+        epoch_to_date(epoch, &cur_year, &cur_month, &cur_day, &h, &m, &s);
+        epoch = date_to_epoch(year, month, day, h, m, s);
+        ret = bsp_rtc_set_epoch(epoch);
+    }
+
+    os_svc_mutex_unlock(s_mutex);
+    return ret;
+}
+
+/* ── Unix 时间戳 ── */
+
+/* 读取 Unix 时间戳（RTC 未设置时为 0） */
+int time_svc_get_epoch(uint32_t *out_epoch)
+{
+    uint32_t epoch = 0;
+    int ret;
+
+    if (!out_epoch) return ERR_PARAM;
+    if (!s_mutex) return ERR_NOT_READY;
+
+    ret = os_svc_mutex_lock(s_mutex, TIME_MUTEX_TIMEOUT_MS);
+    if (ret != ERR_OK) return ERR_TIMEOUT;
+
+    ret = bsp_rtc_get_epoch(&epoch);
+    if (ret == ERR_OK) *out_epoch = epoch;
+
+    os_svc_mutex_unlock(s_mutex);
+    return ret;
+}
+
+/* 设置 Unix 时间戳（网络时间同步入口） */
+int time_svc_set_epoch(uint32_t epoch)
+{
+    uint16_t year;
+    uint8_t month, day, h, m, s;
+    int ret;
+
+    if (!s_mutex) return ERR_NOT_READY;
+
+    ret = os_svc_mutex_lock(s_mutex, TIME_MUTEX_TIMEOUT_MS);
+    if (ret != ERR_OK) return ERR_TIMEOUT;
+
+    ret = bsp_rtc_set_epoch(epoch);
+
+    os_svc_mutex_unlock(s_mutex);
+
+    if (ret == ERR_OK) {
+        epoch_to_date(epoch, &year, &month, &day, &h, &m, &s);
+        LOG_I("time synced: %04u-%02u-%02u %02u:%02u:%02u",
+              year, month, day, h, m, s);
+    }
+
+    return ret;
+}

@@ -1,0 +1,14 @@
+..\..\build\output\stm32f4xx_ll_utils.o: ..\stm32f4xx_hal\STM32F4xx_HAL_Driver\Src\stm32f4xx_ll_utils.c
+..\..\build\output\stm32f4xx_ll_utils.o: ..\stm32f4xx_hal\STM32F4xx_HAL_Driver\Inc\stm32f4xx_ll_utils.h
+..\..\build\output\stm32f4xx_ll_utils.o: ..\stm32f4xx_hal\CMSIS\Device\ST\STM32F4xx\Include\stm32f4xx.h
+..\..\build\output\stm32f4xx_ll_utils.o: ..\stm32f4xx_hal\CMSIS\Device\ST\STM32F4xx\Include\stm32f401xe.h
+..\..\build\output\stm32f4xx_ll_utils.o: ..\stm32f4xx_hal\CMSIS\Include\core_cm4.h
+..\..\build\output\stm32f4xx_ll_utils.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdint.h
+..\..\build\output\stm32f4xx_ll_utils.o: ..\stm32f4xx_hal\CMSIS\Include\cmsis_version.h
+..\..\build\output\stm32f4xx_ll_utils.o: ..\stm32f4xx_hal\CMSIS\Include\cmsis_compiler.h
+..\..\build\output\stm32f4xx_ll_utils.o: ..\stm32f4xx_hal\CMSIS\Include\cmsis_armcc.h
+..\..\build\output\stm32f4xx_ll_utils.o: ..\stm32f4xx_hal\CMSIS\Include\mpu_armv7.h
+..\..\build\output\stm32f4xx_ll_utils.o: ..\stm32f4xx_hal\CMSIS\Device\ST\STM32F4xx\Include\system_stm32f4xx.h
+..\..\build\output\stm32f4xx_ll_utils.o: ..\stm32f4xx_hal\STM32F4xx_HAL_Driver\Inc\stm32f4xx_ll_rcc.h
+..\..\build\output\stm32f4xx_ll_utils.o: ..\stm32f4xx_hal\STM32F4xx_HAL_Driver\Inc\stm32f4xx_ll_system.h
+..\..\build\output\stm32f4xx_ll_utils.o: ..\stm32f4xx_hal\STM32F4xx_HAL_Driver\Inc\stm32f4xx_ll_pwr.h

@@ -1,0 +1,11 @@
+..\..\build\output\shell_svc_fs_cmd.o: ..\..\framework\services\shell\shell_svc_fs_cmd.c
+..\..\build\output\shell_svc_fs_cmd.o: ..\..\framework\middleware\letter-shell\src\shell.h
+..\..\build\output\shell_svc_fs_cmd.o: ..\..\framework\middleware\letter-shell\src\shell_cfg.h
+..\..\build\output\shell_svc_fs_cmd.o: ..\..\framework\services\shell\shell_cfg_user.h
+..\..\build\output\shell_svc_fs_cmd.o: ..\..\framework\services\os\os_svc.h
+..\..\build\output\shell_svc_fs_cmd.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdint.h
+..\..\build\output\shell_svc_fs_cmd.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdio.h
+..\..\build\output\shell_svc_fs_cmd.o: ..\..\application\app_config.h
+..\..\build\output\shell_svc_fs_cmd.o: ..\..\framework\include\error_code.h
+..\..\build\output\shell_svc_fs_cmd.o: ..\..\framework\services\fs\fs_svc.h
+..\..\build\output\shell_svc_fs_cmd.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\string.h

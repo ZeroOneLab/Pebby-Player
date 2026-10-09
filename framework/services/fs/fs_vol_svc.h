@@ -1,0 +1,115 @@
+/**
+ * @file    fs_vol_svc.h
+ * @brief   文件系统卷生命周期服务 —— 卷注册 + 热插拔监测 + 状态查询
+ *
+ * 职责：
+ *  - 管理"存储介质 → 可读写卷"的生命周期，与文件系统后端无关（FATFS/LittleFS 均适用）
+ *  - 固定卷（内部 Flash / SPI NOR）：服务启动时自动挂载，失败退避重试
+ *  - 可热插拔卷（SD 卡 / USB 存储）：监测任务轮询 is_available()，插拔时自动挂载/卸载
+ *  - 挂载/卸载通过 fs_svc_mount / fs_svc_unmount 抽象接口完成
+ *  - 卷状态变化发布 EVENT_VOL_INSERTED / EVENT_VOL_REMOVED（data = 盘符字符串）
+ *
+ * 使用示例：
+ *   static int  sd_init(void)     { return sd_dev_init(&s_sd_card.base); }
+ *   static void sd_deinit(void)   { sd_dev_deinit(&s_sd_card.base); }
+ *   static int  sd_available(void){ return sd_dev_is_available(&s_sd_card.base); }
+ *
+ *   static const fs_vol_dev_t s_sd_vol = {
+ *       .drive = "0:", .init = sd_init, .deinit = sd_deinit,
+ *       .is_available = sd_available, .hotplug = 1,
+ *   };
+ *   fs_vol_svc_register(&s_sd_vol);
+ *   fs_vol_svc_init();
+ *   ...
+ *   if (fs_vol_svc_status("0:") == ERR_OK) { fs_svc_open("0:/data.txt", ...); }
+ */
+
+#ifndef FS_VOL_SVC_H
+#define FS_VOL_SVC_H
+
+#include <stdint.h>
+#include "error_code.h"
+
+/* ================================================================
+ *  卷介质描述符 —— 由 app_main 实例化并注册
+ * ================================================================ */
+
+typedef struct fs_vol_dev {
+    const char *drive;          /**< 盘符（如 "0:"），同时作为事件 data */
+    int  (*init)(void);         /**< 介质初始化（SD 识别 / Flash 就绪） */
+    void (*deinit)(void);       /**< 介质去初始化 */
+    int  (*is_available)(void); /**< 在不在位：ERR_OK=在位；固定设备恒 ERR_OK */
+    uint8_t hotplug;            /**< 1=可热插拔（服务轮询监测）；0=固定（启动即挂载） */
+} fs_vol_dev_t;
+
+/* ================================================================
+ *  生命周期
+ * ================================================================ */
+
+/**
+ * @brief   初始化卷生命周期服务（创建监测任务）
+ * @retval  ERR_OK      成功
+ * @retval  ERR_NO_MEM  任务创建失败
+ * @note    卷注册与初始化顺序无关，可先 register 后 init；重复调用安全。
+ */
+int fs_vol_svc_init(void);
+
+/**
+ * @brief   注册一个卷，由服务接管其生命周期
+ * @param   [in] vdev: 卷描述符（调用者静态持有，服务仅引用）
+ * @retval  ERR_OK      成功
+ * @retval  ERR_PARAM   vdev 或回调为空
+ * @retval  ERR_EXIST   盘符已注册
+ * @retval  ERR_FULL    卷表已满
+ */
+int fs_vol_svc_register(const fs_vol_dev_t *vdev);
+
+/**
+ * @brief   注销一个卷，停止服务对其生命周期管理
+ * @param   [in] drive: 盘符（如 "0:"）
+ * @retval  ERR_OK         成功（已移除）
+ * @retval  ERR_PARAM      drive 为空
+ * @retval  ERR_NOT_FOUND  未注册
+ * @note    若卷已挂载，注销前会先卸载（等订阅者清理 + FS 卸载 + 介质去初始化）；
+ *          随后该卷立即从服务卷表移除，监测任务不再管理它。
+ */
+int fs_vol_svc_unregister(const char *drive);
+
+/* ================================================================
+ *  独占交接（介质交给 USB 等外部使用者）
+ * ================================================================ */
+
+/**
+ * @brief   暂停卷：卸载并停止监测，交介质给其他使用者
+ * @param   [in] drive: 盘符（如 "0:"）
+ * @retval  ERR_OK         成功（重复调用幂等）
+ * @retval  ERR_PARAM      drive 为空
+ * @retval  ERR_NOT_FOUND  未注册
+ * @note    已挂载时先发布 EVENT_VOL_REMOVED 让文件使用者释放，再卸载并去初始化介质；
+ *          暂停期间监测任务不再挂载/监测该卷。
+ */
+int fs_vol_svc_suspend(const char *drive);
+
+/**
+ * @brief   恢复卷：允许监测任务重新接管（在位则自动挂载并发布 EVENT_VOL_INSERTED）
+ * @param   [in] drive: 盘符（如 "0:"）
+ * @retval  ERR_OK         成功
+ * @retval  ERR_PARAM      drive 为空
+ * @retval  ERR_NOT_FOUND  未注册
+ */
+int fs_vol_svc_resume(const char *drive);
+
+/* ================================================================
+ *  状态查询
+ * ================================================================ */
+
+/**
+ * @brief   查询卷是否已挂载可读写
+ * @param   [in] drive: 盘符（如 "0:"）
+ * @retval  ERR_OK         已挂载，可读写
+ * @retval  ERR_NOT_FOUND  未注册
+ * @retval  ERR_NOT_READY  未挂载（不在位 / 初始化失败 / 挂载失败）
+ */
+int fs_vol_svc_status(const char *drive);
+
+#endif /* FS_VOL_SVC_H */

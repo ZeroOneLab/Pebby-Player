@@ -1,0 +1,12 @@
+..\..\build\output\app_net.o: ..\..\application\app_net\app_net.c
+..\..\build\output\app_net.o: ..\..\application\app_net\app_net.h
+..\..\build\output\app_net.o: ..\..\application\app_config.h
+..\..\build\output\app_net.o: ..\..\framework\services\log\log_svc.h
+..\..\build\output\app_net.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdint.h
+..\..\build\output\app_net.o: ..\..\framework\include\common.h
+..\..\build\output\app_net.o: ..\..\framework\include\error_code.h
+..\..\build\output\app_net.o: ..\..\framework\drivers\net\net_dev.h
+..\..\build\output\app_net.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stddef.h
+..\..\build\output\app_net.o: ..\..\framework\services\net\net_svc\net_svc.h
+..\..\build\output\app_net.o: ..\..\framework\services\os\os_svc.h
+..\..\build\output\app_net.o: ..\..\framework\services\time\time_svc.h

@@ -1,0 +1,83 @@
+/**
+ * @file    app_ui_storage.h
+ * @brief   存储页面 —— SD 卡状态/容量 / 文件浏览 / 闪存信息
+ *
+ * 设计模式：
+ *   - SD 卡状态/容量为只读展示：状态来自 SD 驱动在位检测 + 卷服务挂载状态，
+ *     容量在页面循环里节流查询（不触发挂载动作）
+ *   - "文件浏览"挂接 WeGui 文件浏览器扩展（lcd_wegui_ext_fb），根目录为 SD 盘符
+ *   - 闪存容量取自 Flash 设备注册表，首次进入时填充一次
+ */
+
+#ifndef APP_UI_STORAGE_H
+#define APP_UI_STORAGE_H
+
+#include <stdint.h>
+
+#include "lcd_wegui_ext_fb.h"
+
+/* ================================================================
+ *  文件浏览器入口（WEGUI_FB_EN=0 时为空槽，禁止进入）
+ * ================================================================ */
+
+#if WEGUI_FB_EN
+#define APP_STORAGE_FB_ROOT (&fb_slots[0]) /**< 文件浏览器动态菜单槽位首项 */
+#else
+#define APP_STORAGE_FB_ROOT (0x00)
+#endif
+
+/* ================================================================
+ *  显示缓冲（wMessage 的 Value_string / Tip_string 指向此处）
+ * ================================================================ */
+
+extern char g_app_storage_sd_stat[16];     /**< SD 状态：未插入 / 已插入 / 已挂载 */
+extern char g_app_storage_sd_total[16];    /**< SD 总容量（如 "14.5GB"） */
+extern char g_app_storage_sd_free[16];     /**< SD 剩余容量（如 "12.1GB"） */
+extern char g_app_storage_flash_size[16]; /**< 闪存容量（如 "8MB"） */
+
+/* ================================================================
+ *  U 盘模式开关（存储页菜单项的数据源与回调）
+ * ================================================================ */
+
+extern uint8_t g_app_storage_usb_on;   /**< U 盘模式开关：0=关（默认）/ 1=开 */
+
+/**
+ * @brief   U 盘模式勾选变化——按开关启停 USB 自动接管
+ * @param   无
+ * @retval  无
+ */
+void app_storage_set_usb_mode(void);
+
+/**
+ * @brief   U 盘模式状态同步——从 usb_svc 读取实际状态（shell 命令亦可改变）
+ * @param   无
+ * @retval  无
+ */
+void app_storage_usb_sync(void);
+
+/* ================================================================
+ *  回调（供菜单表取地址）
+ * ================================================================ */
+
+/**
+ * @brief   存储页循环回调——节流刷新 SD 状态/容量，首次填充闪存容量
+ * @param   无
+ * @retval  无
+ */
+void app_storage_loop(void);
+
+/**
+ * @brief   进入文件浏览器——重置浏览路径为 SD 根目录并初始化
+ * @param   无
+ * @retval  无
+ */
+void app_storage_browse_begin(void);
+
+/**
+ * @brief   退出文件浏览器——清理浏览状态
+ * @param   无
+ * @retval  无
+ */
+void app_storage_browse_quit(void);
+
+#endif /* APP_UI_STORAGE_H */

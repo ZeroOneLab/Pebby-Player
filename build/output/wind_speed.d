@@ -1,0 +1,9 @@
+..\..\build\output\wind_speed.o: ..\..\framework\drivers\sensor\wind_speed\wind_speed.c
+..\..\build\output\wind_speed.o: ..\..\framework\services\log\log_svc.h
+..\..\build\output\wind_speed.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdint.h
+..\..\build\output\wind_speed.o: ..\..\framework\drivers\sensor\wind_speed\wind_speed.h
+..\..\build\output\wind_speed.o: ..\..\framework\drivers\sensor\sensor_dev.h
+..\..\build\output\wind_speed.o: ..\..\framework\include\common.h
+..\..\build\output\wind_speed.o: ..\..\framework\include\error_code.h
+..\..\build\output\wind_speed.o: ..\..\framework\services\modbus\modbus_svc.h
+..\..\build\output\wind_speed.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\string.h

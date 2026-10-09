@@ -1,0 +1,111 @@
+/**
+ * @file    time_svc.h
+ * @brief   时间服务 —— 真实时间 / Unix 时间戳 的统一入口
+ *
+ * 职责：
+ *   - 真实时间（RTC）：日期/时间/星期 读写
+ *   - Unix 时间戳：网络时间同步（HTTP/NTP）
+ *   - 互斥锁保护 RTC 并发访问
+ *
+ * 数据约定：
+ *   - BSP 层以 epoch 秒为原语（bsp_rtc），日期/时间换算全部在 Service 层
+ *   - 时间参数使用 uint8_t（0-23/0-59/0-59），日期年份使用 uint16_t
+ *   - 星期由日期软件计算，不依赖硬件
+ *
+ * 依赖方向：App → time_svc → bsp_rtc → 平台
+ */
+
+#ifndef TIME_SVC_H
+#define TIME_SVC_H
+
+#include <stdint.h>
+
+/* ================================================================
+ *  API
+ * ================================================================ */
+
+/**
+ * @brief   初始化时间服务：RTC 就绪（写入默认时间）+ 创建互斥锁
+ * @param   无
+ * @retval  ERR_OK       成功
+ * @retval  ERR_NO_MEM   互斥锁创建失败
+ * @retval  ERR_PARAM    RTC 默认时间参数非法
+ * @retval  ERR_TIMEOUT  RTC 起振超时
+ */
+int time_svc_init(void);
+
+/* ================================================================
+ *  真实时间（RTC 来源）
+ * ================================================================ */
+
+/**
+ * @brief   读取当前真实时间
+ * @param   [out] hours:   小时（0-23）
+ * @param   [out] minutes: 分钟（0-59）
+ * @param   [out] seconds: 秒（0-59）
+ * @retval  ERR_OK       成功
+ * @retval  ERR_PARAM    参数无效
+ * @retval  ERR_TIMEOUT  互斥锁超时
+ * @retval  ERR_NOT_READY 服务未初始化
+ */
+int time_svc_get_time(uint8_t *hours, uint8_t *minutes, uint8_t *seconds);
+
+/**
+ * @brief   设置当前真实时间
+ * @param   [in] hours:   小时（0-23）
+ * @param   [in] minutes: 分钟（0-59）
+ * @param   [in] seconds: 秒（0-59）
+ * @retval  ERR_OK       成功
+ * @retval  ERR_TIMEOUT  互斥锁超时
+ * @retval  ERR_IO       硬件写入失败
+ */
+int time_svc_set_time(uint8_t hours, uint8_t minutes, uint8_t seconds);
+
+/**
+ * @brief   读取当前真实日期（星期由日期计算）
+ * @param   [out] year:    完整年份（如 2026）
+ * @param   [out] month:   月（1-12）
+ * @param   [out] day:     日（1-31）
+ * @param   [out] weekday: 星期（1=周一 ... 7=周日）
+ * @retval  ERR_OK       成功
+ * @retval  ERR_PARAM    参数无效
+ * @retval  ERR_TIMEOUT  互斥锁超时
+ * @retval  ERR_NOT_READY 服务未初始化
+ */
+int time_svc_get_date(uint16_t *year, uint8_t *month, uint8_t *day, uint8_t *weekday);
+
+/**
+ * @brief   设置当前真实日期（星期由日期自动计算）
+ * @param   [in] year:    完整年份（如 2026）
+ * @param   [in] month:   月（1-12）
+ * @param   [in] day:     日（1-31）
+ * @retval  ERR_OK       成功
+ * @retval  ERR_TIMEOUT  互斥锁超时
+ * @retval  ERR_IO       硬件写入失败
+ */
+int time_svc_set_date(uint16_t year, uint8_t month, uint8_t day);
+
+/* ================================================================
+ *  Unix 时间戳（HTTP 鉴权 / 网络时间同步）
+ * ================================================================ */
+
+/**
+ * @brief   读取当前 Unix epoch 时间戳（基于 RTC）
+ * @param   [out] out_epoch: Unix 时间戳（秒；RTC 未设置时为 0）
+ * @retval  ERR_OK        成功
+ * @retval  ERR_PARAM     输出指针为空
+ * @retval  ERR_NOT_READY 服务未初始化
+ * @retval  ERR_TIMEOUT   互斥锁超时
+ */
+int time_svc_get_epoch(uint32_t *out_epoch);
+
+/**
+ * @brief   设置当前 Unix epoch 时间戳
+ * @param   [in] epoch: Unix 时间戳（秒），来自 NTP/HTTP 响应
+ * @retval  ERR_OK       成功
+ * @retval  ERR_TIMEOUT  互斥锁超时
+ * @retval  ERR_IO       硬件写入失败
+ */
+int time_svc_set_epoch(uint32_t epoch);
+
+#endif /* TIME_SVC_H */

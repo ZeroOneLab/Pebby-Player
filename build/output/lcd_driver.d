@@ -1,0 +1,9 @@
+..\..\build\output\lcd_driver.o: ..\..\framework\middleware\WeGui_RGB\Lcd_Driver\lcd_driver.c
+..\..\build\output\lcd_driver.o: ..\..\framework\middleware\WeGui_RGB\Lcd_Driver\lcd_driver.h
+..\..\build\output\lcd_driver.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdint.h
+..\..\build\output\lcd_driver.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\string.h
+..\..\build\output\lcd_driver.o: ..\..\framework\middleware\WeGui_RGB\Lcd_Port\lcd_driver_config.h
+..\..\build\output\lcd_driver.o: ..\..\framework\middleware\WeGui_RGB\Lcd_Port\lcd_port_template.h
+..\..\build\output\lcd_driver.o: ..\..\framework\middleware\WeGui_RGB\Lcd_Port\lcd_driver_config.h
+..\..\build\output\lcd_driver.o: ..\..\framework\middleware\WeGui_RGB\Lcd_Driver\ssd1306.h
+..\..\build\output\lcd_driver.o: ..\..\framework\middleware\WeGui_RGB\Lcd_Driver\lcd_res.h

@@ -1,0 +1,10 @@
+..\..\build\output\net_svc.o: ..\..\framework\services\net\net_svc\net_svc.c
+..\..\build\output\net_svc.o: ..\..\framework\services\net\net_svc\net_svc.h
+..\..\build\output\net_svc.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdint.h
+..\..\build\output\net_svc.o: ..\..\framework\drivers\net\net_dev.h
+..\..\build\output\net_svc.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stddef.h
+..\..\build\output\net_svc.o: ..\..\framework\include\common.h
+..\..\build\output\net_svc.o: C:\Programs\Keil_v5\ARM\ARMCC\Bin\..\include\stdio.h
+..\..\build\output\net_svc.o: ..\..\framework\services\os\os_svc.h
+..\..\build\output\net_svc.o: ..\..\framework\include\error_code.h
+..\..\build\output\net_svc.o: ..\..\framework\services\log\log_svc.h

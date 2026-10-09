@@ -1,0 +1,159 @@
+#define LOG_TAG "shell_svc"
+#include "log_svc.h"
+
+#include "shell_svc.h"
+#include "os_svc.h"
+
+#include "shell.h"
+
+#include "bsp_uart.h"
+#include "board_config.h"
+#include "app_config.h"
+#include "error_code.h"
+#include "common.h"
+
+#if APP_USB_VCP_EN
+#include "usb_cdc_if.h"
+#endif
+
+/* ================================================================
+ *  可调参数
+ * ================================================================ */
+
+#if APP_USB_VCP_EN
+#define SHELL_READ_POLL_MS  5u          /**< 双源读取轮询间隔（ms） */
+#endif
+
+/* ================================================================
+ *  静态变量
+ * ================================================================ */
+
+static Shell             s_shell;           /**< 控制台实例（UART 与 USB CDC 双源合流） */
+static char              s_buffer[256];
+static os_mutex_handle_t s_mutex;           /**< 命令表/输出互斥 */
+static os_queue_handle_t s_rx_queue;        /**< 串口中断 → shell 任务的字节队列 */
+
+/* ================================================================
+ *  letter-shell 回调实现（UART 与 USB CDC 双源合流）
+ * ================================================================ */
+
+/* shell 写回调 —— 调试串口 +（VCP 启用时）USB CDC 双路输出 */
+static short shell_write(char *data, unsigned short len)
+{
+    bsp_uart_send(BOARD_SHELL_0_UART_IDX, (const uint8_t *)data, len, 0x1FFF);
+#if APP_USB_VCP_EN
+    (void)usb_cdc_if_write((const uint8_t *)data, (uint32_t)len);
+#endif
+    return len;
+}
+
+/* 串口中断回调 —— 逐字节入队（ISR 上下文；队满丢字节） */
+static void shell_rx_hook(void *arg, uint8_t byte)
+{
+    (void)arg;
+    (void)os_svc_queue_send_isr(s_rx_queue, &byte);
+}
+
+/* shell 读回调 —— 双源合流：UART 队列（带超时等待）+ USB CDC 缓冲（轮询）；
+   VCP 未启用时为纯 UART 阻塞读 */
+static short shell_read(char *data, unsigned short len)
+{
+#if APP_USB_VCP_EN
+    unsigned short got = 0;
+
+    while (got < len) {
+        /* UART 优先：有数据立即唤醒，无数据每 SHELL_READ_POLL_MS 让出一次 CPU */
+        if (os_svc_queue_recv(s_rx_queue, &data[got], SHELL_READ_POLL_MS) == ERR_OK) {
+            got++;
+            continue;
+        }
+
+        /* USB CDC：非阻塞补充 */
+        int n = usb_cdc_if_read((uint8_t *)&data[got], (uint32_t)(len - got));
+        if (n > 0) {
+            got = (unsigned short)(got + (unsigned short)n);
+        }
+    }
+    return (short)len;
+#else
+    for (unsigned short i = 0; i < len; i++) {
+        if (os_svc_queue_recv(s_rx_queue, &data[i], OS_WAIT_FOREVER) != ERR_OK) {
+            return (short)i;
+        }
+    }
+    return (short)len;
+#endif
+}
+
+/* shell 加锁 —— 递归互斥锁（letter-shell 内部可能重入） */
+static int shell_lock(Shell *shell)
+{
+    (void)shell;
+    os_svc_mutex_lock_recursive(s_mutex, OS_WAIT_FOREVER);
+    return 0;
+}
+
+/* shell 解锁 */
+static int shell_unlock(Shell *shell)
+{
+    (void)shell;
+    os_svc_mutex_unlock_recursive(s_mutex);
+    return 0;
+}
+
+/* ================================================================
+ *  公开 API
+ * ================================================================ */
+
+int shell_svc_init(void)
+{
+    os_task_handle_t task;
+
+    /* 1. 初始化调试串口 */
+    int ret = bsp_uart_init(BOARD_SHELL_0_UART_IDX);
+    if (ret != ERR_OK) {
+        LOG_E("shell uart init failed: %d", ret);
+        return ret;
+    }
+
+    /* 2. 创建接收队列并注册串口中断回调（须在 shell 任务启动前完成） */
+    s_rx_queue = os_svc_queue_create(64, 1);
+    if (!s_rx_queue) {
+        LOG_E("shell rx queue create failed");
+        return ERR_NO_MEM;
+    }
+    ret = bsp_uart_set_rx_hook(BOARD_SHELL_0_UART_IDX, shell_rx_hook, NULL);
+    if (ret != ERR_OK) {
+        LOG_E("shell uart hook register failed: %d", ret);
+        return ret;
+    }
+
+    /* 3. 创建互斥锁并注册 letter-shell 回调 */
+    s_mutex = os_svc_mutex_create_recursive();
+    if (!s_mutex) {
+        LOG_E("shell mutex create failed");
+        return ERR_NO_MEM;
+    }
+
+    /* 4. 注册回调并初始化 shell 核心 */
+    s_shell.write  = shell_write;
+    s_shell.read   = shell_read;
+    s_shell.lock   = shell_lock;
+    s_shell.unlock = shell_unlock;
+
+    shellInit(&s_shell, s_buffer, sizeof(s_buffer));
+
+    /* 5. 创建 shell 任务（无输入时阻塞在队列等待 / CDC 轮询） */
+    task = os_svc_task_create("shell_svc",
+                              shellTask,
+                              &s_shell,
+                              384,
+                              OS_PRIO_HIGH);
+    if (!task) {
+        LOG_E("shell task create failed");
+        return ERR_NO_MEM;
+    }
+
+    LOG_I("shell service started");
+    return ERR_OK;
+}
