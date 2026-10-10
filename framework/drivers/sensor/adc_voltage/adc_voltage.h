@@ -9,13 +9,14 @@
  * pin_voltage 由 bsp 层 ADC 读取提供（已完成量程换算）
  *
  * 使用示例：
- *   adc_voltage_t bat;
- *   adc_voltage_create(&bat, "adc_bat", 0, 100.0f, 10.0f);
- *   sensor_dev_read(&bat.base);
+ *   adc_voltage_t vbat;
+ *   adc_voltage_create(&vbat, "vbat", 0, 10.0f, 10.0f);
+ *   sensor_dev_init(&vbat.base);     /* 内部完成 bsp_adc_init() */
+ *   sensor_dev_read(&vbat.base);
  *
  *   float v;
- *   sensor_dev_channel_get(&bat.base, SENSOR_DEV_CHAN_VOLTAGE, &v);
- *   LOG_I("battery=%.2fV", v);
+ *   sensor_dev_channel_get(&vbat.base, SENSOR_DEV_CHAN_VOLTAGE, &v);
+ *   LOG_I("vbat=%.2fV", v);
  */
 
 #ifndef ADC_VOLTAGE_H
@@ -38,7 +39,7 @@ typedef struct {
  * @param   [in]  name:      设备名称（供 sensor_dev_registry_find 查找）
  * @param   [in]  adc_index: bsp_adc 逻辑通道索引
  * @param   [in]  r1_kohm:   上分压电阻阻值（kΩ）
- * @param   [in]  r2_kohm:   下分压电阻阻值（kΩ）
+ * @param   [in]  r2_kohm:   下分压电阻阻值（kΩ，不可为 0）
  * @retval  ERR_OK:     成功
  * @retval  ERR_PARAM:  参数无效
  * @retval  ERR_FULL:   注册表已满

@@ -48,10 +48,13 @@ static short shell_write(char *data, unsigned short len)
 }
 
 /* 串口中断回调 —— 逐字节入队（ISR 上下文；队满丢字节） */
-static void shell_rx_hook(void *arg, uint8_t byte)
+static void shell_rx_hook(void *arg, const uint8_t *data, uint16_t len)
 {
     (void)arg;
-    (void)os_svc_queue_send_isr(s_rx_queue, &byte);
+
+    for (uint16_t i = 0; i < len; i++) {
+        (void)os_svc_queue_send_isr(s_rx_queue, &data[i]);
+    }
 }
 
 /* shell 读回调 —— 双源合流：UART 队列（带超时等待）+ USB CDC 缓冲（轮询）；

@@ -32,18 +32,15 @@ extern "C" {
  *  固件标识
  * ================================================================ */
 
-#define APP_FIRMWARE_VERSION            "0.0.1"     	/**< @brief 当前固件版本号 */
+#define APP_FIRMWARE_VERSION            "0.0.2"     	/**< @brief 当前固件版本号 */
 #define APP_PRODUCT_MODEL               "Pebby-Player" 	/**< @brief 产品型号 */
 
 /* ================================================================
  *  通用基础功能
  * ================================================================ */
-
-/* ── 系统时钟 ── */
-#define APP_CLOCK_SYSCLK_HZ             84000000u       /**< @brief 产品期望主频（Hz，开机自检用；实际频率由 bsp_clock.c 的寄存器配置表决定） */
 #define APP_LOG_EN                      1               /**< @brief 日志服务使能 */
 #define APP_EVENT_EN                    0               /**< @brief 事件服务使能 */
-#define APP_SHELL_EN                    0               /**< @brief 调试终端使能 */
+#define APP_SHELL_EN                    1               /**< @brief 调试终端使能 */
 #define APP_WDT_EN                      0               /**< @brief 看门狗服务使能 */
 #define APP_IDLE_LOW_POWER_EN           0               /**< @brief 空闲低功耗使能 */
 
@@ -64,12 +61,8 @@ extern "C" {
 /* ================================================================
  *  人机交互功能
  * ================================================================ */
-/* ── 聚合 ── */
-#define APP_RGB_LED_EN                  (APP_RGB_LED0_DEV_EN)   /**< @brief RGB 彩灯功能使能（自动聚合） */
-#define APP_IR_EN                       (APP_IR0_DEV_EN)        /**< @brief 红外遥控功能使能（自动聚合） */
-
 /* ── 按键 ── */
-#define APP_KEY_EN                      1               /**< @brief 按键功能使能（5 键一组） */
+#define APP_KEY_EN                      1               /**< @brief 按键功能使能 */
 #define APP_KEY0_DEV_NAME               "key0"          /**< @brief 按键0 设备注册名称 */
 #define APP_KEY1_DEV_NAME               "key1"          /**< @brief 按键1 设备注册名称 */
 #define APP_KEY2_DEV_NAME               "key2"          /**< @brief 按键2 设备注册名称 */
@@ -81,8 +74,24 @@ extern "C" {
  *  传感器功能
  * ================================================================ */
 /* ── 聚合 ── */
-#define APP_SENSOR_EN                   (0)                  /**< @brief 传感器使能（自动聚合） */
-#define APP_SENSOR_SERVICE_EN           (APP_SENSOR_EN)     /**< @brief 传感器统一服务使能（随设备自动使能） */
+#define APP_SENSOR_EN                   (APP_SENSOR_VBAT_EN)   /**< @brief 传感器使能（自动聚合） */
+#define APP_SENSOR_SERVICE_EN           (APP_SENSOR_EN)        /**< @brief 传感器统一服务使能（随设备自动使能） */
+
+/* ── 电压采集 VBAT（PA6 分压） ── */
+#define APP_SENSOR_VBAT_EN              1               /**< @brief 电压采集使能 */
+#define APP_SENSOR_VBAT_DEV_NAME        "vbat"          /**< @brief 电压采集设备注册名称 */
+#define APP_SENSOR_VBAT_PERIOD_MS       1000u           /**< @brief 电压采集周期（ms） */
+
+
+/* ================================================================
+ *  音频功能
+ * ================================================================ */
+/* ── 聚合 ── */
+#define APP_AUDIO_EN                    1               /**< @brief 音频功能使能（编解码器控制通路） */
+
+/* ── 音频编解码器 ── */
+#define APP_AUDIO0_DEV_EN               1               /**< @brief 音频编解码器使能 */
+#define APP_AUDIO0_DEV_NAME             "es8388"        /**< @brief 音频编解码器注册名称 */
 
 
 /* ================================================================
@@ -137,7 +146,7 @@ extern "C" {
  *  基础设施
  * ================================================================ */
 /* ── I2C 总线 ── */
-#define APP_I2C_EN                      (0)   /**< @brief I2C 总线使能 */
+#define APP_I2C_EN                      (1)   /**< @brief I2C 总线使能 */
 
 
 /* ================================================================

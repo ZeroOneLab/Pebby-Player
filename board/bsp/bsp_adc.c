@@ -1,58 +1,51 @@
 /**
  * @file    bsp_adc.c
- * @brief   BSP 层 ADC 实现（STM32F103 / 标准外设库）—— 阻塞式单通道读取 + 温度/VREFINT
+ * @brief   BSP 层 ADC 实现（STM32F401RE / HAL）—— 寄存器直读 + VREFINT 出厂校准
  *
  * 通道映射表 s_ch[] 是本文件核心：将逻辑索引绑定到具体的 ADC 输入通道和引脚。
- * 上层代码只传递逻辑索引（如 BOARD_LIGHT_0_ADC_IDX=0），不感知 ADC 硬件细节。
- * 本平台外部 ADC 引脚仅 PC0，另含内部温度传感器与 VREFINT。
+ * 上层代码只传递逻辑索引（如 BOARD_VOLTAGE_0_ADC_IDX=0），不感知 ADC 硬件细节。
  *
- * 多通道读取：bsp_adc_read() 每次读取前用 ADC_RegularChannelConfig 把目标通道
- * 配置到 Rank1 再软件触发转换，因此各逻辑通道可独立读取、互不干扰。
+ * 多通道读取：adc_convert() 每次读取前把目标通道写入 SQR3（Rank1）再软件触发转换，
+ * 因此各逻辑通道可独立读取、互不干扰。
+ *
+ * 平台差异（F1 → F4）：
+ *   - ADC 公共控制 ADC->CCR：TSVREFE 使能内部 VREFINT、ADCPRE 设 ADC 预分频；
+ *   - F4 无 ADC 自身校准流程，改为使能前后的上电稳定延时；
+ *   - VDDA 由出厂校准值 VREFINT_CAL 反推，精度高于按标称值换算。
  */
 
 #include "bsp_adc.h"
 
+#include "board_config.h"
+#include "bsp_delay.h"
+#include "bsp_system.h"
 #include "common.h"
 #include "error_code.h"
-#include "board_config.h"
-#include "bsp_system.h"    
 
-#include "stm32f10x.h"
-#include "stm32f10x_gpio.h"
-#include "stm32f10x_rcc.h"
-#include "stm32f10x_adc.h"
+#include "stm32f4xx_hal.h"
+#include "stm32f4xx_hal_adc.h"
 
 /* ================================================================
  *  通道配置表（逻辑索引 → ADC 输入通道 + 引脚）
- *
- *  索引 1/2 为内部保留通道（表尾），登记内部温度传感器与 VREFINT：
- *   BSP_ADC_TEMP_IDX = 内部温度传感器
- *   BSP_ADC_VREF_IDX = 内部 VREFINT（校准用）
- *  外部通道使用保留位之前的索引段。
+ *  内部通道（VREFINT）port 置 NULL，初始化时跳过 GPIO 配置。
  * ================================================================ */
 
-#define BSP_ADC_TEMP_IDX 1u    /**< 内部温度传感器逻辑索引（s_ch 下标） */
-#define BSP_ADC_VREF_IDX 2u    /**< 内部 VREFINT 逻辑索引（s_ch 下标） */
+#define BSP_ADC_VREF_IDX 1u    /**< 内部 VREFINT 逻辑索引（s_ch 下标） */
 
 typedef struct {
-    uint8_t        ch;     /**< ADC 输入通道（ADC_Channel_x）      */
-    GPIO_TypeDef  *port;   /**< 引脚端口（内部通道填 NULL）        */
-    uint16_t       pin;    /**< 引脚编号（内部通道填 0）           */
+    uint8_t       ch;      /**< ADC 输入通道（ADC_CHANNEL_x）   */
+    GPIO_TypeDef *port;    /**< 引脚端口（内部通道填 NULL）     */
+    uint16_t      pin;     /**< 引脚掩码（内部通道填 0）        */
 } bsp_adc_ch_t;
 
 static const bsp_adc_ch_t s_ch[] = {
-    [BOARD_LIGHT_0_ADC_IDX] = {
-        .ch = ADC_Channel_10, .port = GPIOC, .pin = GPIO_Pin_0,
+    [BOARD_VOLTAGE_0_ADC_IDX] = {
+        .ch = ADC_CHANNEL_6, .port = GPIOA, .pin = GPIO_PIN_6,   /* PA6 → ADC1_IN6 */
     },
-    [BSP_ADC_TEMP_IDX] = {
-        .ch = ADC_Channel_16, .port = NULL, .pin = 0,
-    },  /* 内部温度传感器 */
     [BSP_ADC_VREF_IDX] = {
-        .ch = ADC_Channel_17, .port = NULL, .pin = 0,
-    },  /* 内部 VREFINT */
+        .ch = ADC_CHANNEL_VREFINT, .port = NULL, .pin = 0u,      /* 内部 VREFINT */
+    },
 };
-
-#define BSP_ADC_CH_MAX  (sizeof(s_ch) / sizeof(s_ch[0]))   /**< 逻辑通道数（由表自动推导） */
 
 /* ================================================================
  *  校准状态与常量
@@ -64,45 +57,43 @@ static float s_vdda_mv = (3300.0f);
 /** @brief ADC 满量程（12bit 最大值），raw → 电压换算用 */
 #define BSP_ADC_RESOLUTION_MAX   (4095.0f)
 
-/**
- * @brief VREFINT 标称电压（mV）
- * @note  F1 无出厂校准值（区别于 F4 的 VREFINT_CAL_ADDR），按数据手册标称 1.20V
- */
-#define BSP_ADC_VREFINT_NOM_MV   (1200.0f)
-
-/**
- * @brief 内部温度传感器转换参数（STM32F103 数据手册）
- *        T(°C) = (V25 - VSENSE) / Avg_Slope + 25
- */
-#define BSP_ADC_TEMP_V25_MV      (1430.0f)   /**< 25°C 时传感器电压（mV），典型 1.43V */
-#define BSP_ADC_TEMP_SLOPE       (4.3f)      /**< 温度系数（mV/°C），典型 4.3 */
-
 /** @brief ADC 转换超时（ms），正常转换远小于此值 */
 #define BSP_ADC_TIMEOUT_MS       (10u)
 
-/** @brief 采样时间：239.5 cycles（F1 最大值），采样稳定，适合分压电压测量 */
-#define BSP_ADC_SAMPLE_TIME      ADC_SampleTime_239Cycles5
+/** @brief ADC 上电 / 使能后的稳定延时（µs，F4 手册要求 ≥3µs） */
+#define BSP_ADC_STAB_DELAY_US    (5u)
+
+/**
+ * @brief VREFINT 出厂校准值位置（F4 系统存储区，配 VDDA = 3.3V 实测）
+ *        读出 0xFFFF 视为未编程，回退数据手册标称值
+ */
+#define BSP_ADC_VREFINT_CAL_ADDR ((const uint16_t *)0x1FFF7A2Au)
+#define BSP_ADC_VREFINT_CAL_VREF (3300.0f)
+#define BSP_ADC_VREFINT_NOM_MV   (1210.0f)
 
 /* ================================================================
  *  私有辅助
  * ================================================================ */
 
-/** 将目标通道配置到 Rank1 并软件触发一次转换，阻塞等待 EOC；超时返回 ERR_TIMEOUT */
-static int bsp_adc_convert_once(uint8_t ch, uint16_t *out_raw)
+/* 按索引触发一次转换并阻塞等 EOC，超时返回 ERR_TIMEOUT */
+static int adc_convert(uint8_t idx, uint16_t *out_raw)
 {
-    ADC_RegularChannelConfig(ADC1, ch, 1, BSP_ADC_SAMPLE_TIME);
-    ADC_SoftwareStartConvCmd(ADC1, ENABLE);
+    if (idx >= ARRAY_SIZE(s_ch)) return ERR_PARAM;
+    if (out_raw == NULL) return ERR_PARAM;
+    if (s_ch[idx].port == NULL && idx != BSP_ADC_VREF_IDX) return ERR_PARAM;
 
-    /* 轮询 EOC，带超时保护（正常转换微秒级完成） */
+    /* 目标通道写入规则序列 Rank1 后软件触发 */
+    ADC1->SQR1 = 0u;
+    ADC1->SQR3 = s_ch[idx].ch;
+    ADC1->CR2 |= ADC_CR2_SWSTART;
+
     uint32_t start_ms = bsp_system_get_tick_ms();
-    while (ADC_GetFlagStatus(ADC1, ADC_FLAG_EOC) == RESET) {
-        if ((int32_t)(bsp_system_get_tick_ms() - start_ms) >= (int32_t)BSP_ADC_TIMEOUT_MS) {
-            ADC_SoftwareStartConvCmd(ADC1, DISABLE);
+    while ((ADC1->SR & ADC_SR_EOC) == 0u) {
+        if ((int32_t)(bsp_system_get_tick_ms() - start_ms) >= (int32_t)BSP_ADC_TIMEOUT_MS)
             return ERR_TIMEOUT;
-        }
     }
 
-    *out_raw = (uint16_t)ADC_GetConversionValue(ADC1);   /* 读 DR 同时清除 EOC */
+    *out_raw = (uint16_t)(ADC1->DR & 0xFFFFu);
     return ERR_OK;
 }
 
@@ -110,75 +101,65 @@ static int bsp_adc_convert_once(uint8_t ch, uint16_t *out_raw)
  *  公开 API
  * ================================================================ */
 
+/* 初始化 ADC：GPIO 模拟输入 + 公共控制(预分频/内部通道) + 使能 + 校准（可重复调用） */
 int bsp_adc_init(void)
 {
-    /* ── 时钟：ADC 分频（PCLK2=72MHz → /6 = 12MHz ≤ 14MHz）+ ADC1 + GPIO 端口 ── */
-    RCC_ADCCLKConfig(RCC_PCLK2_Div6);
-    RCC_APB2PeriphClockCmd(RCC_APB2Periph_ADC1 |
-                           RCC_APB2Periph_GPIOA |
-                           RCC_APB2Periph_GPIOB |
-                           RCC_APB2Periph_GPIOC, ENABLE);
+    __HAL_RCC_GPIOA_CLK_ENABLE();
+    __HAL_RCC_ADC1_CLK_ENABLE();
 
-    /* ── GPIO：外部通道引脚配置为模拟输入（跳过内部通道） ── */
-    GPIO_InitTypeDef gpio_cfg;
-    gpio_cfg.GPIO_Mode  = GPIO_Mode_AIN;
-    gpio_cfg.GPIO_Speed = GPIO_Speed_50MHz;
-    for (uint8_t i = 0; i < BSP_ADC_CH_MAX; i++) {
+    /* 外部通道引脚配为模拟输入（内部通道 port 为 NULL，自动跳过） */
+    GPIO_InitTypeDef gpio = {
+        .Mode  = GPIO_MODE_ANALOG,
+        .Pull  = GPIO_NOPULL,
+        .Speed = GPIO_SPEED_FREQ_LOW,
+    };
+    for (uint8_t i = 0; i < ARRAY_SIZE(s_ch); i++) {
         if (s_ch[i].port) {
-            gpio_cfg.GPIO_Pin = s_ch[i].pin;
-            GPIO_Init(s_ch[i].port, &gpio_cfg);
+            gpio.Pin = s_ch[i].pin;
+            HAL_GPIO_Init(s_ch[i].port, &gpio);
         }
     }
 
-    /* ── ADC1：独立模式、单通道、单次转换、软件触发、右对齐 ── */
-    ADC_InitTypeDef adc_cfg;
-    adc_cfg.ADC_Mode               = ADC_Mode_Independent;
-    adc_cfg.ADC_ScanConvMode       = DISABLE;
-    adc_cfg.ADC_ContinuousConvMode = DISABLE;
-    adc_cfg.ADC_ExternalTrigConv   = ADC_ExternalTrigConv_None;
-    adc_cfg.ADC_DataAlign          = ADC_DataAlign_Right;
-    adc_cfg.ADC_NbrOfChannel       = 1;
-    ADC_Init(ADC1, &adc_cfg);
+    /* 公共控制：ADC 时钟 = PCLK2/4 = 21MHz（≤36MHz）+ 使能内部 VREFINT 通道 */
+    ADC->CCR = ADC_CCR_ADCPRE_0 | ADC_CCR_TSVREFE;
 
-    /* 内部温度传感器 + VREFINT 通道使能（读通道 17 必需） */
-    ADC_TempSensorVrefintCmd(ENABLE);
+    /* 12bit 分辨率、右对齐、单次转换、软件触发、无扫描（寄存器复位默认即此态，显式写出便于追溯） */
+    ADC1->CR1 = 0u;
+    ADC1->CR2 = 0u;
 
-    /* ── 使能 + ADC 自身校准 ── */
-    ADC_Cmd(ADC1, ENABLE);
-    ADC_ResetCalibration(ADC1);
-    while (ADC_GetResetCalibrationStatus(ADC1));
-    ADC_StartCalibration(ADC1);
-    while (ADC_GetCalibrationStatus(ADC1));
+    /* 上电 → 稳定延时 → 使能 → 稳定延时 */
+    ADC1->CR2 |= ADC_CR2_ADON;
+    bsp_delay_us(BSP_ADC_STAB_DELAY_US);
+    ADC1->CR2 |= ADC_CR2_ADON;
+    bsp_delay_us(BSP_ADC_STAB_DELAY_US);
 
-    /* ── 上电校准 VDDA（读 VREFINT 反推真实参考电压） ── */
     return bsp_adc_calibrate();
 }
 
+/* 读 VREFINT 反推真实 VDDA（出厂校准值优先，未编程时回退标称值） */
 int bsp_adc_calibrate(void)
 {
     uint16_t raw;
 
-    /* 读取 VREFINT（内部通道，复用通道表统一读取入口） */
-    if (bsp_adc_read(BSP_ADC_VREF_IDX, &raw) != ERR_OK)
-        return ERR_IO;
-    if (raw == 0)
-        return ERR_IO;   /* 异常读数，防除零，保留上次校准值 */
+    if (adc_convert(BSP_ADC_VREF_IDX, &raw) != ERR_OK) return ERR_IO;
+    if (raw == 0u) return ERR_IO;   /* 异常读数，防除零，保留上次校准值 */
 
-    /* VDDA = VREFINT 标称电压 × 满量程 / VREFINT 原始值 */
-    s_vdda_mv = BSP_ADC_VREFINT_NOM_MV * BSP_ADC_RESOLUTION_MAX / (float)raw;
+    uint16_t cal = *BSP_ADC_VREFINT_CAL_ADDR;
+    float vref_mv = (cal == 0xFFFFu)
+                  ? BSP_ADC_VREFINT_NOM_MV
+                  : BSP_ADC_VREFINT_CAL_VREF * (float)cal / BSP_ADC_RESOLUTION_MAX;
+
+    s_vdda_mv = vref_mv * BSP_ADC_RESOLUTION_MAX / (float)raw;
     return ERR_OK;
 }
 
+/* 读取 ADC 原始值（阻塞式，12bit = 0~4095） */
 int bsp_adc_read(uint8_t idx, uint16_t *out_raw)
 {
-    /* 空洞项（未登记）全零；内部通道 port 为 NULL 但 ch 非 0，不冲突 */
-    if (idx >= BSP_ADC_CH_MAX || (s_ch[idx].port == NULL && s_ch[idx].ch == 0))
-        return ERR_PARAM;
-    if (out_raw == NULL) return ERR_PARAM;
-
-    return bsp_adc_convert_once(s_ch[idx].ch, out_raw);
+    return adc_convert(idx, out_raw);
 }
 
+/* 读取引脚电压（V，未乘分压比） */
 int bsp_adc_read_voltage(uint8_t idx, float *out_volt)
 {
     uint16_t raw;
@@ -186,33 +167,15 @@ int bsp_adc_read_voltage(uint8_t idx, float *out_volt)
 
     if (out_volt == NULL) return ERR_PARAM;
 
-    ret = bsp_adc_read(idx, &raw);
-    if (ret != ERR_OK)
-        return ret;
+    ret = adc_convert(idx, &raw);
+    if (ret != ERR_OK) return ret;
 
-    /* 引脚电压 = raw / 4095 × VDDA（使用缓存 VDDA，避免每次重读 VREFINT） */
     *out_volt = (float)raw / BSP_ADC_RESOLUTION_MAX * (s_vdda_mv / 1000.0f);
     return ERR_OK;
 }
 
+/* 获取校准后的参考电压 VDDA（V） */
 float bsp_adc_get_vref(void)
 {
-    return s_vdda_mv / 1000.0f;   /* mV → V */
-}
-
-int bsp_adc_read_temperature(float *out_temp)
-{
-    uint16_t raw;
-    int ret;
-
-    if (out_temp == NULL) return ERR_PARAM;
-
-    ret = bsp_adc_read(BSP_ADC_TEMP_IDX, &raw);
-    if (ret != ERR_OK)
-        return ret;
-
-    /* VSENSE(mV) = raw/4095 × VDDA；T = (V25 - VSENSE) / 斜率 + 25 */
-    float vsense_mv = (float)raw / BSP_ADC_RESOLUTION_MAX * s_vdda_mv;
-    *out_temp = (BSP_ADC_TEMP_V25_MV - vsense_mv) / BSP_ADC_TEMP_SLOPE + 25.0f;
-    return ERR_OK;
+    return s_vdda_mv / 1000.0f;
 }

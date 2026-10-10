@@ -1,0 +1,63 @@
+{
+    "configurations": [
+        {
+            "name": "Keil-Target 1",
+            "includePath": [
+                "C:/Programs/Keil_v5/ARM/ARMCC/include",
+                "${workspaceFolder}/application",
+                "${workspaceFolder}/application/app_settings",
+                "${workspaceFolder}/application/app_shell",
+                "${workspaceFolder}/application/app_ui",
+                "${workspaceFolder}/board",
+                "${workspaceFolder}/board/bsp",
+                "${workspaceFolder}/board/stm32f4xx_hal/CMSIS/Device/ST/STM32F4xx/Include",
+                "${workspaceFolder}/board/stm32f4xx_hal/CMSIS/Include",
+                "${workspaceFolder}/board/stm32f4xx_hal/STM32F4xx_HAL_Driver/Inc",
+                "${workspaceFolder}/framework/include",
+                "${workspaceFolder}/framework/drivers/audio",
+                "${workspaceFolder}/framework/drivers/audio/es8388",
+                "${workspaceFolder}/framework/drivers/hmi/key",
+                "${workspaceFolder}/framework/drivers/io/dout",
+                "${workspaceFolder}/framework/drivers/sensor",
+                "${workspaceFolder}/framework/drivers/sensor/adc_voltage",
+                "${workspaceFolder}/framework/drivers/storage/flash",
+                "${workspaceFolder}/framework/drivers/storage/flash/flash_internal",
+                "${workspaceFolder}/framework/drivers/storage/sd",
+                "${workspaceFolder}/framework/drivers/storage/sd/sd_sdio",
+                "${workspaceFolder}/framework/middleware/EasyLogger/easylogger/inc",
+                "${workspaceFolder}/framework/middleware/FATFS",
+                "${workspaceFolder}/framework/middleware/FATFS/source",
+                "${workspaceFolder}/framework/middleware/FreeRTOS/include",
+                "${workspaceFolder}/framework/middleware/FreeRTOS/portable/RVDS/ARM_CM4F",
+                "${workspaceFolder}/framework/middleware/FlashDB/inc",
+                "${workspaceFolder}/framework/middleware/FlashDB/port/fal/inc",
+                "${workspaceFolder}/framework/middleware/FlashDB/port/fal/samples/porting",
+                "${workspaceFolder}/framework/middleware/letter-shell/src",
+                "${workspaceFolder}/framework/middleware/swi2c",
+                "${workspaceFolder}/framework/middleware/WeGui_RGB/Lcd_Driver",
+                "${workspaceFolder}/framework/middleware/WeGui_RGB/Lcd_Port",
+                "${workspaceFolder}/framework/middleware/WeGui_RGB/Lcd_WeGui",
+                "${workspaceFolder}/framework/services/event",
+                "${workspaceFolder}/framework/services/fs",
+                "${workspaceFolder}/framework/services/log",
+                "${workspaceFolder}/framework/services/settings",
+                "${workspaceFolder}/framework/services/os",
+                "${workspaceFolder}/framework/services/sensor",
+                "${workspaceFolder}/framework/services/shell",
+                "${workspaceFolder}/framework/services/time",
+                "${workspaceFolder}/framework/services/wdt",
+                "${workspaceFolder}/framework/utils",
+                "${workspaceFolder}/board/stm32f10x/CMSIS/CM3/DeviceSupport/ST/STM32F10x"
+            ],
+            "defines": [
+                "USE_HAL_DRIVER",
+                "STM32F401xE"
+            ],
+            "compilerPath": "C:/Programs/Keil_v5/ARM/ARMCC/bin/armcc.exe",
+            "cStandard": "c99",
+            "cppStandard": "c++11",
+            "intelliSenseMode": "windows-gcc-arm"
+        }
+    ],
+    "version": 4
+}

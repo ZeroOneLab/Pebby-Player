@@ -58,11 +58,6 @@
 #include "bsp_system.h"   
 #include "bsp_clock.h"   
 
-
-#if APP_SENSOR_SERVICE_EN
-#include "sensor_dev.h"
-#endif
-
 /* 中间件 */
 #if APP_I2C_EN
 #include "swi2c.h"
@@ -94,6 +89,31 @@ static key_gpio_t       s_key0, s_key1, s_key2, s_key3, s_key4;
 
 
 /* ── 传感器设备 ── */
+#if APP_SENSOR_EN
+#include "sensor_dev.h"
+#if BOARD_VOLTAGE_0_ADC_EN
+#include "adc_voltage.h"
+static adc_voltage_t    s_vbat;
+#define APP_VBAT_CREATE()  adc_voltage_create(&s_vbat, APP_SENSOR_VBAT_DEV_NAME, \
+                                              BOARD_VOLTAGE_0_ADC_IDX,          \
+                                              BOARD_VOLTAGE_0_ADC_R1_KOHM,      \
+                                              BOARD_VOLTAGE_0_ADC_R2_KOHM)
+#endif
+#endif
+
+/* ── 音频设备 ── */
+#if APP_AUDIO0_DEV_EN
+#include "audio_dev.h"
+#if BOARD_AUDIO_CODEC_0_I2C_EN
+#include "es8388.h"
+static es8388_t         s_codec;
+#define APP_CODEC_CREATE()  do { \
+    es8388_create(&s_codec, APP_AUDIO0_DEV_NAME, BOARD_AUDIO_CODEC_0_I2C_CHANNEL, \
+                  BOARD_AUDIO_CODEC_0_I2S_CHANNEL, BOARD_AUDIO_CODEC_0_I2C_ADDR); \
+    audio_dev_init(&s_codec.base); \
+} while (0)
+#endif
+#endif
 
 /* ── 存储设备 ── */
 #if APP_FLASH0_DEV_EN
@@ -208,10 +228,6 @@ static void app_main_task(void *arg)
         LOG_I("[BOOT] SYSCLK %lu Hz / HCLK %lu Hz / PCLK1 %lu Hz / PCLK2 %lu Hz",
               (unsigned long)clk.sysclk, (unsigned long)clk.hclk,
               (unsigned long)clk.pclk1, (unsigned long)clk.pclk2);
-        if (clk.sysclk != APP_CLOCK_SYSCLK_HZ) {
-            LOG_W("[BOOT] clock mismatch: expect %lu Hz",
-                  (unsigned long)APP_CLOCK_SYSCLK_HZ);
-        }
     }
 
 #if APP_EVENT_EN
@@ -234,15 +250,20 @@ static void app_main_task(void *arg)
     swi2c_init();
 #endif
 
-    /* ── 模拟采集（ADC） ── */
-
-
     /* ── 按键设备 ── */
 #if APP_KEY_EN
     APP_KEY_CREATE();
 #endif
 
     /* ── 传感器设备 ── */
+#if BOARD_VOLTAGE_0_ADC_EN
+    APP_VBAT_CREATE();
+#endif
+
+    /* ── 音频设备 ── */
+#if APP_AUDIO0_DEV_EN
+    APP_CODEC_CREATE();
+#endif
 
 
     /* ── 存储设备 ── */
@@ -276,7 +297,10 @@ static void app_main_task(void *arg)
     /* ── 传感器统一服务 ── */
 #if APP_SENSOR_SERVICE_EN
     if (sensor_svc_init() == ERR_OK) {
-
+#if APP_SENSOR_EN
+        if (sensor_svc_register(&s_vbat.base, APP_SENSOR_VBAT_PERIOD_MS, 3) != ERR_OK)
+            LOG_E("[BOOT] '%s' register FAILED", APP_SENSOR_VBAT_DEV_NAME);
+#endif
     } else {
         LOG_E("sensor_service init failed");
     }
@@ -284,17 +308,14 @@ static void app_main_task(void *arg)
 
     LOG_I("[BOOT] all services started");
 
-#if APP_SENSOR_SERVICE_EN
+#if APP_SENSOR_SERVICE_EN && APP_SENSOR_EN
     LOG_I("[POST] sensor selftest ...");
-#if APP_ENV0_DEV_EN
-    float temp, humi;
-    if (sensor_svc_read_now(&s_env0.base) == ERR_OK &&
-        sensor_svc_get_channel(&s_env0.base, SENSOR_DEV_CHAN_TEMP, &temp) == ERR_OK &&
-        sensor_svc_get_channel(&s_env0.base, SENSOR_DEV_CHAN_HUM, &humi) == ERR_OK)
-        LOG_I("[POST] %s OK: %.1f °C, %.1f %%RH", APP_ENV0_DEV_NAME, temp, humi);
+    float volt;
+    if (sensor_svc_read_now(&s_vbat.base) == ERR_OK &&
+        sensor_svc_get_channel(&s_vbat.base, SENSOR_DEV_CHAN_VOLTAGE, &volt) == ERR_OK)
+        LOG_I("[POST] %s OK: %.2f V", APP_SENSOR_VBAT_DEV_NAME, volt);
     else
-        LOG_E("[POST] %s FAILED", APP_ENV0_DEV_NAME);
-#endif
+        LOG_E("[POST] %s FAILED", APP_SENSOR_VBAT_DEV_NAME);
 #endif
 
 #if APP_TIME_EN
@@ -352,9 +373,14 @@ static void app_main_task(void *arg)
 #endif
 
 
-        /* ── 1000ms 周期（%1000）：心跳日志 ── */
+        /* ── 1000ms 周期（%1000）：心跳日志 + 电压读数 ── */
         if ((s_tick % 1000) == 0) {
             LOG_I("[HB] tick=%lu ms", (unsigned long)s_tick);
+#if APP_SENSOR_SERVICE_EN && APP_SENSOR_EN
+            float volt;
+            if (sensor_svc_get_channel(&s_vbat.base, SENSOR_DEV_CHAN_VOLTAGE, &volt) == ERR_OK)
+                LOG_I("[VBAT] %.2f V", volt);
+#endif
         }
 
         s_tick += 10;
@@ -370,8 +396,8 @@ void app_main(void)
 {
     os_task_handle_t task;
 
-    bsp_system_init();      /* HAL 库引导 + DWT 毫秒时基 */
-    bsp_clock_init();       /* 按 bsp_clock.c 的配置表把 RCC 写成目标主频 */
+    bsp_system_init();
+    bsp_clock_init();
 
     task = os_svc_task_create("app_main",
                           app_main_task,

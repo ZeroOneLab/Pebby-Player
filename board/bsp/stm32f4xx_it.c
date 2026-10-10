@@ -24,6 +24,9 @@
 #include "FreeRTOS.h"
 #include "task.h"
 
+#include "board_config.h"
+#include "bsp_uart.h"
+
 #define LOG_TAG "stm32f4xx_it"
 #include "log_svc.h"
 /* USER CODE END Includes */
@@ -58,6 +61,65 @@
 extern void vPortSVCHandler(void);
 extern void xPortPendSVHandler(void);
 extern void xPortSysTickHandler(void);
+
+/* 异常现场导出：只做寄存器读写 + UART 裸发，不调用任何库函数（printf/memcpy 都不可用），
+   以免故障处理过程中二次出错而丢失现场 */
+static void fault_putc(char c)
+{
+    uint8_t b = (uint8_t)c;
+    bsp_uart_send(BOARD_SHELL_0_UART_IDX, &b, 1u, 1000u);
+}
+
+static void fault_puts(const char *s)
+{
+    while (*s) fault_putc(*s++);
+}
+
+static void fault_puthex(uint32_t val)
+{
+    static const char digits[] = "0123456789ABCDEF";
+
+    fault_putc('0');
+    fault_putc('x');
+    for (int i = 28; i >= 0; i -= 4) {
+        fault_putc(digits[(val >> (uint32_t)i) & 0xFu]);
+    }
+}
+
+/* 异常栈帧挑选：异常返回地址（PC）落在 Flash 区的那一份才是真正的异常现场栈帧。
+   不依赖 EXC_RETURN —— 进入 C 函数体后 LR 可能已被压栈覆盖，两种栈都取一次更稳。 */
+static uint32_t *fault_stack_frame(void)
+{
+    uint32_t *sp_msp = (uint32_t *)__get_MSP();
+    uint32_t *sp_psp = (uint32_t *)__get_PSP();
+
+    if (sp_msp[6] >= 0x08000000u && sp_msp[6] < 0x08100000u) return sp_msp;
+    if (sp_psp[6] >= 0x08000000u && sp_psp[6] < 0x08100000u) return sp_psp;
+    return sp_msp;
+}
+
+static void fault_dump(const char *name, uint32_t *sp)
+{
+    fault_puts("\r\n!!! ");
+    fault_puts(name);
+    fault_puts(" R0=");    fault_puthex(sp[0]);
+    fault_puts(" R1=");    fault_puthex(sp[1]);
+    fault_puts(" R2=");    fault_puthex(sp[2]);
+    fault_puts(" R3=");    fault_puthex(sp[3]);
+    fault_puts(" R12=");   fault_puthex(sp[4]);
+    fault_puts(" LR=");    fault_puthex(sp[5]);
+    fault_puts(" PC=");    fault_puthex(sp[6]);
+    fault_puts(" PSR=");   fault_puthex(sp[7]);
+    fault_puts(" CFSR=");  fault_puthex(SCB->CFSR);
+    fault_puts(" HFSR=");  fault_puthex(SCB->HFSR);
+    fault_puts(" MMFAR="); fault_puthex(SCB->MMFAR);
+    fault_puts(" BFAR=");  fault_puthex(SCB->BFAR);
+    fault_puts("\r\n");
+
+    for (;;) {
+        __NOP();
+    }
+}
 /* USER CODE END 0 */
 
 /* External variables --------------------------------------------------------*/
@@ -91,7 +153,7 @@ void NMI_Handler(void)
 void HardFault_Handler(void)
 {
   /* USER CODE BEGIN HardFault_IRQn 0 */
-  LOG_E("HardFault_Handler!");
+  fault_dump("HardFault", fault_stack_frame());
   /* USER CODE END HardFault_IRQn 0 */
   while (1)
   {
@@ -106,7 +168,7 @@ void HardFault_Handler(void)
 void MemManage_Handler(void)
 {
   /* USER CODE BEGIN MemoryManagement_IRQn 0 */
-
+  fault_dump("MemManage", fault_stack_frame());
   /* USER CODE END MemoryManagement_IRQn 0 */
   while (1)
   {
@@ -121,7 +183,7 @@ void MemManage_Handler(void)
 void BusFault_Handler(void)
 {
   /* USER CODE BEGIN BusFault_IRQn 0 */
-
+  fault_dump("BusFault", fault_stack_frame());
   /* USER CODE END BusFault_IRQn 0 */
   while (1)
   {
@@ -136,7 +198,7 @@ void BusFault_Handler(void)
 void UsageFault_Handler(void)
 {
   /* USER CODE BEGIN UsageFault_IRQn 0 */
-
+  fault_dump("UsageFault", fault_stack_frame());
   /* USER CODE END UsageFault_IRQn 0 */
   while (1)
   {

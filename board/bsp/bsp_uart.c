@@ -194,22 +194,30 @@ int bsp_uart_recv(uint8_t idx, uint8_t *data, uint16_t size,
  *  串口中断处理（中断入口按项目惯例定义在 bsp 模块内）
  * ================================================================ */
 
-/* 中断内分发：把收到的字节交给通道已注册的回调 */
-static void uart_rx_dispatch(uint8_t idx, uint8_t byte)
+/* 中断内分发：把收到的一段字节交给通道已注册的回调 */
+static void uart_rx_dispatch(uint8_t idx, const uint8_t *data, uint16_t len)
 {
     if (s_ch[idx].rx_hook) {
-        s_ch[idx].rx_hook(s_ch[idx].rx_arg, byte);
+        s_ch[idx].rx_hook(s_ch[idx].rx_arg, data, len);
     }
 }
 
 void USART1_IRQHandler(void)
 {
-    if (__HAL_UART_GET_FLAG(&s_ch[BOARD_LOG_0_UART_IDX].hdl, UART_FLAG_RXNE)) {
-        uint8_t byte = (uint8_t)(s_ch[BOARD_LOG_0_UART_IDX].hdl.Instance->DR & 0xFF);
-        uart_rx_dispatch(BOARD_LOG_0_UART_IDX, byte);
+    UART_HandleTypeDef *hdl = &s_ch[BOARD_LOG_0_UART_IDX].hdl;
+
+    /* HAL 只负责已知收发流程：本工程走自定义回调，无 pending 接收时它什么都不做 */
+    HAL_UART_IRQHandler(hdl);
+
+    /* 自行取走 RXNE 字节（读 DR 即清 RXNE；F4 未开 FIFO，一次中断对应一字节） */
+    if ((hdl->Instance->SR & USART_SR_RXNE) != 0u) {
+        uint8_t byte = (uint8_t)(hdl->Instance->DR & 0xFFu);
+        uart_rx_dispatch(BOARD_LOG_0_UART_IDX, &byte, 1u);
     }
-    /* ORE 清标志（读 SR 再读 DR）：仅清标志不处理数据，防止溢出后中断重复触发 */
-    if (__HAL_UART_GET_FLAG(&s_ch[BOARD_LOG_0_UART_IDX].hdl, UART_FLAG_ORE)) {
-        __HAL_UART_CLEAR_OREFLAG(&s_ch[BOARD_LOG_0_UART_IDX].hdl);
+
+    /* ORE 清除：读 SR 再读 DR（兜住"溢出但无 RXNE"的情形，避免中断反复触发） */
+    if ((hdl->Instance->SR & USART_SR_ORE) != 0u) {
+        (void)hdl->Instance->SR;
+        (void)hdl->Instance->DR;
     }
 }

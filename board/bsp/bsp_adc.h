@@ -8,8 +8,8 @@
  * 多通道读取：bsp_adc_read() 每次调用前会把目标通道配置到 Rank1 再启动转换，
  * 因此各逻辑通道可独立读取。
  *
- * 参考电压校准：bsp_adc_init() 在上电时读取内部 VREFINT 通道，
- * 结合内部 VREFINT 参考自动计算真实 VDDA（F4 用出厂校准值，F1 用标称 1.20V）。
+ * 参考电压校准：bsp_adc_init() 在上电时读取内部 VREFINT 通道，结合 F4 出厂校准值
+ * VREFINT_CAL 自动计算真实 VDDA（出厂值未编程时回退数据手册标称 1.21V）。
  * bsp_adc_calibrate() 可在运行期手动触发重校准（如温度变化后）。
  */
 
@@ -25,6 +25,7 @@
  * @retval  ERR_IO       校准失败（硬件仍可用，VDDA 回退默认 3.30V）
  * @note    内部调用 bsp_adc_calibrate() 读取 VREFINT 计算真实参考电压。
  *          校准失败时回退到默认值 3.30V。
+ *          可重复调用：每次都重新上电并使能、重新校准 VDDA（多实例重复初始化无副作用）。
  */
 int bsp_adc_init(void);
 
@@ -67,15 +68,5 @@ int bsp_adc_read_voltage(uint8_t idx, float *out_volt);
  * @retval  校准后的参考电压值（V），未校准时返回默认 3.30V
  */
 float bsp_adc_get_vref(void);
-
-/**
- * @brief   读取 MCU 内部温度传感器温度
- * @param   [out] out_temp: 温度输出（°C）
- * @retval  ERR_OK       成功
- * @retval  ERR_PARAM    输出指针为空
- * @retval  ERR_TIMEOUT  转换超时
- * @note    基于 VREFINT 校准后的 VDDA 换算；依赖内部温度/VREFINT 通道使能
- */
-int bsp_adc_read_temperature(float *out_temp);
 
 #endif

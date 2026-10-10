@@ -9,7 +9,7 @@
 
 #include "log_svc.h"
 #include "os_svc.h"
-#include "bsp_i2c.h"
+#include "swi2c.h"
 #include "bsp_i2s.h"
 #include "board_config.h"
 #include "error_code.h"
@@ -30,8 +30,8 @@ static int es8388_reg_write(es8388_t *dev, uint8_t reg, uint8_t val)
 {
     if (!dev) return ERR_PARAM;
 
-    bsp_i2c_set_speed(dev->i2c_ch, ES8388_I2C_SPEED_KHZ);
-    return bsp_i2c_write(dev->i2c_ch, dev->addr, reg, &val, 1, ES8388_I2C_TIMEOUT_MS);
+    swi2c_set_speed(dev->i2c_ch, ES8388_I2C_SPEED_KHZ);
+    return swi2c_write_data(dev->i2c_ch, dev->addr, reg, &val, 1, ES8388_I2C_TIMEOUT_MS);
 }
 
 /* ================================================================
@@ -43,6 +43,13 @@ static int es8388_init(audio_dev_base_t *base)
     if (!base) return ERR_PARAM;
 
     es8388_t *dev = container_of(base, es8388_t, base);
+
+    /* I2S 由 BSP 层统一初始化（重复调用无副作用） */
+    int ret = bsp_i2s_init(dev->i2s_ch);
+    if (ret != ERR_OK) {
+        LOG_E("%s i2s init failed: %d", base->name, ret);
+        return ret;
+    }
 
     static const struct {
         uint8_t reg;
@@ -74,8 +81,12 @@ static int es8388_init(audio_dev_base_t *base)
     };
 
     /* 软复位（前 2 条） */
-    int ret = es8388_reg_write(dev, init_seq[0].reg, init_seq[0].val);
-    ret     = es8388_reg_write(dev, init_seq[1].reg, init_seq[1].val);
+    ret = es8388_reg_write(dev, init_seq[0].reg, init_seq[0].val);
+    if (ret) {
+        LOG_E("%s reset failed: %d", base->name, ret);
+        return ERR_IO;
+    }
+    ret = es8388_reg_write(dev, init_seq[1].reg, init_seq[1].val);
     if (ret) {
         LOG_E("%s reset failed: %d", base->name, ret);
         return ERR_IO;

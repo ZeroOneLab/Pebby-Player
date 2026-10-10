@@ -72,18 +72,18 @@ int bsp_uart_send(uint8_t idx, const uint8_t *data, uint16_t size,
 int bsp_uart_recv(uint8_t idx, uint8_t *data, uint16_t size,
                   uint32_t timeout_ms);
 
-/** UART 通道接收回调（ISR 上下文，每收到一个字节调用一次） */
-typedef void (*bsp_uart_rx_hook_t)(void *arg, uint8_t byte);
+/** UART 通道接收回调（ISR 上下文，可一次交付多字节；中断模式 len 恒为 1，DMA 模式为一批字节数） */
+typedef void (*bsp_uart_rx_hook_t)(void *arg, const uint8_t *data, uint16_t len);
 
 /**
- * @brief   注册 / 注销指定通道的接收回调（中断上下文逐字节回调）
+ * @brief   注册 / 注销指定通道的接收回调（中断上下文交付，长度见回调说明）
  * @param   [in] idx:  串口通道号
  * @param   [in] hook: 回调函数（NULL=注销；未注册回调的通道不使能 RXNE 中断）
  * @param   [in] arg:  回调透传参数
  * @retval  ERR_OK       成功
  * @retval  ERR_PARAM    无效通道号 / 空洞
  * @note    与 bsp_uart_recv() 二选一：已注册回调的通道勿再调用轮询接收，
- *          未注册的通道可安全使用轮询接收（两者互不抢数据）
+ *          未注册的通道可安全使用轮询接收（两者互不抢数据）。
  */
 int bsp_uart_set_rx_hook(uint8_t idx, bsp_uart_rx_hook_t hook, void *arg);
 

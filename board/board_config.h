@@ -54,13 +54,24 @@
 
 
 /* ================================================================
+ *  I2S 总线
+ * ================================================================ */
+/* ── I2S_0 总线（ES8388 音频数据，I2S3 主发送，MCLK=256×Fs） ── */
+#define BOARD_I2S_0_IDX                 0u              /**< @brief I2S_0 总线逻辑索引（I2S3） */
+#define BOARD_I2S_0_MCLK_GPIO_IDX       13u             /**< @brief I2S_0 MCLK（PC7，AF6，主时钟输出 256×Fs） */
+#define BOARD_I2S_0_LRCK_GPIO_IDX       14u             /**< @brief I2S_0 LRCK/WS（PA15，AF6；占用 JTDI，须释放 JTAG） */
+#define BOARD_I2S_0_SCLK_GPIO_IDX       15u             /**< @brief I2S_0 SCLK/CK（PB3，AF6；占用 JTDO，须释放 JTAG） */
+#define BOARD_I2S_0_SDIN_GPIO_IDX       16u             /**< @brief I2S_0 SDIN/SD（PB5，AF6，MCU→编解码器） */
+
+
+/* ================================================================
  *  调试串口
  * ================================================================ */
 /* ── SHELL 交互终端 ── */
-#define BOARD_SHELL_0_UART_IDX          0u              /**< @brief SHELL 调试终端串口（USART1，115200bps） */
+#define BOARD_SHELL_0_UART_IDX          0u              /**< @brief SHELL 调试终端串口（USART1，1000000bps） */
 
 /* ── 日志输出终端（EasyLogger） ── */
-#define BOARD_LOG_0_UART_IDX            0u              /**< @brief 日志输出串口（USART1，115200bps，与 SHELL 共用） */
+#define BOARD_LOG_0_UART_IDX            0u              /**< @brief 日志输出串口（USART1，1000000bps，与 SHELL 共用） */
 
 
 /* ================================================================
@@ -88,6 +99,21 @@
 /* ================================================================
  *  传感器设备
  * ================================================================ */
+/* ── 电压采集（PA6 分压检测，引脚模式由 bsp_adc.c 自行配置为模拟输入） ── */
+#define BOARD_VOLTAGE_0_ADC_EN          1u              /**< @brief 电压采集用 ADC 分压检测 */
+#define BOARD_VOLTAGE_0_ADC_IDX         0u              /**< @brief 电压采集 bsp_adc 逻辑通道索引（PA6） */
+#define BOARD_VOLTAGE_0_ADC_R1_KOHM     10.0f           /**< @brief 分压上电阻（kΩ） */
+#define BOARD_VOLTAGE_0_ADC_R2_KOHM     10.0f           /**< @brief 分压下电阻（kΩ） */
+
+
+/* ================================================================
+ *  音频设备
+ * ================================================================ */
+/* ── ES8388 音频编解码器（控制走软件I2C，数据走I2S） ── */
+#define BOARD_AUDIO_CODEC_0_I2C_EN            1u              /**< @brief 本板使用 ES8388 音频编解码器 */
+#define BOARD_AUDIO_CODEC_0_I2C_CHANNEL       BOARD_I2C_0_IDX /**< @brief ES8388 挂 I2C_0（PB8/PB9） */
+#define BOARD_AUDIO_CODEC_0_I2S_CHANNEL       BOARD_I2S_0_IDX /**< @brief ES8388 挂 I2S_0（I2S3） */
+#define BOARD_AUDIO_CODEC_0_I2C_ADDR          0x10u           /**< @brief ES8388 7 位 I2C 设备地址（AD0 接地） */
 
 
 /* ================================================================
