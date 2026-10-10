@@ -59,40 +59,44 @@ uint32_t bsp_system_get_sram_base(void);
 uint32_t bsp_system_get_sram_size(void);
 
 /**
- * @brief   获取系统上电以来的毫秒计数
+ * @brief   获取系统毫秒计数（供超时检测 / HAL 阻塞超时使用）
  * @param   无
- * @retval  系统运行毫秒数（DWT 周期计数 → 毫秒）
- * @note    供超时检测、日志时间戳等需要系统时间的场景使用；
- *          依赖 bsp_system_tick_init() 已使能 DWT，未使能时返回 0
+ * @retval  自 bsp_system_tick_init() 起的毫秒数（DWT 周期计数）
+ * @note    **调度无关**：实现基于 DWT 周期计数，vTaskSuspendAll()
+ *          （os_svc_sched_lock）期间照样前进 —— 软件 I2C 等 bit-bang 驱动会在
+ *          挂起调度器的临界区内用它做超时判断，时基被冻结会导致驱动死循环。
+ *          **量程约 51 秒**（32 位 CYCCNT / 每毫秒周期数），故超时判断必须用
+ *          无符号差值比较（`now - start >= timeout`），且单次等待不得跨量程；
+ *          需要长时间量程的场景（日志时间戳等）用 os_svc_get_tick_ms()。
+ *          无运行时状态、无临界区，可在中断上下文调用。
  */
 uint32_t bsp_system_get_tick_ms(void);
 
 /**
  * @brief   获取 FreeRTOS run time stats 时基计数（连续 32 位低频计数）
  * @param   无
- * @retval  DWT 64 位相位累加器 >> 16（≈1.1kHz，32 位回绕约 45 天）
- * @note    供 FreeRTOS portGET_RUN_TIME_COUNTER_VALUE() 使用：单调连续、
- *          回绕周期足够长，内核差分与 ps 统计不会因回绕失真；
- *          依赖 bsp_system_tick_init() 已使能 DWT，未使能时返回 0
+ * @retval  DWT->CYCCNT >> 8（≈328kHz，分辨率约 3µs，32 位回绕约 3.6 小时）
+ * @note    供 FreeRTOS portGET_RUN_TIME_COUNTER_VALUE() 使用；ARM_CM4F 的
+ *          vTaskSwitchContext 会从 SysTick 上下文调用，故实现必须无状态、无临界区。
+ *          依赖 bsp_system_tick_init() 已使能 DWT。
  */
 uint32_t bsp_system_get_run_time_counter(void);
 
 /**
- * @brief   系统引导初始化：HAL 库引导 + DWT 毫秒时基
+ * @brief   系统引导初始化：HAL 库引导 + DWT 周期计数
  * @retval  无
- * @note    必须在首次查询 tick / 使用 bsp_delay / 配置时钟树（bsp_clock_init）
- *          / 启动调度器前调用一次。
+ * @note    必须在使用 bsp_delay / 配置时钟树（bsp_clock_init）/ 启动调度器前
+ *          调用一次。
  *          内部执行 HAL_Init() 与 bsp_system_tick_init()；
  *          F4 无 AFIO，PA15/PB3/PB4 作普通 GPIO 时直接配置即可，无需释放 JTAG。
  */
 void bsp_system_init(void);
 
 /**
- * @brief   初始化 DWT 周期计数（毫秒 tick 时间源，与 RTOS SysTick 无关）
+ * @brief   初始化 DWT 周期计数并锚定毫秒时基基准
  * @retval  无
- * @note    bsp_system_get_tick_ms() / bsp_delay_*() / 被接管的 HAL_GetTick()
- *          均依赖本函数使能 DWT；名义频率取 board_config.h 的 BOARD_SYSTEM_TICK_HZ。
- *          FreeRTOS 的 SysTick 频率自行管理，互不影响。
+ * @note    bsp_delay_*() / bsp_system_get_tick_ms() /
+ *          bsp_system_get_run_time_counter() 均依赖本函数。
  */
 void bsp_system_tick_init(void);
 

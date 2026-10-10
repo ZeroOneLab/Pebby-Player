@@ -2,8 +2,7 @@
  * @file    sd_sdio.h
  * @brief   SD 卡（SDIO 协议）驱动 —— sd_dev_t 实现
  *
- * 本驱动实现 SD 存储卡协议（识别 / 块读写 / CSD 解析），
- * 底层通过 bsp_sdio 总线原语与硬件通信。
+ * 把 SD 卡能力暴露给 sd_dev_t 虚表；卡识别与块读写由 bsp_sdio 提供。
  */
 
 #ifndef SD_SDIO_H
@@ -16,12 +15,9 @@
  * ================================================================ */
 
 typedef struct {
-    sd_dev_t base;      /**< 基类（必须放在第一个） */
-    uint8_t  sdio_idx;  /**< SDIO 总线通道号（bsp_sdio 逻辑通道） */
+    sd_dev_t base;      /**< 基类（必须放在第一个）                */
+    uint8_t  sdio_idx;  /**< SDIO 总线通道号（bsp_sdio 逻辑通道）  */
     uint8_t  cd_idx;    /**< 卡检测 GPIO 索引（bsp_gpio 逻辑序号） */
-    uint32_t rca;       /**< 卡相对地址（CMD3 返回，CMD7/CMD9/CMD13 使用） */
-    uint32_t ocr;       /**< OCR 寄存器（ACMD41 读取） */
-    uint8_t  is_init;   /**< 识别完成标志 */
 } sd_sdio_t;
 
 /* ================================================================

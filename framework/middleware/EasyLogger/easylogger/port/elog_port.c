@@ -111,7 +111,7 @@ const char *elog_port_get_time(void) {
     
     /* 格式: HH:MM:SS.ms（系统上电以来的运行时间） */
     static char time_str[16];
-    uint32_t uptime_ms = bsp_system_get_tick_ms();
+    uint32_t uptime_ms = os_svc_get_tick_ms();
     uint32_t total_sec = uptime_ms / 1000u;
     uint32_t ms        = uptime_ms % 1000u;
     uint32_t h  = total_sec / 3600u;

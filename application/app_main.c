@@ -168,9 +168,6 @@ static void app_main_task(void *arg)
 {
     UNUSED(arg);
 
-    /* 系统层初始化（bsp_system_init + bsp_clock_init）已在 app_main() 内、
-       启动调度器之前完成：FreeRTOS 的 SysTick 重载值依赖最终主频 */
-
     /* ── USB 服务 ── */
 #if APP_USB_EN
     LOG_I("[BOOT] USB svc init...");
@@ -371,7 +368,6 @@ static void app_main_task(void *arg)
                 LOG_I("[KEY] %s event=%s", APP_KEY4_DEV_NAME, key_event_str(ev));
         }
 #endif
-
 
         /* ── 1000ms 周期（%1000）：心跳日志 + 电压读数 ── */
         if ((s_tick % 1000) == 0) {

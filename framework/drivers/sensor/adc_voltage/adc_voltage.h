@@ -11,7 +11,7 @@
  * 使用示例：
  *   adc_voltage_t vbat;
  *   adc_voltage_create(&vbat, "vbat", 0, 10.0f, 10.0f);
- *   sensor_dev_init(&vbat.base);     /* 内部完成 bsp_adc_init() */
+ *   sensor_dev_init(&vbat.base);
  *   sensor_dev_read(&vbat.base);
  *
  *   float v;

@@ -111,28 +111,6 @@ static void cmd_ps(int argc, char *argv[])
                    cpu_str);
     }
 
-    /* ---- 统计校核：输出各任务的原始计数 ----
-     * total   = 全部任务累计运行计数；d_total = 两次 ps 间增量
-     * sum_dt  = 各任务计数增量之和（正常应 ≈ d_total） ---- */
-    {
-        uint32_t sum_dt = 0;
-        for (uint32_t i = 0; i < actual; i++) {
-            uint32_t prev = 0;
-            for (uint32_t j = 0; j < s_snap_cnt; j++) {
-                if (strncmp(info[i].name, s_snap[j].name, PS_NAME_LEN) == 0) {
-                    prev = s_snap[j].rt;
-                    break;
-                }
-            }
-            sum_dt += info[i].run_time_counter - prev;
-        }
-        shellPrint(shellGetCurrent(),
-                   "diag: total=%lu snap=%lu d_total=%lu sum_dt=%lu actual=%lu/%lu\r\n",
-                   (unsigned long)total, (unsigned long)s_snap_total,
-                   (unsigned long)d_total, (unsigned long)sum_dt,
-                   (unsigned long)actual, (unsigned long)task_count);
-    }
-
     /* ---- 保存快照供下次差分 ---- */
     s_snap_total = total;
     s_snap_cnt   = (actual > PS_SNAP_MAX) ? PS_SNAP_MAX : actual;

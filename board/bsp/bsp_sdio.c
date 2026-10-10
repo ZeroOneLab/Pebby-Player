@@ -1,477 +1,334 @@
 /**
  * @file    bsp_sdio.c
- * @brief   BSP 层 SDIO 实现（STM32F103 / 标准外设库）—— 总线传输原语
+ * @brief   BSP 层 SDIO 实现 —— SD 卡总线与卡对象
  *
- * 与 bsp_spi.c 同构：逻辑通道 + 配置表（本表只登记“存在哪些通道”，F1 仅一个 SDIO）；
- * 引脚为 F1 固定映射（D0=PC8 D1=PC9 D2=PC10 D3=PC11 CK=PC12 CMD=PD2），无重映射。
+ * 通道配置表 s_ch[] 是本文件核心：把逻辑通道号绑定到具体 SDIO 外设与六路信号
+ * 引脚，上层只感知逻辑通道号。当前仅登记通道 0，新增通道只需追加表项。
  *
- * 只提供物理收发原语（命令 / 数据 / 时钟 / 位宽），不感知设备协议。
+ * 时钟模型：SDIOCLK 来自 PLL48CK 域，与 AHB 主频无关，SDIO_CK = SDIOCLK/(2*div+2)；
+ *   分频须同时写回 HAL 句柄的 Init.ClockDiv —— HAL_SD_InitCard() 会把外设重配为识别
+ *   速率，HAL_SD_ConfigWideBusOperation() 又按句柄内的分频重配外设，两处都以本层写入
+ *   的值为准，否则切换线宽会把总线时钟退回识别速率。
+ *
+ * 数据搬运：HAL 轮询循环靠 CPU 及时搬空 RX FIFO（仅 128 字节），传输窗口内关中断，
+ *   防止 ISR 抢占导致 FIFO 溢出。
  */
 
 #include "bsp_sdio.h"
+
+#define LOG_TAG "bsp_sdio"
+#include "log_svc.h"
 
 #include "board_config.h"
 #include "bsp_delay.h"
 #include "common.h"
 #include "error_code.h"
 
-#include "stm32f10x.h"
-#include "stm32f10x_gpio.h"
-#include "stm32f10x_rcc.h"
-#include "stm32f10x_sdio.h"
+#include "stm32f4xx_hal.h"
 
 /* ================================================================
- *  通道配置表（逻辑通道 → SDIO 外设 / 引脚 / 总线宽度）
- *  F1 仅一个 SDIO 外设，引脚固定；表结构预留多通道扩展。
- *  外设/端口时钟属死的硬件事实，由文件内 helper 穷举，不入表。
+ *  通道配置表（逻辑通道 → SDIO 外设 / 六路信号引脚 / 板级线宽）
+ *  硬件绑定集中在本表，改配置只改本表；外设时钟属死的硬件事实，由 helper 穷举。
  * ================================================================ */
 
 typedef struct {
-    SDIO_TypeDef *periph;      /**< SDIO 外设指针 */
-    /* 数据 / 时钟 / 命令 信号引脚 */
-    GPIO_TypeDef *d0_port;  uint16_t d0_pin;
-    GPIO_TypeDef *d1_port;  uint16_t d1_pin;
-    GPIO_TypeDef *d2_port;  uint16_t d2_pin;
-    GPIO_TypeDef *d3_port;  uint16_t d3_pin;
-    GPIO_TypeDef *ck_port;  uint16_t ck_pin;
-    GPIO_TypeDef *cmd_port; uint16_t cmd_pin;
-    uint32_t      bus_wide;   
+    SDIO_TypeDef       *sdio;     /**< SDIO 外设                            */
+    SD_HandleTypeDef    hsd;      /**< HAL 句柄（卡信息 / 状态随表常驻）      */
+    GPIO_TypeDef       *d0_port;  /**< DAT0 端口                            */
+    uint16_t            d0_pin;   /**< DAT0 引脚                            */
+    GPIO_TypeDef       *d1_port;  /**< DAT1 端口                            */
+    uint16_t            d1_pin;   /**< DAT1 引脚                            */
+    GPIO_TypeDef       *d2_port;  /**< DAT2 端口                            */
+    uint16_t            d2_pin;   /**< DAT2 引脚                            */
+    GPIO_TypeDef       *d3_port;  /**< DAT3 端口                            */
+    uint16_t            d3_pin;   /**< DAT3 引脚                            */
+    GPIO_TypeDef       *ck_port;  /**< CLK 端口                             */
+    uint16_t            ck_pin;   /**< CLK 引脚                             */
+    GPIO_TypeDef       *cmd_port; /**< CMD 端口                             */
+    uint16_t            cmd_pin;  /**< CMD 引脚                             */
+    uint8_t             bus_wide; /**< 板级支持的线宽                       */
 } sdio_ch_t;
 
-static const sdio_ch_t s_ch[] = {
+static sdio_ch_t s_ch[] = {
     [BOARD_SD_0_SDIO_CH] = {
-        .periph  = SDIO,
-        .d0_port = GPIOC, .d0_pin = GPIO_Pin_8,
-        .d1_port = GPIOC, .d1_pin = GPIO_Pin_9,
-        .d2_port = GPIOC, .d2_pin = GPIO_Pin_10,
-        .d3_port = GPIOC, .d3_pin = GPIO_Pin_11,
-        .ck_port = GPIOC, .ck_pin = GPIO_Pin_12,
-        .cmd_port = GPIOD, .cmd_pin = GPIO_Pin_2,
-        .bus_wide = BSP_SDIO_BUS_1B,
+        .sdio     = SDIO,
+        .d0_port  = GPIOC, .d0_pin  = GPIO_PIN_8,   /* SDIO_D0  */
+        .d1_port  = GPIOC, .d1_pin  = GPIO_PIN_9,   /* SDIO_D1  */
+        .d2_port  = GPIOC, .d2_pin  = GPIO_PIN_10,  /* SDIO_D2  */
+        .d3_port  = GPIOC, .d3_pin  = GPIO_PIN_11,  /* SDIO_D3  */
+        .ck_port  = GPIOC, .ck_pin  = GPIO_PIN_12,  /* SDIO_CK  */
+        .cmd_port = GPIOD, .cmd_pin = GPIO_PIN_2,   /* SDIO_CMD */
+        .bus_wide = BSP_SDIO_BUS_4B,                /* 四根数据线全部引出 */
     },
 };
 
-#define SDIO_CH_MAX  (sizeof(s_ch) / sizeof(s_ch[0]))
-
-#define BSP_SDIO_CMD_TIMEOUT_MS  200u    /**< 数据命令响应超时（ms） */
+#define SDIO_CH_MAX  (sizeof(s_ch) / sizeof(s_ch[0]))   /**< 逻辑通道数（由表自动推导） */
 
 /* ================================================================
  *  内部辅助
  * ================================================================ */
 
-/* 使能 SDIO 外设时钟：SDIO 挂在 AHB */
-static void bsp_sdio_clock_enable(void)
+/* SDIOCLK 兜底值（Hz）：仅用于 PLL 参数非法时的降级，**不属于可调参数**。
+   正常路径由 RCC 的 PLL 参数推导（改晶振 / 改 PLL 只改 bsp_clock.c 的配置表）；
+   取该值仅为避免除零，此时算出的分频远低于规范上限，属安全降级。 */
+#define BSP_SDIO_SDIOCLK_FALLBACK_HZ   24000000u
+
+/* 读 RCC 推导 SDIOCLK：SDIOCLK = (HSE / PLLM) × PLLN / PLLQ ÷ 2 */
+static uint32_t bsp_sdio_sdioclk_hz(void)
 {
-    RCC_AHBPeriphClockCmd(RCC_AHBPeriph_SDIO, ENABLE);
+    uint32_t pllcfgr = RCC->PLLCFGR;
+    uint32_t pllm    = pllcfgr & RCC_PLLCFGR_PLLM;
+    uint32_t plln    = (pllcfgr & RCC_PLLCFGR_PLLN) >> RCC_PLLCFGR_PLLN_Pos;
+    uint32_t pllq    = (pllcfgr & RCC_PLLCFGR_PLLQ) >> RCC_PLLCFGR_PLLQ_Pos;
+
+    if ((RCC->CR & RCC_CR_PLLON) == 0u)         return BSP_SDIO_SDIOCLK_FALLBACK_HZ;
+    if (pllm == 0u || plln == 0u || pllq == 0u) return BSP_SDIO_SDIOCLK_FALLBACK_HZ;
+
+    return (uint32_t)(((uint64_t)BOARD_HSE_HZ * plln) / ((uint64_t)pllm * pllq * 2u));
 }
 
-/* 使能 GPIO 端口时钟：所有 GPIO 均在 APB2 */
+/* 使能 GPIO 端口时钟：本芯片可用的端口（A/B/C/D/H）均在 AHB1 */
 static void bsp_sdio_gpio_clock_enable(GPIO_TypeDef *port)
 {
-    if      (port == GPIOA) RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOA, ENABLE);
-    else if (port == GPIOB) RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOB, ENABLE);
-    else if (port == GPIOC) RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOC, ENABLE);
-    else if (port == GPIOD) RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOD, ENABLE);
-    else if (port == GPIOE) RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOE, ENABLE);
+    if      (port == GPIOA) __HAL_RCC_GPIOA_CLK_ENABLE();
+    else if (port == GPIOB) __HAL_RCC_GPIOB_CLK_ENABLE();
+    else if (port == GPIOC) __HAL_RCC_GPIOC_CLK_ENABLE();
+    else if (port == GPIOD) __HAL_RCC_GPIOD_CLK_ENABLE();
+    else if (port == GPIOH) __HAL_RCC_GPIOH_CLK_ENABLE();
 }
 
-/** 块大小（字节）→ DPSM 的 DataBlockSize 枚举；无效返回 0 */
-static uint32_t sdio_block_size_map(uint32_t bs)
+/* 六路信号统一配为 AF12 复用推挽 */
+static void bsp_sdio_gpio_config(const sdio_ch_t *ch)
 {
-    switch (bs) {
-        case 1:   return SDIO_DataBlockSize_1b;
-        case 2:   return SDIO_DataBlockSize_2b;
-        case 4:   return SDIO_DataBlockSize_4b;
-        case 8:   return SDIO_DataBlockSize_8b;
-        case 16:  return SDIO_DataBlockSize_16b;
-        case 32:  return SDIO_DataBlockSize_32b;
-        case 64:  return SDIO_DataBlockSize_64b;
-        case 128: return SDIO_DataBlockSize_128b;
-        case 256: return SDIO_DataBlockSize_256b;
-        case 512: return SDIO_DataBlockSize_512b;
-        default:  return 0;
-    }
+    GPIO_InitTypeDef gpio = {
+        .Mode      = GPIO_MODE_AF_PP,
+        .Pull      = GPIO_NOPULL,
+        .Speed     = GPIO_SPEED_FREQ_VERY_HIGH,
+        .Alternate = GPIO_AF12_SDIO,
+    };
+
+    gpio.Pin = ch->d0_pin;  HAL_GPIO_Init(ch->d0_port,  &gpio);
+    gpio.Pin = ch->d1_pin;  HAL_GPIO_Init(ch->d1_port,  &gpio);
+    gpio.Pin = ch->d2_pin;  HAL_GPIO_Init(ch->d2_port,  &gpio);
+    gpio.Pin = ch->d3_pin;  HAL_GPIO_Init(ch->d3_port,  &gpio);
+    gpio.Pin = ch->ck_pin;  HAL_GPIO_Init(ch->ck_port,  &gpio);
+    gpio.Pin = ch->cmd_pin; HAL_GPIO_Init(ch->cmd_port, &gpio);
+}
+
+/* 由目标频率反推分频：向上取整保证不超频 */
+static uint32_t bsp_sdio_calc_div(uint32_t sdioclk_hz, uint32_t freq_hz)
+{
+    uint32_t div;
+
+    if (freq_hz >= sdioclk_hz / 2u) return 0u;        /* 已达最高档 */
+
+    div = (sdioclk_hz + 2u * freq_hz - 1u) / (2u * freq_hz) - 1u;
+    if (div > 255u) div = 255u;                       /* CLKDIV 为 8 位 */
+    return div;
+}
+
+/* HAL 错误位翻译为项目错误码；多个错误位并存时按致命程度取其一 */
+static int bsp_sdio_map_error(const SD_HandleTypeDef *hsd)
+{
+    uint32_t e = hsd->ErrorCode;
+
+    if (e & (HAL_SD_ERROR_CMD_RSP_TIMEOUT | HAL_SD_ERROR_DATA_TIMEOUT))   return ERR_TIMEOUT;
+    if (e & (HAL_SD_ERROR_CMD_CRC_FAIL | HAL_SD_ERROR_DATA_CRC_FAIL))    return ERR_CRC;
+    if (e & (HAL_SD_ERROR_RX_OVERRUN | HAL_SD_ERROR_TX_UNDERRUN))        return ERR_OVERFLOW;
+    if (e & HAL_SD_ERROR_ADDR_MISALIGNED)                                return ERR_RANGE;
+    if (e & HAL_SD_ERROR_PARAM)                                          return ERR_PARAM;
+    return ERR_IO;
+}
+
+/* 卡是否处于 Transfer 态：HAL 状态机与卡侧状态都就绪才算可用 */
+static int bsp_sdio_card_ready(uint8_t idx)
+{
+    if (s_ch[idx].hsd.State != HAL_SD_STATE_READY) return 0;
+    if (s_ch[idx].hsd.SdCard.LogBlockNbr == 0u)    return 0;
+    return (HAL_SD_GetCardState(&s_ch[idx].hsd) == HAL_SD_CARD_TRANSFER) ? 1 : 0;
+}
+
+/* ================================================================
+ *  HAL 回调（中断入口按项目惯例定义在 bsp 模块内）
+ * ================================================================ */
+
+/* 引脚与时钟由 bsp_sdio_init 自行完成，且数据传输走轮询、不注册中断，此处无需动作 */
+void HAL_SD_MspInit(SD_HandleTypeDef *hsd)
+{
+    UNUSED(hsd);
+}
+
+void HAL_SD_MspDeInit(SD_HandleTypeDef *hsd)
+{
+    UNUSED(hsd);
 }
 
 /* ================================================================
  *  公开 API
  * ================================================================ */
 
-int bsp_sdio_init(uint8_t channel)
+/* 初始化指定逻辑通道：外设与引脚时钟 → 引脚复用 → 卡识别 */
+int bsp_sdio_init(uint8_t idx)
 {
-    if (channel >= SDIO_CH_MAX || s_ch[channel].periph == NULL)
-        return ERR_PARAM;
+    if (idx >= SDIO_CH_MAX || s_ch[idx].sdio == NULL) return ERR_PARAM;
 
-    /* 1. 外设与引脚端口时钟（SDIO 挂 AHB，GPIO 走 APB2，由 helper 穷举） */
-    bsp_sdio_clock_enable();
-    bsp_sdio_gpio_clock_enable(s_ch[channel].d0_port);
-    bsp_sdio_gpio_clock_enable(s_ch[channel].ck_port);
-    bsp_sdio_gpio_clock_enable(s_ch[channel].cmd_port);
+    sdio_ch_t *ch = &s_ch[idx];
 
-    /* 2. GPIO：CK/CMD/D0 恒配；D1~D3 仅板级 4-bit 配置才启用（1-bit 板不初始化多余线） */
-    GPIO_InitTypeDef gpio;
-    gpio.GPIO_Mode  = GPIO_Mode_AF_PP;
-    gpio.GPIO_Speed = GPIO_Speed_50MHz;
+    bsp_sdio_gpio_clock_enable(ch->d0_port);
+    bsp_sdio_gpio_clock_enable(ch->d1_port);
+    bsp_sdio_gpio_clock_enable(ch->d2_port);
+    bsp_sdio_gpio_clock_enable(ch->d3_port);
+    bsp_sdio_gpio_clock_enable(ch->ck_port);
+    bsp_sdio_gpio_clock_enable(ch->cmd_port);
+    __HAL_RCC_SDIO_CLK_ENABLE();
 
-    gpio.GPIO_Pin = s_ch[channel].d0_pin;  GPIO_Init(s_ch[channel].d0_port, &gpio);
-    gpio.GPIO_Pin = s_ch[channel].ck_pin;  GPIO_Init(s_ch[channel].ck_port, &gpio);
-    gpio.GPIO_Pin = s_ch[channel].cmd_pin; GPIO_Init(s_ch[channel].cmd_port, &gpio);
-
-    if (s_ch[channel].bus_wide >= BSP_SDIO_BUS_4B) {
-        bsp_sdio_gpio_clock_enable(s_ch[channel].d1_port);
-        bsp_sdio_gpio_clock_enable(s_ch[channel].d2_port);
-        bsp_sdio_gpio_clock_enable(s_ch[channel].d3_port);
-        gpio.GPIO_Pin = s_ch[channel].d1_pin;  GPIO_Init(s_ch[channel].d1_port, &gpio);
-        gpio.GPIO_Pin = s_ch[channel].d2_pin;  GPIO_Init(s_ch[channel].d2_port, &gpio);
-        gpio.GPIO_Pin = s_ch[channel].d3_pin;  GPIO_Init(s_ch[channel].d3_port, &gpio);
+    /* HAL_SD_Init 仅在句柄为复位态时才做 MSP 与上电，重复初始化须先收尾 */
+    if (ch->hsd.State != HAL_SD_STATE_RESET) {
+        (void)HAL_SD_DeInit(&ch->hsd);
     }
 
-    /* 3. 配置 SDIO 外设（此时 CLK 未使能），总线宽度固定 1-bit */
-    SDIO_DeInit();
-    SDIO_InitTypeDef sdio;
-    sdio.SDIO_ClockEdge          = SDIO_ClockEdge_Rising;
-    sdio.SDIO_ClockBypass        = SDIO_ClockBypass_Disable;
-    sdio.SDIO_ClockPowerSave     = SDIO_ClockPowerSave_Disable;
-    sdio.SDIO_BusWide            = SDIO_BusWide_1b;
-    sdio.SDIO_HardwareFlowControl = SDIO_HardwareFlowControl_Disable;
-    sdio.SDIO_ClockDiv           = 0;
-    SDIO_Init(&sdio);
+    bsp_sdio_gpio_config(ch);
 
-    /* 4. 预置默认低速（CLK 未使能时改分频，避免上电以高速时钟输出） */
-    bsp_sdio_set_clock(channel, BOARD_SD_0_SDIO_CLK_INIT_HZ, NULL);
+    /* 复位 → 上电 → 卡识别（CMD0~CMD16 与 CSD 解析均在 HAL 内部完成） */
+    ch->hsd.Instance = ch->sdio;
+    if (HAL_SD_Init(&ch->hsd) != HAL_OK) {
+        return ERR_NOT_READY;      /* 无卡 / 卡无响应 / 电压不匹配 */
+    }
 
-    /* 5. 上电：关时钟 → 开电源 → 开时钟 */
-    SDIO_ClockCmd(DISABLE);
-    SDIO_SetPowerState(SDIO_PowerState_ON);
-    SDIO_ClockCmd(ENABLE);
+    /* 块长须为文件系统支持的档位 */
+    if (ch->hsd.SdCard.LogBlockSize != 512u) {
+        LOG_E("[sdio%u] unsupported block size %lu", idx,
+              (unsigned long)ch->hsd.SdCard.LogBlockSize);
+        (void)HAL_SD_DeInit(&ch->hsd);
+        return ERR_NOT_SUPPORT;
+    }
+
+    /* 卡识别走的是 HAL 内置的低速分频，这里按板级参数落一次识别速率 */
+    (void)bsp_sdio_set_clock(idx, BOARD_SD_0_SDIO_CLK_INIT_HZ, NULL);
+
+    LOG_I("[sdio%u] init ok, %lu blocks x %luB (%s), rca=0x%04lx",
+          idx,
+          (unsigned long)ch->hsd.SdCard.LogBlockNbr,
+          (unsigned long)ch->hsd.SdCard.LogBlockSize,
+          (ch->hsd.SdCard.CardType == CARD_SDHC_SDXC) ? "SDHC/SDXC" : "SDSC",
+          (unsigned long)ch->hsd.SdCard.RelCardAdd);
     return ERR_OK;
 }
 
-int bsp_sdio_deinit(uint8_t channel)
+/* 去初始化：关 SDIO 电源与总线时钟（引脚交由 GPIO 复位态） */
+int bsp_sdio_deinit(uint8_t idx)
 {
-    if (channel >= SDIO_CH_MAX || s_ch[channel].periph == NULL)
-        return ERR_PARAM;
+    if (idx >= SDIO_CH_MAX || s_ch[idx].sdio == NULL) return ERR_PARAM;
 
-    SDIO_DeInit();
+    if (s_ch[idx].hsd.State != HAL_SD_STATE_RESET) {
+        (void)HAL_SD_DeInit(&s_ch[idx].hsd);
+    }
+
+    __HAL_RCC_SDIO_CLK_DISABLE();
     return ERR_OK;
 }
 
-int bsp_sdio_set_clock(uint8_t channel, uint32_t freq_hz, uint32_t *actual_hz)
+/* 设置总线时钟：只改分频位，不动线宽 / 旁路 / 掉电等位 */
+int bsp_sdio_set_clock(uint8_t idx, uint32_t freq_hz, uint32_t *actual_hz)
 {
-    if (channel >= SDIO_CH_MAX || s_ch[channel].periph == NULL)
-        return ERR_PARAM;
-    if (freq_hz == 0)
-        return ERR_PARAM;
+    if (idx >= SDIO_CH_MAX || s_ch[idx].sdio == NULL) return ERR_PARAM;
+    if (freq_hz == 0u) return ERR_PARAM;
 
-    /* SDIO_CK = HCLK / (2 * (ClockDiv + 1))，HCLK = 系统主频（SDIO 挂 AHB） */
-    uint32_t hclk = BOARD_CPU_CLOCK_HZ;
-    uint32_t div;
+    uint32_t sdioclk = bsp_sdio_sdioclk_hz();
+    uint32_t div     = bsp_sdio_calc_div(sdioclk, freq_hz);
 
-    if (freq_hz >= hclk / 2) {
-        div = 0;                                    /* 最高速档 */
-    } else {
-        /* 向上取整保证不超频：div = ceil(hclk / (2*freq)) - 1 */
-        div = (hclk + 2u * freq_hz - 1u) / (2u * freq_hz) - 1u;
-    }
-    if (div > 127u) div = 127u;
+    s_ch[idx].sdio->CLKCR = (s_ch[idx].sdio->CLKCR & ~(uint32_t)SDIO_CLKCR_CLKDIV) | div;
 
-    /* 只改 CLKCR 的 CLKDIV[7:0]，不动总线宽度/旁路等位 */
-    SDIO->CLKCR = (SDIO->CLKCR & ~(uint32_t)SDIO_CLKCR_CLKDIV) | div;
+    /* 同步句柄：HAL 后续重配外设时按此值恢复分频 */
+    s_ch[idx].hsd.Init.ClockDiv = (uint8_t)div;
 
     if (actual_hz) {
-        *actual_hz = hclk / (2u * (div + 1u));
+        *actual_hz = sdioclk / (2u * div + 2u);
     }
     return ERR_OK;
 }
 
-/* 运行期切换总线宽度 */
-int bsp_sdio_set_bus_wide(uint8_t channel, uint8_t mode)
+/* 设置总线宽度：HAL 内部先通知卡侧再改控制器线宽 */
+int bsp_sdio_set_bus_wide(uint8_t idx, uint8_t mode)
 {
-    static const uint32_t map[] = { 0u, 1u, 2u };   /* WIDBUS：00=1b 01=4b 10=8b */
+    if (idx >= SDIO_CH_MAX || s_ch[idx].sdio == NULL) return ERR_PARAM;
+    if (mode > BSP_SDIO_BUS_4B) return ERR_PARAM;
+    if (!bsp_sdio_card_ready(idx)) return ERR_PARAM;
 
-    if (channel >= SDIO_CH_MAX || s_ch[channel].periph == NULL)
-        return ERR_PARAM;
-    if (mode > BSP_SDIO_BUS_4B)
-        return ERR_PARAM;
+    uint32_t wide = (mode == BSP_SDIO_BUS_4B) ? SDIO_BUS_WIDE_4B : SDIO_BUS_WIDE_1B;
 
-    SDIO->CLKCR = (SDIO->CLKCR & ~(uint32_t)SDIO_CLKCR_WIDBUS) | (map[mode] << 12);
-    return ERR_OK;
-}
-
-int bsp_sdio_get_bus_wide(uint8_t channel, uint8_t *mode)
-{
-    if (channel >= SDIO_CH_MAX || s_ch[channel].periph == NULL)
-        return ERR_PARAM;
-    if (mode == NULL)
-        return ERR_PARAM;
-
-    *mode = s_ch[channel].bus_wide;
-    return ERR_OK;
-}
-
-/* 发送命令并等待响应（阻塞轮询）；R3 响应无有效 CRC，不检查 CRC */
-int bsp_sdio_send_cmd(uint8_t channel, uint8_t cmd, uint32_t arg,
-                      uint8_t resp_type, uint32_t resp[4], uint32_t timeout_ms)
-{
-    if (channel >= SDIO_CH_MAX || s_ch[channel].periph == NULL)
-        return ERR_PARAM;
-    if (resp_type > BSP_SDIO_RESP_R3)
-        return ERR_PARAM;
-
-    SDIO_CmdInitTypeDef cd;
-    cd.SDIO_Argument = arg;
-    cd.SDIO_CmdIndex = cmd;
-    cd.SDIO_Response = (resp_type == BSP_SDIO_RESP_LONG) ? SDIO_Response_Long  :
-                       (resp_type == BSP_SDIO_RESP_NONE) ? SDIO_Response_No    :
-                                                            SDIO_Response_Short;
-    cd.SDIO_Wait     = SDIO_Wait_No;
-    cd.SDIO_CPSM     = SDIO_CPSM_Enable;
-
-    /* 发送前清残留标志 */
-    SDIO_ClearFlag(SDIO_FLAG_CMDREND | SDIO_FLAG_CMDSENT |
-                   SDIO_FLAG_CTIMEOUT | SDIO_FLAG_CCRCFAIL);
-
-    SDIO_SendCommand(&cd);
-
-    /* R3 响应无有效 CRC，控制器会置 CCRCFAIL 且可能不置 CMDREND：
-       CCRCFAIL 置位即视为响应到达（仅 R3），其余按常规处理 */
-    uint8_t is_r3 = (resp_type == BSP_SDIO_RESP_R3);
-    uint32_t tick    = 0;
-    uint32_t wait_us = timeout_ms * 1000u;
-
-    for (;;) {
-        if (!is_r3 && SDIO_GetFlagStatus(SDIO_FLAG_CCRCFAIL) == SET) {
-            SDIO_ClearFlag(SDIO_FLAG_CCRCFAIL);
-            return ERR_IO;
-        }
-        if (resp_type != BSP_SDIO_RESP_NONE) {
-            if (SDIO_GetFlagStatus(SDIO_FLAG_CMDREND) == SET) break;
-            /* R3：CCRCFAIL 置位 = 响应已到达（CRC 无效但仍有效数据），不算错误 */
-            if (is_r3 && SDIO_GetFlagStatus(SDIO_FLAG_CCRCFAIL) == SET) break;
-            if (SDIO_GetFlagStatus(SDIO_FLAG_CTIMEOUT) == SET) {
-                SDIO_ClearFlag(SDIO_FLAG_CTIMEOUT);
-                return ERR_TIMEOUT;
-            }
-        } else {
-            if (SDIO_GetFlagStatus(SDIO_FLAG_CMDSENT) == SET) break;
-        }
-        if (++tick > wait_us) {
-            SDIO_ClearFlag(SDIO_FLAG_CTIMEOUT);
-            return ERR_TIMEOUT;
-        }
-        bsp_delay_us(1);
+    if (HAL_SD_ConfigWideBusOperation(&s_ch[idx].hsd, wide) != HAL_OK) {
+        return bsp_sdio_map_error(&s_ch[idx].hsd);
     }
 
-    /* 等响应完全接收完（CMDACT 清零），确保响应数据完整 */
-    while (SDIO_GetFlagStatus(SDIO_FLAG_CMDACT) == SET) {
-        if (++tick > wait_us) {
-            SDIO_ClearFlag(SDIO_FLAG_CTIMEOUT);
-            return ERR_TIMEOUT;
-        }
-        bsp_delay_us(1);
-    }
-
-    /* 清完成标志；R3 同时清掉误报的 CCRCFAIL */
-    SDIO_ClearFlag(SDIO_FLAG_CMDREND | SDIO_FLAG_CMDSENT | SDIO_FLAG_CCRCFAIL);
-
-    /* 读响应寄存器 */
-    if (resp_type != BSP_SDIO_RESP_NONE && resp) {
-        resp[0] = SDIO_GetResponse(SDIO_RESP1);
-        if (resp_type == BSP_SDIO_RESP_LONG) {
-            resp[1] = SDIO_GetResponse(SDIO_RESP2);
-            resp[2] = SDIO_GetResponse(SDIO_RESP3);
-            resp[3] = SDIO_GetResponse(SDIO_RESP4);
-        }
-    }
+    s_ch[idx].bus_wide = mode;
     return ERR_OK;
 }
 
-/* ================================================================
- *  数据块传输（内部原语 + 对外封装）
- * ================================================================ */
-
-/* 使能数据路径（DPSM）：必须先于数据命令调用 */
-static int sdio_data_start(uint8_t channel, uint32_t len, uint32_t block_size,
-                           uint8_t is_read)
+/* 查询板级支持的总线宽度 */
+int bsp_sdio_get_bus_wide(uint8_t idx, uint8_t *mode)
 {
-    uint32_t bsize;
+    if (idx >= SDIO_CH_MAX || s_ch[idx].sdio == NULL) return ERR_PARAM;
+    if (mode == NULL) return ERR_PARAM;
 
-    if (channel >= SDIO_CH_MAX || s_ch[channel].periph == NULL)
-        return ERR_PARAM;
-    if (len == 0)
-        return ERR_OK;
-    if ((len & 3u) != 0u)               /* FIFO 按 32 位字搬移 */
-        return ERR_PARAM;
-
-    bsize = sdio_block_size_map(block_size);
-    if (bsize == 0)
-        return ERR_PARAM;
-
-    /* 清残留数据标志，避免上一次传输遗留位误判 */
-    SDIO_ClearFlag(SDIO_FLAG_DCRCFAIL | SDIO_FLAG_RXOVERR |
-                   SDIO_FLAG_TXUNDERR | SDIO_FLAG_DTIMEOUT |
-                   SDIO_FLAG_DATAEND);
-
-    SDIO_DataInitTypeDef dd;
-    dd.SDIO_DataTimeOut   = 0xFFFFFFFFu;
-    dd.SDIO_DataLength    = len;
-    dd.SDIO_DataBlockSize = bsize;
-    dd.SDIO_TransferDir   = is_read ? SDIO_TransferDir_ToSDIO : SDIO_TransferDir_ToCard;
-    dd.SDIO_TransferMode  = SDIO_TransferMode_Block;
-    dd.SDIO_DPSM          = SDIO_DPSM_Enable;
-    SDIO_DataConfig(&dd);
-
+    *mode = s_ch[idx].bus_wide;
     return ERR_OK;
 }
 
-/* 等待读数据完成并搬出 FIFO */
-static int sdio_data_wait_read(uint8_t channel, uint8_t *buf, uint32_t len,
-                               uint32_t timeout_ms)
+/* 查询卡容量：块数 + 块大小 */
+int bsp_sdio_get_info(uint8_t idx, uint32_t *block_count, uint32_t *block_size)
 {
-    if (channel >= SDIO_CH_MAX || s_ch[channel].periph == NULL || buf == NULL)
-        return ERR_PARAM;
-    if (len == 0)
-        return ERR_OK;
-    if ((len & 3u) != 0u)
-        return ERR_PARAM;
+    if (idx >= SDIO_CH_MAX || s_ch[idx].sdio == NULL) return ERR_PARAM;
+    if (block_count == NULL && block_size == NULL) return ERR_PARAM;
+    if (s_ch[idx].hsd.SdCard.LogBlockNbr == 0u) return ERR_NOT_READY;
 
-    uint32_t *p    = (uint32_t *)buf;
-    uint32_t words = len >> 2;
-    uint32_t i     = 0;
-    uint32_t tick  = 0;
-    uint32_t wait_us = timeout_ms * 1000u;
-
-    for (;;) {
-        /* 尽量搬空 FIFO（RXFIFOE=空；非空即搬），防止 32 字深 FIFO 溢出 */
-        while (i < words && SDIO_GetFlagStatus(SDIO_FLAG_RXFIFOE) == RESET) {
-            p[i++] = SDIO_ReadData();
-        }
-
-        if (SDIO_GetFlagStatus(SDIO_FLAG_DCRCFAIL) == SET ||
-            SDIO_GetFlagStatus(SDIO_FLAG_RXOVERR) == SET) {
-            SDIO_ClearFlag(SDIO_FLAG_DCRCFAIL);
-            SDIO_ClearFlag(SDIO_FLAG_RXOVERR);
-            return ERR_IO;
-        }
-        if (SDIO_GetFlagStatus(SDIO_FLAG_DTIMEOUT) == SET) {
-            SDIO_ClearFlag(SDIO_FLAG_DTIMEOUT);
-            return ERR_TIMEOUT;
-        }
-        if (i >= words) break;
-
-        if (++tick > wait_us) {
-            SDIO_ClearFlag(SDIO_FLAG_DTIMEOUT);
-            return ERR_TIMEOUT;
-        }
-        bsp_delay_us(1);
-    }
-
-    SDIO_ClearFlag(SDIO_FLAG_DATAEND);
+    if (block_count) *block_count = s_ch[idx].hsd.SdCard.LogBlockNbr;
+    if (block_size)  *block_size  = s_ch[idx].hsd.SdCard.LogBlockSize;
     return ERR_OK;
 }
 
-/* 等待写数据完成 */
-static int sdio_data_wait_write(uint8_t channel, const uint8_t *buf, uint32_t len,
-                                uint32_t timeout_ms)
+/* 读数据块：搬运期间关中断，防止 ISR 抢占导致 RX FIFO 溢出 */
+int bsp_sdio_read_blocks(uint8_t idx, uint8_t *buf, uint32_t lba,
+                         uint32_t block_cnt, uint32_t timeout_ms)
 {
-    if (channel >= SDIO_CH_MAX || s_ch[channel].periph == NULL || buf == NULL)
-        return ERR_PARAM;
-    if (len == 0)
-        return ERR_OK;
-    if ((len & 3u) != 0u)
-        return ERR_PARAM;
+    if (idx >= SDIO_CH_MAX || s_ch[idx].sdio == NULL || buf == NULL) return ERR_PARAM;
+    if (block_cnt == 0u) return ERR_OK;
+    if (!bsp_sdio_card_ready(idx)) return ERR_BUSY;
+    if (lba + block_cnt > s_ch[idx].hsd.SdCard.LogBlockNbr) return ERR_RANGE;
 
-    const uint32_t *p    = (const uint32_t *)buf;
-    uint32_t words = len >> 2;
-    uint32_t i     = 0;
-    uint32_t tick  = 0;
-    uint32_t wait_us = timeout_ms * 1000u;
-
-    for (;;) {
-        if (SDIO_GetFlagStatus(SDIO_FLAG_TXUNDERR) == SET) {
-            SDIO_ClearFlag(SDIO_FLAG_TXUNDERR);
-            return ERR_IO;
-        }
-        if (SDIO_GetFlagStatus(SDIO_FLAG_DTIMEOUT) == SET) {
-            SDIO_ClearFlag(SDIO_FLAG_DTIMEOUT);
-            return ERR_TIMEOUT;
-        }
-        if (i >= words) {
-            /* 数据已全部写入 FIFO，等 DPSM 送完 */
-            if (SDIO_GetFlagStatus(SDIO_FLAG_DATAEND) == SET) break;
-        } else if (SDIO_GetFlagStatus(SDIO_FLAG_TXFIFOHE) == SET) {
-            /* FIFO 有空位就尽量填，防止 TX 下溢 */
-            while (i < words && SDIO_GetFlagStatus(SDIO_FLAG_TXFIFOHE) == SET) {
-                SDIO_WriteData(p[i++]);
-            }
-        }
-        if (++tick > wait_us) {
-            SDIO_ClearFlag(SDIO_FLAG_DTIMEOUT);
-            return ERR_TIMEOUT;
-        }
-        bsp_delay_us(1);
-    }
-
-    SDIO_ClearFlag(SDIO_FLAG_DATAEND);
-    return ERR_OK;
-}
-
-/* 块读：使能数据路径 → 发读命令 → 搬出 FIFO，全程关中断。
-   数据路径必须先于命令使能（命令后对端即推数据），本函数封装该硬件顺序 */
-int bsp_sdio_block_read(uint8_t channel, uint8_t cmd, uint32_t arg,
-                        uint8_t *buf, uint32_t len, uint32_t block_size,
-                        uint32_t timeout_ms)
-{
-    int rc;
-
-    if (channel >= SDIO_CH_MAX || s_ch[channel].periph == NULL || buf == NULL)
-        return ERR_PARAM;
-    if (len == 0)
-        return ERR_OK;
-    if ((len & 3u) != 0u)
-        return ERR_PARAM;
-
-    /* 全程关中断，防止 ISR 延迟导致 FIFO 溢出 */
+    uint32_t primask = __get_PRIMASK();
     __disable_irq();
 
-    rc = sdio_data_start(channel, len, block_size, 1);
-    if (rc == ERR_OK) {
-        rc = bsp_sdio_send_cmd(channel, cmd, arg, BSP_SDIO_RESP_SHORT, NULL,
-                               BSP_SDIO_CMD_TIMEOUT_MS);
-    }
-    if (rc == ERR_OK) {
-        rc = sdio_data_wait_read(channel, buf, len, timeout_ms);
-    }
+    HAL_StatusTypeDef status =
+        HAL_SD_ReadBlocks(&s_ch[idx].hsd, buf, lba, block_cnt, timeout_ms);
 
-    __enable_irq();
-    return rc;
+    __set_PRIMASK(primask);         /* 恢复调用前的中断状态，不无条件开中断 */
+
+    if (status != HAL_OK) {
+        return bsp_sdio_map_error(&s_ch[idx].hsd);
+    }
+    return ERR_OK;
 }
 
-/* 块写：使能数据路径 → 发写命令 → 填入 FIFO，全程关中断 */
-int bsp_sdio_block_write(uint8_t channel, uint8_t cmd, uint32_t arg,
-                         const uint8_t *buf, uint32_t len, uint32_t block_size,
-                         uint32_t timeout_ms)
+/* 写数据块：返回时卡已完成编程；同样关中断防止 TX FIFO 被 ISR 拖到欠载 */
+int bsp_sdio_write_blocks(uint8_t idx, const uint8_t *buf, uint32_t lba,
+                          uint32_t block_cnt, uint32_t timeout_ms)
 {
-    int rc;
+    if (idx >= SDIO_CH_MAX || s_ch[idx].sdio == NULL || buf == NULL) return ERR_PARAM;
+    if (block_cnt == 0u) return ERR_OK;
+    if (!bsp_sdio_card_ready(idx)) return ERR_BUSY;
+    if (lba + block_cnt > s_ch[idx].hsd.SdCard.LogBlockNbr) return ERR_RANGE;
 
-    if (channel >= SDIO_CH_MAX || s_ch[channel].periph == NULL || buf == NULL)
-        return ERR_PARAM;
-    if (len == 0)
-        return ERR_OK;
-    if ((len & 3u) != 0u)
-        return ERR_PARAM;
-
+    uint32_t primask = __get_PRIMASK();
     __disable_irq();
 
-    rc = sdio_data_start(channel, len, block_size, 0);
-    if (rc == ERR_OK) {
-        rc = bsp_sdio_send_cmd(channel, cmd, arg, BSP_SDIO_RESP_SHORT, NULL,
-                               BSP_SDIO_CMD_TIMEOUT_MS);
-    }
-    if (rc == ERR_OK) {
-        rc = sdio_data_wait_write(channel, buf, len, timeout_ms);
-    }
+    HAL_StatusTypeDef status = HAL_SD_WriteBlocks(&s_ch[idx].hsd, (uint8_t *)buf,
+                                                  lba, block_cnt, timeout_ms);
 
-    __enable_irq();
-    return rc;
+    __set_PRIMASK(primask);
+
+    if (status != HAL_OK) {
+        return bsp_sdio_map_error(&s_ch[idx].hsd);
+    }
+    return ERR_OK;
 }

@@ -99,7 +99,7 @@
 #define configUSE_TICK_HOOK                   0
 #define configUSE_MALLOC_FAILED_HOOK          0
 #define configUSE_DAEMON_TASK_STARTUP_HOOK    0
-#define configCHECK_FOR_STACK_OVERFLOW        0//2
+#define configCHECK_FOR_STACK_OVERFLOW        2
 
 /******************************************************************************/
 /* Run time and task stats gathering related definitions. *********************/
@@ -111,7 +111,7 @@
 
 extern uint32_t bsp_system_get_run_time_counter(void);
 #define portCONFIGURE_TIMER_FOR_RUN_TIME_STATS()  ((void)0)
-#define portGET_RUN_TIME_COUNTER_VALUE()          0//bsp_system_get_run_time_counter()
+#define portGET_RUN_TIME_COUNTER_VALUE()          bsp_system_get_run_time_counter()
 
 extern void bsp_pwr_pre_sleep(uint32_t *pxExpectedIdleTime);
 extern void bsp_pwr_post_sleep(uint32_t xExpectedIdleTime);

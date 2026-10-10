@@ -3,8 +3,8 @@
  * @brief   芯片系统级控制实现（STM32F401RE / HAL）
  *
  * 本模块负责「库引导 + 时基 + 系统状态」：
- *   - bsp_system_init()：HAL 库引导（HAL_Init）+ DWT 毫秒时基
- *   - HAL 时基接管：HAL_GetTick() 统一走 DWT（SysTick 完全归 FreeRTOS）
+ *   - bsp_system_init()：HAL 库引导（HAL_Init）+ DWT 周期计数
+ *   - HAL 时基接管：HAL_GetTick() 统一走 DWT 毫秒计数（SysTick 完全归 FreeRTOS）
  *   - 复位原因 / 芯片唯一 ID / VTOR / SRAM 查询 / 软复位 / HardFault 诊断
  * 时钟树不在本模块（见 bsp_clock.c）。
  */
@@ -113,10 +113,9 @@ uint32_t bsp_system_get_sram_size(void)
 /* ================================================================
  *  HAL 时基接管
  *
- *  HAL 的阻塞式超时（HAL_UART_Transmit / HAL_RCC_OscConfig 等）统一走 DWT 毫秒 tick：
+ *  HAL 的阻塞式超时（HAL_UART_Transmit / SDIO 命令响应等）统一由本模块提供毫秒计数：
  *  SysTick 完全归 FreeRTOS（port.c 按 configCPU_CLOCK_HZ 自行配置重载值），
- *  不再依赖 HAL 的 uwTick，避免"两套 1ms 时基互相覆盖"。
- *  前置条件：bsp_system_init() 已调用；DWT 未使能时返回 0（超时判断不成立）。
+ *  HAL 不再使用自己的 uwTick，避免两套 1ms 时基互相覆盖。
  * ================================================================ */
 
 uint32_t HAL_GetTick(void)
@@ -129,10 +128,10 @@ uint32_t HAL_GetTick(void)
  * ================================================================ */
 
 /**
- * @brief   系统级引导初始化：HAL 库引导 + DWT 毫秒时基
+ * @brief   系统级引导初始化：HAL 库引导 + DWT 周期计数
  * @retval  无
  * @note    HAL_Init()：Cache / NVIC 优先级分组 / 弱 MSP；
- *          随后使能 DWT 时基（HAL 的 HSE 起振超时、bsp_delay、日志时间戳都依赖它）。
+ *          随后使能 DWT 周期计数（bsp_delay_* 与 FreeRTOS 运行统计依赖它）。
  *          调用顺序：bsp_system_init() → bsp_clock_init() → 启动调度器。
  */
 void bsp_system_init(void)
@@ -140,100 +139,57 @@ void bsp_system_init(void)
     /* ── HAL 库引导 ── */
     HAL_Init();
 
-    /* ── DWT 周期计数时基（毫秒 tick 时间源） ── */
+    /* ── DWT 周期计数（bsp_delay_* 与运行统计的时基） ── */
     bsp_system_tick_init();
 }
 
 /* ================================================================
- *  DWT 周期计数 → 毫秒 tick（HAL 时基由本模块接管，不用 HAL_InitTick）
+ *  毫秒时基（DWT 周期计数，无状态）
  *
- *  DWT->CYCCNT 为 32 位（84MHz 下约 51.1s 回绕一次）、复位值随机：
- *  用 64 位相位累加器做回绕补偿保证毫秒单调递增；基准由 bsp_system_tick_init
- *  在清零 CYCCNT 后显式锚定，时间从 0 起（毫秒约 49.7 天后溢出，可接受）。
- *  供超时检测、日志时间戳、bsp_delay_*（同源）使用。
+ *  只读 DWT 与一个初始化后不再改写的基准值：无需关中断，也无读改写竞态。
+ *
+ *  **调度无关**：vTaskSuspendAll()（os_svc_sched_lock）期间照样前进。这是硬要求 ——
+ *  软件 I2C 等 bit-bang 驱动会在挂起调度器的临界区内用它做超时判断，时基被冻结
+ *  则超时永不成立、驱动死循环。需要长时间量程的场景请用 os_svc_get_tick_ms()。
+ *
+ *  量程 = 2^32 / 每毫秒周期数 ≈ 51 秒（84MHz）：超时判断须用无符号差值
+ *  （`now - start >= timeout`），且单次等待不得超过量程。
  * ================================================================ */
 
-/* DWT 相位累加器（bsp_system_tick_init 清零 CYCCNT 后显式重置基准） */
-static uint64_t  s_tick_cycles      = 0;
-static uint32_t  s_tick_last_cyccnt = 0;
-static uint8_t   s_tick_first       = 1;   /* 早期调用兜底：首调以当前值为基准 */
+/* 毫秒时基基准（bsp_system_tick_init 写入一次，此后只读） */
+static uint32_t s_tick_base = 0;
 
 uint32_t bsp_system_get_tick_ms(void)
 {
-    uint32_t ms;
+    uint32_t cycles = DWT->CYCCNT - s_tick_base;
 
-    if ((CoreDebug->DEMCR & CoreDebug_DEMCR_TRCENA_Msk) == 0)
-        return 0;              /* DWT 未使能（bsp_system_tick_init 未调用） */
-
-    /* 回绕补偿累加：无符号差 (now-last) 在 now 回绕时自动 +2^32，保证单调递增。
-       64 位状态更新须在临界区内；换算除法放临界区外，缩短关中断时长。 */
-    uint32_t primask = __get_PRIMASK();
-    __disable_irq();
-    uint32_t now = DWT->CYCCNT;
-    if (s_tick_first) {             /* bsp_system_tick_init 前的早期调用：以当前值为基准 */
-        s_tick_first = 0;
-        s_tick_last_cyccnt = now;
-    } else {
-        s_tick_cycles += (uint64_t)(now - s_tick_last_cyccnt);
-        s_tick_last_cyccnt = now;
-    }
-    uint64_t cycles = s_tick_cycles;
-    __set_PRIMASK(primask);
-
-    ms = (uint32_t)(cycles / (SystemCoreClock / 1000U));
-    return ms;
+    return cycles / (SystemCoreClock / 1000u);
 }
 
+/* FreeRTOS 运行统计时基：vTaskSwitchContext 会从 SysTick 上下文调用，故必须无状态。
+   取 CYCCNT >> 16：分辨率 0.78ms（1kHz tick 下足够），32 位回绕周期 ≈ 38 天。 */
 uint32_t bsp_system_get_run_time_counter(void)
 {
-    uint32_t cnt;
-
-    if ((CoreDebug->DEMCR & CoreDebug_DEMCR_TRCENA_Msk) == 0)
-        return 0;              /* DWT 未使能（bsp_system_tick_init 未调用） */
-
-    /* 推进 64 位相位累加器（与 get_tick_ms 同基准、同临界区保护） */
-    uint32_t primask = __get_PRIMASK();
-    __disable_irq();
-    uint32_t now = DWT->CYCCNT;
-    if (s_tick_first) {             /* 兜底：以当前值为基准 */
-        s_tick_first = 0;
-        s_tick_last_cyccnt = now;
-    } else {
-        s_tick_cycles += (uint64_t)(now - s_tick_last_cyccnt);
-        s_tick_last_cyccnt = now;
-    }
-    uint64_t cycles = s_tick_cycles;
-    __set_PRIMASK(primask);
-
-    /* 84MHz >> 16 ≈ 1.28kHz：分辨率 0.78ms，32 位回绕周期 ≈ 38 天，
-       任何统计窗口内不会回绕 */
-    cnt = (uint32_t)(cycles >> 16);
-    return cnt;
+    return DWT->CYCCNT >> 16;
 }
 
 /**
- * @brief   初始化 DWT 周期计数（毫秒 tick 时间源，与 RTOS SysTick 无关）
+ * @brief   初始化 DWT 周期计数并锚定毫秒时基基准
  * @retval  无
- * @note    HAL 时基由本模块接管（HAL_GetTick → bsp_system_get_tick_ms），
- *          故 SysTick 只服务 FreeRTOS；bsp_delay_us() 亦依赖此处使能 DWT。
- *          FreeRTOS 的 SysTick 频率由 configTICK_RATE_HZ 自行管理，互不影响。
+ * @note    bsp_delay_*() / bsp_system_get_tick_ms() /
+ *          bsp_system_get_run_time_counter() 均依赖本函数。
  */
 void bsp_system_tick_init(void)
 {
-    /* 启用 DWT 周期计数；CYCCNT 复位值随机，须清零后锚定基准 */
+    /* 启用 DWT 周期计数；CYCCNT 复位值随机，须清零后再启用 */
     CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
     __DSB();                        /* 确保 TRCENA 生效再写 CYCCNT */
     DWT->CYCCNT = 0;
     DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
     __DSB();
 
-    /* 基准锚定到清零后的 0（消除复位随机值导致的起始偏移） */
-    uint32_t primask = __get_PRIMASK();
-    __disable_irq();
-    s_tick_cycles      = 0;
-    s_tick_last_cyccnt = DWT->CYCCNT;
-    s_tick_first       = 0;
-    __set_PRIMASK(primask);
+    /* 锚定毫秒时基基准：取清零后的 CYCCNT（消除复位随机值），此后只读 */
+    s_tick_base = DWT->CYCCNT;
 }
 
 /* ================================================================

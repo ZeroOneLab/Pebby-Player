@@ -32,7 +32,7 @@ extern "C" {
  *  固件标识
  * ================================================================ */
 
-#define APP_FIRMWARE_VERSION            "0.0.2"     	/**< @brief 当前固件版本号 */
+#define APP_FIRMWARE_VERSION            "0.0.3"     	/**< @brief 当前固件版本号 */
 #define APP_PRODUCT_MODEL               "Pebby-Player" 	/**< @brief 产品型号 */
 
 /* ================================================================
@@ -108,7 +108,7 @@ extern "C" {
 #define APP_FLASH0_KV_SIZE              (256u * 1024u)  /**< @brief KV 分区大小（字节） */
 
 /* ── SD 卡 ── */
-#define APP_SD0_DEV_EN                  0               /**< @brief SD 卡 + FATFS 文件系统使能 */
+#define APP_SD0_DEV_EN                  1               /**< @brief SD 卡 + FATFS 文件系统使能 */
 #define APP_SD0_DEV_NAME                "sd0"           /**< @brief SD 卡设备注册名称 */
 #define APP_SD0_DRIVE                   "0:"            /**< @brief SD 卡文件系统盘符（FatFs 卷号，与实例序号无关） */
 #define APP_SD0_HOTPLUG_EN              1               /**< @brief SD 卡热插拔检测使能 */

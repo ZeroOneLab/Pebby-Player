@@ -133,7 +133,7 @@ int sd_dev_deinit(sd_dev_t *dev);
  * @retval  ERR_OK    成功
  * @retval  ERR_PARAM 参数无效
  * @retval  ERR_IO    读取失败
- * @note    支持在任务与中断上下文调用
+ * @note    调用上下文由具体驱动约束（如 sd_sdio 为同步阻塞，仅任务上下文可用）
  */
 int sd_dev_read_blocks(sd_dev_t *dev, uint8_t *buf, uint32_t block_addr,
                        uint32_t block_count);
@@ -147,7 +147,7 @@ int sd_dev_read_blocks(sd_dev_t *dev, uint8_t *buf, uint32_t block_addr,
  * @retval  ERR_OK    成功
  * @retval  ERR_PARAM 参数无效
  * @retval  ERR_IO    写入失败
- * @note    支持在任务与中断上下文调用
+ * @note    调用上下文由具体驱动约束（如 sd_sdio 为同步阻塞，仅任务上下文可用）
  */
 int sd_dev_write_blocks(sd_dev_t *dev, const uint8_t *buf, uint32_t block_addr,
                         uint32_t block_count);
