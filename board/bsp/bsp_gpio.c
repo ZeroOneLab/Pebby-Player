@@ -19,8 +19,8 @@
  *  表项顺序与序号无关；未登记的空洞自动零初始化（port=NULL），
  *  各 API 入口统一判空（idx 越界 或 port==NULL → 返回错误/0）。
  *
- *  本表只登记当前在用的引脚（I2C 开漏 + 按键上拉输入 + SD 卡检测上拉输入）；
- *  其余引脚（OLED 等）仅在 board_config.h 中定义序号，随驱动移植再登记。
+ *  本表只登记当前在用的引脚（I2C 开漏 + 按键上拉输入 + OLED 控制输出 + SD 卡检测上拉输入）；
+ *  其余引脚仅在 board_config.h 中定义序号，随驱动移植再登记。
  * ================================================================ */
 
 typedef struct {
@@ -80,6 +80,24 @@ static const gpio_ch_t s_ch[] = {
         .mode = GPIO_MODE_INPUT,
         .pull = GPIO_PULLUP,          /* 卡座开关对地闭合：插入=低电平 */
         .active_level = 0,
+    },
+    [BOARD_LCD_0_GPIO_CS_IDX] = {
+        .port = GPIOB, .pin = GPIO_PIN_12,
+        .mode = GPIO_MODE_OUTPUT_PP,
+        .pull = GPIO_NOPULL,
+        .active_level = 0,            /* 低有效：LOW=选中 */
+    },
+    [BOARD_LCD_0_GPIO_RES_IDX] = {
+        .port = GPIOB, .pin = GPIO_PIN_13,
+        .mode = GPIO_MODE_OUTPUT_PP,
+        .pull = GPIO_NOPULL,
+        .active_level = 0,            /* 低有效：LOW=复位 */
+    },
+    [BOARD_LCD_0_GPIO_DC_IDX] = {
+        .port = GPIOB, .pin = GPIO_PIN_14,
+        .mode = GPIO_MODE_OUTPUT_PP,
+        .pull = GPIO_NOPULL,
+        .active_level = 1,            /* 双态语义（HIGH=数据/LOW=命令），此处按“数据=有效”登记 */
     },
 };
 

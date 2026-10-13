@@ -1,4 +1,4 @@
-﻿/**
+/**
  * @file    key.h
  * @brief   按键驱动抽象层 —— 多物理类型 + 多状态检测
  *
@@ -72,11 +72,11 @@ typedef struct key_ops {
 
 /** @brief 按键时间参数配置 */
 typedef struct key_config {
-    uint16_t debounce_ms;        /**< 消抖时间         (默认 20)  */
-    uint16_t long_press_ms;      /**< 长按判定时间      (默认 1000) */
-    uint16_t double_click_ms;    /**< 双击判定窗口       (默认 300)  */
-    uint16_t repeat_delay_ms;    /**< 连发启动延迟       (默认 500)  */
-    uint16_t repeat_interval_ms; /**< 连发间隔          (默认 100)  */
+    uint16_t debounce_ms;        /**< 消抖时间       */
+    uint16_t long_press_ms;      /**< 长按判定时间   */
+    uint16_t double_click_ms;    /**< 双击判定窗口   */
+    uint16_t repeat_delay_ms;    /**< 连发启动延迟   */
+    uint16_t repeat_interval_ms; /**< 连发间隔       */
 } key_config_t;
 
 /** @brief 按键设备静态信息 */
@@ -153,7 +153,7 @@ typedef struct {
  * @brief   创建 GPIO 按键实例
  * @param   [out] dev:      按键实例指针
  * @param   [in]  name:    设备名称
- * @param   [in]  gpio_idx: GPIO 逻辑序号（board_config.h 的 BOARD_xxx_GPIO_IDX）
+ * @param   [in]  gpio_idx: GPIO 逻辑序号
  * @retval  ERR_OK:  成功
  * @note    按下电平（有效电平）由硬件电路决定
  */

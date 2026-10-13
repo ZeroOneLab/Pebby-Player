@@ -49,8 +49,8 @@
 /* ================================================================
  *  SPI 总线
  * ================================================================ */
-/* ── SPI_0（OLED 显示总线） ── */
-#define BOARD_SPI_0_IDX                 0u              /**< @brief SPI_0 总线逻辑索引（SCK/MISO/MOSI 随 bsp_spi 移植时确定） */
+/* ── SPI_0（SPI2 单线只发送，SCK=PB10 / MOSI(SDA)=PB15，PB11 未使用） ── */
+#define BOARD_SPI_0_IDX                 0u              /**< @brief SPI_0 总线逻辑索引 */
 
 
 /* ================================================================
@@ -77,7 +77,7 @@
 /* ================================================================
  *  显示设备
  * ================================================================ */
-/* ── OLED 显示屏（SSD1306，4线SPI） ── */
+/* ── OLED 显示屏（SSD1306，128×64，4线SPI：SCK/MOSI 走 SPI_0 总线，CS/RES/DC 走 GPIO） ── */
 #define BOARD_LCD_0_SPI_IDX            BOARD_SPI_0_IDX /**< @brief OLED 挂载的 SPI 总线 */
 #define BOARD_LCD_0_GPIO_RES_IDX       8u              /**< @brief OLED RES（PB13，LOW=复位） */
 #define BOARD_LCD_0_GPIO_DC_IDX        9u              /**< @brief OLED DC（PB14，LOW=命令/HIGH=数据） */

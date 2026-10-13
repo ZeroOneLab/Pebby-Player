@@ -20,8 +20,8 @@ limitations under the License.
 #include "lcd_driver_config.h"
 
 //字符串 在DEMO菜单中调用
-#define STR_MCU_CLASS "STM32F1"
-#define STR_MCU_MODEL "STM32F103RC"
+#define STR_MCU_CLASS "STM32F4"
+#define STR_MCU_MODEL "STM32F401RET6"
 #define STR_WEGUI_VERSION_CLASS "V0.5"
 #define STR_WEGUI_VERSION "V0.5.8"
 

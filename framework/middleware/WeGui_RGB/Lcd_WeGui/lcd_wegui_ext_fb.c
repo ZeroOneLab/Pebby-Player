@@ -35,7 +35,9 @@ static uint8_t fb_fs_get_name(const char *path, uint16_t idx, char *name) {
     return (fs_svc_dir_get_name(path, idx, name, 32) == ERR_OK) ? 0 : 1;
 }
 static uint8_t fb_fs_is_dir(const char *path) {
-    return (uint8_t)fs_svc_is_dir(path);
+    /* fs_svc_is_dir 正常返回 1/0，参数非法或卷未就绪时返回负错误码；
+     * 只有明确等于 1 才算目录，否则负错误码强转 uint8_t 会被误判成"是目录" */
+    return (fs_svc_is_dir(path) == 1) ? 1u : 0u;
 }
 static uint8_t fb_fs_enter(char *path, uint16_t idx) {
     char name[32];
@@ -87,10 +89,15 @@ static void refresh_slots(void)
     for (uint8_t i = 0; i < FB_SLOT_COUNT; i++) {
         if (s_top_idx + i <= s_file_total) {
             fb_fs_get_name(s_path, s_top_idx + i, s_name_buf[i]);
+            /* 中英文都要填：默认语言是 zh_CN，只填 en_US 会让文件名整个显示不出来 */
+            fb_slots[i].titel.str_zh_CN    = s_name_buf[i];
             fb_slots[i].titel.str_en_US    = s_name_buf[i];
+            fb_slots[i].discribe.str_zh_CN = s_name_buf[i];
             fb_slots[i].discribe.str_en_US = s_name_buf[i];
         } else {
+            fb_slots[i].titel.str_zh_CN    = "";
             fb_slots[i].titel.str_en_US    = "";
+            fb_slots[i].discribe.str_zh_CN = "";
             fb_slots[i].discribe.str_en_US = "";
         }
         fb_slots[i].subMenu    = 0x00;
@@ -141,6 +148,8 @@ static void cursor_next(void)
 
 void fb_set_path(const char *path)
 {
+    if (path == NULL) return;
+
     strncpy(s_path, path, sizeof(s_path) - 1);
     s_path[sizeof(s_path) - 1] = '\0';
 }
@@ -262,7 +271,10 @@ void fb_key_handler(uint8_t key)
     /* 非文件浏览器菜单不响应 */
     if (!s_owner || wegui.menu != s_owner) return;
 
-    /* 首次激活 */  
+    /* 首次激活：进入浏览器的那次确认键被吞掉。
+     * wegui_4key_port 在 mList 分支里执行完 wegui_mlist_Enter_cursor() 之后
+     * 仍会无条件调用 fb_key_handler(4)，若不吞掉，同一次按键会立刻被当成
+     * "确认"而直接进入第一项 */
     if (!s_active) {
         s_active = 1;
         return;
@@ -322,21 +334,37 @@ void fb_key_handler(uint8_t key)
             return;
         }
 
-        if (s_depth >= FB_MAX_DEPTH) return;
-
-        fb_fs_enter(s_path, s_current_idx);
+        /* 拼接选中项到当前路径；失败说明路径过长，
+         * 此时 fs_svc_path_join 不会改动原路径，直接返回以保持浏览状态不变 */
+        if (fb_fs_enter(s_path, s_current_idx) != 0) return;
 
         uint8_t is_dir = fb_fs_is_dir(s_path);
-        s_file_total   = fb_fs_get_count(s_path);
 
-        if (!is_dir || s_file_total == 0) {
-            if (!is_dir && s_callback) {
+        /* ── 普通文件：交给上层回调（打开/播放等）；未注册回调则说明暂不支持 ── */
+        if (!is_dir) {
+            if (s_callback) {
                 s_callback(s_path);
-            } else if (is_dir) {
-                wegui_push_message_tip(0, "Folder empty", 2000);
             } else {
-                wegui_push_message_tip(0, "Not a folder", 2000);
+                wegui_push_message_tip(0, "暂不支持播放", 2000);
             }
+            fb_fs_back(s_path);              /* 回到父目录 */
+            s_file_total = fb_fs_get_count(s_path);
+            return;
+        }
+
+        /* ── 是目录：先判层数上限与是否为空（层数只在"要进目录"时才拦，
+         *    否则最深层里的普通文件将永远无法选中） ── */
+        s_file_total = fb_fs_get_count(s_path);
+
+        if (s_depth >= FB_MAX_DEPTH) {
+            wegui_push_message_tip(0, "目录层数过深", 2000);
+            fb_fs_back(s_path);
+            s_file_total = fb_fs_get_count(s_path);
+            return;
+        }
+
+        if (s_file_total == 0) {
+            wegui_push_message_tip(0, "文件夹为空", 2000);
             fb_fs_back(s_path);
             s_file_total = fb_fs_get_count(s_path);
             return;
@@ -350,11 +378,8 @@ void fb_key_handler(uint8_t key)
         s_top_idx     = 1;
         refresh_slots();
 
-        if (s_file_total > 0) {
-            wegui_mlist_set_cursor_id(1);
-        } else {
-            wegui_mlist_set_cursor_id(0);
-        }
+        wegui_mlist_set_cursor_id(1);
+
         /* 重置 mList 动画变量 → 产生与 wegui_enter_menu 一致的扇出效果 */
         mList_par.list_animation_temp_y = 0;
         mList_par.list_y_offset_cur     = 0;

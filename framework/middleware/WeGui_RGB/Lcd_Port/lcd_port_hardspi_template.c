@@ -20,13 +20,12 @@ limitations under the License.
 #include "lcd_port_template.h"
 #include "lcd_driver.h"
 
-#include "stm32f10x.h"
-#include "stm32f10x_rcc.h"
+#include "stm32f4xx_hal.h"
 #include "board_config.h"
 #include "bsp_gpio.h"
 #include "bsp_spi.h"
-//-----------------STM32F103 硬件SPI(SPI1) IO接口定义----------------
-//SCK=PA5  MOSI(SDA)=PA7（bsp_spi 通道表）  RES=PC4  DC=PA6  CS=PC5（bsp_gpio 表）
+//-----------------STM32F401 硬件SPI(SPI2) IO接口定义----------------
+//SCK=PB10  MOSI(SDA)=PB15（bsp_spi 通道表，单线只发送）  RES=PB13  DC=PB14  CS=PB12（bsp_gpio 表）
 
 //-----RES-----
 #define LCD_RES_Clr() do{bsp_gpio_write(BOARD_LCD_0_GPIO_RES_IDX, 0);}while(0)
@@ -48,10 +47,10 @@ limitations under the License.
 #define LCD_CS_Set() do{bsp_gpio_write(BOARD_LCD_0_GPIO_CS_IDX, 1);}while(0)
 #define LCD_CS_IO_Init() do{bsp_gpio_init(BOARD_LCD_0_GPIO_CS_IDX);}while(0)
 
-/* 硬件SPI阻塞发送num字节（接收数据丢弃） */
+/* 硬件SPI阻塞发送num字节（只发送通道，接收数据丢弃） */
 static void lcd_spi_send_nbyte(const uint8_t *p, uint16_t num)
 {
-	(void)bsp_spi_transfer(BOARD_LCD_0_SPI_IDX, p, NULL, num);
+	(void)bsp_spi_send(BOARD_LCD_0_SPI_IDX, p, num, 100);
 }
 
 /*--------------------------------------------------------------
@@ -70,11 +69,11 @@ void lcd_port_init(void)
 	LCD_CS_Set();
 	LCD_RES_Set();
 	LCD_DC_Set();
-	//硬件SPI1主机初始化（SCK=PA5/MOSI=PA7，配置见 bsp_spi 通道表）
+	//硬件SPI2主机初始化（SCK=PB10/MOSI=PB15，单线只发送，配置见 bsp_spi 通道表）
 	bsp_spi_init(BOARD_LCD_0_SPI_IDX);
 	
 	#if ((LCD_MODE == _FULL_BUFF_DYNA_UPDATE) || (LCD_MODE ==_PAGE_BUFF_DYNA_UPDATE))
-	RCC_AHBPeriphClockCmd(RCC_AHBPeriph_CRC, ENABLE);//动态刷新CRC校验用
+	__HAL_RCC_CRC_CLK_ENABLE();//动态刷新CRC校验用
 	#endif
 	LCD_RES_Clr();
 	lcd_delay_ms(100);
@@ -304,7 +303,7 @@ uint16_t lcd_gram_crc_port(uint8_t *gram,uint16_t len)
 {
 	uint16_t i;
 	CRC->CR = CRC_CR_RESET;//CRC_ResetDR();//清空CRC计算值
-	for(i=0;i<=len;i++)
+	for(i=0;i<len;i++)
 	{
 		CRC->DR = *gram++;//CRC_CalcCRC(*gram++);//计算校验
 	}

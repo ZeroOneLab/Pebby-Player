@@ -13,6 +13,8 @@
 
 #include "app_config.h"
 
+#include "app_ui_system.h"   /* g_app_sys_lang：控件数据源由 UI 页面持有 */
+
 #include "settings_svc.h"
 #include "nvs_svc.h"
 
@@ -24,12 +26,10 @@
 #include "lcd_wegui_driver.h"
 
 /* ================================================================
- *  参数组与 UI 数据源
+ *  参数组
  * ================================================================ */
 
 static settings_group_t s_ui_group;   /**< UI 参数组（本组 save / reset 使用） */
-
-uint8_t g_app_sys_lang = 1;   /* 默认与 lcd_wegui_init 的 zh_CN 一致 */
 
 /* ================================================================
  *  应用钩子（load / reset 后把参数值推送生效）

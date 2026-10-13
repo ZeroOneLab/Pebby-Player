@@ -1,4 +1,4 @@
-﻿/**
+/**
  * @file    es8388.h
  * @brief   ES8388 音频编解码器驱动
  */
@@ -6,15 +6,15 @@
 #ifndef ES8388_H
 #define ES8388_H
 
-#include "../audio_dev.h"
+#include "audio_dev.h"
 
 typedef struct {
     audio_dev_base_t base;
-    uint8_t          i2c_ch;       /**< I2C 通道号（0 = I2C0） */
-    uint8_t          i2s_ch;       /**< I2S 通道号（0 = I2S3） */
+    uint8_t          i2c_ch;       /**< I2C 通道号 */
+    uint8_t          i2s_ch;       /**< I2S 通道号 */
     uint8_t          addr;         /**< 7 位 I2C 地址（AD0=0 -> 0x10, AD0=1 -> 0x11） */
-    uint32_t         sample_rate;  /**< 当前播放采样率（config 存入，enable 使用） */
-    uint8_t          bits;         /**< 当前播放位宽（16/24，config 存入，enable 使用） */
+    uint32_t         sample_rate;  /**< 当前播放采样率  */
+    uint8_t          bits;         /**< 当前播放位宽（16/24） */
 } es8388_t;
 
 /**

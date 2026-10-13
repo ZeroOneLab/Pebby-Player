@@ -1,24 +1,35 @@
 /**
  * @file    app_ui_system.c
  * @brief   系统设置页面 —— 显示设置 / 语言 / 关于设备 / 重启
+ *
+ * 设计模式：
+ *   - 显示类设置项直接绑定框架 wegui.setting 字段（滑条 / 勾选框），改动即时生效；
+ *     亮度在变化回调里写屏幕，语言在勾选回调里同步 wegui.setting.language
+ *   - "关于设备"的型号 / 版本由编译期常量确定
+ *   - 持久化（APP_STORAGE_PARAM_EN=0 时本页设置仅 RAM 生效，不复位即丢）
  */
 
 #include "app_ui_system.h"
 
 #include "app_config.h"
 
+#if APP_STORAGE_PARAM_EN
 #include "app_settings_ui.h"
+#endif
 
 #include "lcd_wegui_driver.h"
 
 #include "bsp_system.h"
 
 /* ================================================================
- *  显示缓冲
+ *  显示缓冲与控件数据源
  * ================================================================ */
 
 char g_app_sys_model[16]   = APP_PRODUCT_MODEL;
 char g_app_sys_version[16] = APP_FIRMWARE_VERSION;
+
+/* 语言勾选数据源（"中文"复选框直接绑定；勾选=中文，取消=English） */
+uint8_t g_app_sys_lang = 1;
 
 /* ================================================================
  *  设置回调
@@ -33,32 +44,42 @@ void app_sys_set_brightness(void)
 /* 亮度滑条确认退出：保存 */
 void app_sys_save_brightness(void)
 {
+#if APP_STORAGE_PARAM_EN
     app_settings_ui_save(APP_SETTING_BRIGHTNESS);
+#endif
 }
 
 /* 屏幕帧率滑条确认退出：保存（帧率由 wegui 每帧直接读取） */
 void app_sys_save_screen_fps(void)
 {
+#if APP_STORAGE_PARAM_EN
     app_settings_ui_save(APP_SETTING_SCREEN_FPS);
+#endif
 }
 
 /* UI 帧率滑条确认退出：保存 */
 void app_sys_save_ui_fps(void)
 {
+#if APP_STORAGE_PARAM_EN
     app_settings_ui_save(APP_SETTING_UI_FPS);
+#endif
 }
 
 /* 语言勾选变化：中/英切换并保存（勾选=中文，取消=English） */
 void app_sys_set_lang(void)
 {
     wegui.setting.language = (g_app_sys_lang != 0) ? zh_CN : en_US;
+#if APP_STORAGE_PARAM_EN
     app_settings_ui_save(APP_SETTING_LANGUAGE);
+#endif
 }
 
 /* 恢复出厂：清除 UI 组持久化参数，立即回默认值并生效 */
 void app_sys_factory_reset(void)
 {
+#if APP_STORAGE_PARAM_EN
     app_settings_ui_reset();
+#endif
 }
 
 /* 重启：软件复位系统（不返回） */

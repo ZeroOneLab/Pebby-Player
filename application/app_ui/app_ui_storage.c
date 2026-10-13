@@ -1,4 +1,4 @@
-﻿/**
+/**
  * @file    app_ui_storage.c
  * @brief   存储页面实现
  */
@@ -10,7 +10,9 @@
 #include "fs_svc.h"
 #include "fs_vol_svc.h"
 
+#if APP_FLASH0_DEV_EN
 #include "flash_dev.h"
+#endif
 #include "sd_dev.h"
 
 #if APP_USB_MSC_EN
@@ -34,7 +36,9 @@ char g_app_storage_sd_free[16]    = "--";
 char g_app_storage_flash_size[16] = "--";
 
 static uint32_t s_tick_ms;     /**< 上次刷新时刻 */
+#if APP_FLASH0_DEV_EN
 static uint8_t  s_flash_ready; /**< 闪存信息已填充标志 */
+#endif
 
 /* ================================================================
  *  U 盘模式开关（RAM 状态，默认关；不持久化）
@@ -126,6 +130,7 @@ static void storage_refresh_sd(void)
 }
 
 /* 填充闪存容量（仅首次；数据来自 Flash 设备注册表） */
+#if APP_FLASH0_DEV_EN
 static void storage_fill_flash(void)
 {
     flash_dev_t *dev;
@@ -139,6 +144,7 @@ static void storage_fill_flash(void)
     fmt_size_kb(dev->info.total_size / 1024u,
                 g_app_storage_flash_size, sizeof(g_app_storage_flash_size));
 }
+#endif
 
 /* ================================================================
  *  页面回调
@@ -149,7 +155,9 @@ void app_storage_loop(void)
 {
     uint32_t now = os_svc_get_tick_ms();
 
+#if APP_FLASH0_DEV_EN
     storage_fill_flash();
+#endif
 
     /* 2s 节流：容量/挂载状态变化缓慢，刷新频率只影响显示滞后 */
     if ((now - s_tick_ms) < 2000u) return;
@@ -158,11 +166,32 @@ void app_storage_loop(void)
     storage_refresh_sd();
 }
 
-/* 进入文件浏览器：重置到 SD 根目录 */
+/* ================================================================
+ *  文件浏览器
+ * ================================================================ */
+
+/* 浏览器里选中普通文件的回调。
+ * 播放器/文件打开通路尚未移植，这里只给出明确提示，不做任何打开动作 */
+static void storage_file_selected(const char *path)
+{
+    LOG_I("file selected: %s", path);
+
+    wegui_push_message_tip(0, "暂不支持播放", 2000);
+}
+
+/* 进入文件浏览器：注册文件选中回调 + 确认 SD 卷挂载状态 */
 void app_storage_browse_begin(void)
 {
+    uint8_t mounted = (fs_vol_svc_status(APP_SD0_DRIVE) == ERR_OK) ? 1u : 0u;
+
     fb_set_path(APP_SD0_DRIVE);
+    fb_set_callback(storage_file_selected);
     fb_begin();
+
+    if (!mounted) {
+        /* 未挂载时目录项必然为 0，明确提示原因，避免被误当作"卡里没文件" */
+        wegui_push_message_tip(0, "SD卡未就绪", 2000);
+    }
 }
 
 /* 退出文件浏览器：清理浏览状态 */

@@ -1,12 +1,13 @@
 /**
  * @file    bsp_rtc.h
- * @brief   BSP 层 RTC 接口 —— 以 epoch 秒为单位的计数器原语
+ * @brief   BSP 层 RTC 接口 —— 以 epoch 秒为单位的时间原语
  *
- * STM32F103 的 RTC 是一个 32 位自由计数器（无硬件日期/星期），
- * 本层只暴露 epoch 秒的读写；日期/时间换算由 Service 层完成。
- * 备份寄存器（BKP）与"首次上电检测"全部封装在本层，不对外暴露。
+ * STM32F401 的 RTC 是日历型外设（TR/DR 存日期时间），本层对外只暴露 epoch 秒
+ * 的读写，epoch ↔ 日历 的换算全部封装在本层；日期/时间语义由 Service 层决定。
+ * 备份寄存器与"首次上电检测"同样封装在本层，不对外暴露。
+ * 时钟源固定为 LSE 32.768kHz（外部晶振），年份支持 2000~2099。
  *
- * 依赖方向：Service → bsp_rtc → SPL
+ * 依赖方向：Service → bsp_rtc → HAL
  */
 
 #ifndef BSP_RTC_H
