@@ -16,12 +16,7 @@ limitations under the License.
 
 #include "lcd_driver_config.h"
 #include "lcd_wegui_config.h"
-#include <stdio.h>
-
-#include "app_config.h"
 #include "lcd_wegui_ext_fb.h"
-
-// #include "tim.h"
 
 #if (WEGUI_PORT == _GUI_KEY_PORT)
 #include "stddef.h"
@@ -29,22 +24,21 @@ limitations under the License.
 #include "lcd_wegui_menu_mlist.h"
 #include "lcd_wegui_tip.h"
 
-/*--------------------------------------------------------------
-  * 名称: key_port_resolve_keys()
-  * 功能: 从 key_dev 注册表解析方向键（无 CENTER 键）
-  * 说明: 方向键由项目 key_dev 提供，本层只解析注册表并缓存指针
-----------------------------------------------------------------*/
 static key_base_t *s_key_up;
 static key_base_t *s_key_down;
 static key_base_t *s_key_right;
 static key_base_t *s_key_left;
+static key_base_t *s_key_center;
 
-static void key_port_resolve_keys(void)
+/* 绑定已初始化的五键设备。 */
+void wegui_bind_keys(const wegui_keys_t *keys)
 {
-	s_key_up    = key_dev_registry_find(APP_KEY0_DEV_NAME);
-	s_key_down  = key_dev_registry_find(APP_KEY2_DEV_NAME);
-	s_key_right = key_dev_registry_find(APP_KEY3_DEV_NAME);
-	s_key_left  = key_dev_registry_find(APP_KEY1_DEV_NAME);
+    if (!keys) return;
+    s_key_up = keys->up;
+    s_key_down = keys->down;
+    s_key_left = keys->left;
+    s_key_right = keys->right;
+    s_key_center = keys->center;
 }
 
 static uint8_t key_up_is_pressed(void)    { return s_key_up ? key_is_pressed(s_key_up) : 0; }
@@ -52,39 +46,24 @@ static uint8_t key_down_is_pressed(void)  { return s_key_down ? key_is_pressed(s
 static uint8_t key_right_is_pressed(void) { return s_key_right ? key_is_pressed(s_key_right) : 0; }
 static uint8_t key_left_is_pressed(void)  { return s_key_left ? key_is_pressed(s_key_left) : 0; }
 
-/*--------------------------------------------------------------
-  * 名称: app_ui_program_key(key, ev)
-  * 传入1: key: 1=上 2=左 3=下 4=右
-  * 传入2: ev:  按键事件（见 Key_return_t）
-  * 功能: mProgram（自绘页面）的按键回调 —— 弱符号，由应用层覆盖
-  * 说明: 本层只负责把 mProgram 页面的方向键事件转发出去；
-  *       应用层提供同名强符号即可接管，未提供时为空实现（页面无副作用）。
-  *       上键仍由本层统一处理为"返回上一级菜单"，不转发。
-  *       详细按键事件见 Key_return_t
----------------------------------------------------------------*/
+static uint8_t key_center_is_pressed(void) { return s_key_center ? key_is_pressed(s_key_center) : 0; }
 
-/* 弱符号写法按编译器区分：ARMCC v5 用 __weak，ARMCLANG / GCC 用 __attribute__ */
-#if defined(__CC_ARM)
-	#define WEGUI_PORT_WEAK   __weak
-#elif defined(__ARMCC_VERSION) && (__ARMCC_VERSION >= 6010050)
-	#define WEGUI_PORT_WEAK   __attribute__((weak))
-#elif defined(__GNUC__)
-	#define WEGUI_PORT_WEAK   __attribute__((weak))
-#else
-	#define WEGUI_PORT_WEAK
-#endif
+static wegui_program_key_cb_t s_program_key;
 
-WEGUI_PORT_WEAK void app_ui_program_key(uint8_t key, Key_return_t ev)
+void wegui_set_program_key_callback(wegui_program_key_cb_t callback)
 {
-	(void)key;
-	(void)ev;
+    s_program_key = callback;
+}
+
+static void program_key_event(uint8_t key, Key_return_t event)
+{
+    if (s_program_key) s_program_key(key, event);
 }
 
 #define BUZZ_TIM_HANDLE (&htim3)
 #define BUZZ_TIM_CHANNEL (TIM_CHANNEL_2)
 
 static uint8_t s_buzz_volume = 1;
-static char s_key_event_text[32];
 
 //-----------------------------蜂鸣器拓展-----------------------------
 musicPlayer_t bz_Player;
@@ -150,7 +129,6 @@ void buzz_set_volume(uint8_t volume)
 ----------------------------------------------------------------*/
 void buzz_on()
 {
-	// HAL_TIM_PWM_Start(BUZZ_TIM_HANDLE, BUZZ_TIM_CHANNEL);
 }
 /*--------------------------------------------------------------
   * 名称: buzz_off()
@@ -158,7 +136,6 @@ void buzz_on()
 ----------------------------------------------------------------*/
 void buzz_off()
 {
-	// HAL_TIM_PWM_Stop(BUZZ_TIM_HANDLE, BUZZ_TIM_CHANNEL);
 	// __HAL_TIM_SET_COMPARE(BUZZ_TIM_HANDLE, BUZZ_TIM_CHANNEL, 0U);
 	// __HAL_TIM_SET_COUNTER(BUZZ_TIM_HANDLE, 0U);
 }
@@ -195,51 +172,10 @@ uint8_t buzz_music_player_is_busy()
 ----------------------------------------------------------------*/
 static void Buzz_Init()
 {
-	// HAL_TIM_Base_Start(&htim3);
-	// HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_2);
-	// TIM3->CCR2 = 500;
-	// HAL_Delay(1000);
 
 	buzz_set_volume(1U);
 	buzz_off();
 }
-/*--------------------------------------------------------------
-  * 名称: buzz_timer_irq()
-  * 功能: 蜂鸣器系统时间中断
-----------------------------------------------------------------*/
-static void key_debug_show(const char *key, Key_return_t event)
-{
-	const char *name = "unknown";
-	switch (event)
-	{
-	case start_short_press:
-		name = "short press";
-		break;
-	case end_short_press:
-		name = "short release";
-		break;
-	case start_long_press:
-		name = "long press";
-		break;
-	case end_long_press:
-		name = "long release";
-		break;
-	case start_long_long_press:
-		name = "longlong press";
-		break;
-	case long_press_trig:
-		name = "long trig";
-		break;
-	case long_long_press_trig:
-		name = "longlong trig";
-		break;
-	default:
-		break;
-	}
-	sprintf(s_key_event_text, "%s: %s", key, name);
-	// printf("%s\n", s_key_event_text);
-}
-
 static void buzz_timer_irq()
 {
 	static const bz_Music_t *lastime_music = NULL;
@@ -350,12 +286,15 @@ typedef struct mykey // 变量结构体
 } mykey_t;
 
 /*--------------------------------------------------------------
-  * 创建4个按键结构体
+  * 创建五个按键结构体
 ----------------------------------------------------------------*/
 mykey_t key_left;
 mykey_t key_right;
 mykey_t key_up;
 mykey_t key_down;
+static mykey_t s_key_center_state;
+static menu_t *s_key_menu;
+static uint8_t s_wait_release;
 
 //----------------------------短按长按超长按+连续长按超长按------------------------------------
 #define key_delay_count 10			// 按下消抖次数
@@ -472,10 +411,6 @@ void key_par_init(mykey_t *p)
 static void key_up_func(uint16_t ms_stick)
 {
 	Key_return_t i = Keysw_det(&key_up, BOOL_KEY_UP_IS_PRESSED(), ms_stick);
-	if (i != key_return_none)
-	{
-		key_debug_show("UP", i);
-	}
 	switch (wegui.tip.state)
 	{
 	//-------------------弹窗忙率:优先处理弹窗---------------------
@@ -539,19 +474,8 @@ static void key_up_func(uint16_t ms_stick)
 			}
 			break;
 			case mPorgram: // 自定义功能APP
-			{
-				switch (i)
-				{
-				case start_short_press: // 开始短按
-					wegui_mlist_Back_menu();
-					buzz_play_music(music_ctrl);
-					break;
-				default:
-					break;
-				}
-			}
-			app_ui_program_key(1, i);	//转发给应用层自绘页面
-			break;
+				program_key_event(1, i);
+				break;
 			case wCheckBox: // 控件:复选框(默认不会进入控件菜单,只会以Tip弹窗形式运行)
 				break;
 			case wSlider: // 控件:滑条(默认不会进入控件菜单,只会以Tip弹窗形式运行)
@@ -573,10 +497,6 @@ static void key_up_func(uint16_t ms_stick)
 static void key_down_func(uint16_t ms_stick)
 {
 	Key_return_t i = Keysw_det(&key_down, BOOL_KEY_DOWN_IS_PRESSED(), ms_stick);
-	if (i != key_return_none)
-	{
-		key_debug_show("DOWN", i);
-	}
 	switch (wegui.tip.state)
 	{
 	//-------------------弹窗忙率:优先处理弹窗---------------------
@@ -629,7 +549,7 @@ static void key_down_func(uint16_t ms_stick)
 		}
 		break;
 		case mPorgram: // 自定义功能APP
-			app_ui_program_key(3, i);	//转发给应用层自绘页面
+			program_key_event(3, i);	// 自绘页面按键事件
 		break;
 		case wCheckBox: // 控件:复选框(默认不会进入控件菜单,只会以Tip弹窗形式运行)
 			break;
@@ -651,10 +571,6 @@ static void key_down_func(uint16_t ms_stick)
 static void key_left_func(uint16_t ms_stick)
 {
 	Key_return_t i = Keysw_det(&key_left, BOOL_KEY_LEFT_IS_PRESSED(), ms_stick);
-	if (i != key_return_none)
-	{
-		key_debug_show("LEFT", i);
-	}
 	switch (wegui.tip.state)
 	{
 	//-------------------弹窗忙率:优先处理弹窗---------------------
@@ -707,14 +623,14 @@ static void key_left_func(uint16_t ms_stick)
 			switch (i)
 			{
 			case start_short_press: // 开始短按
-				if (!fb_is_active())
+				if (fb_is_active())
 				{
-					if (wegui_mlist_Back_menu())
-					{
-						buzz_play_music(music_ctrl);
-					}
+					fb_key_handler(2);
 				}
-				fb_key_handler(2);
+				else if (wegui_mlist_Back_menu())
+				{
+					buzz_play_music(music_ctrl);
+				}
 				break;
 			default:
 				break;
@@ -722,7 +638,7 @@ static void key_left_func(uint16_t ms_stick)
 		}
 		break;
 		case mPorgram: // 自定义功能APP
-			app_ui_program_key(2, i);	//转发给应用层自绘页面
+			program_key_event(2, i);	// 自绘页面按键事件
 		break;
 		case wCheckBox: // 控件:复选框(默认不会进入控件菜单,只会以Tip弹窗形式运行)
 			break;
@@ -736,19 +652,9 @@ static void key_left_func(uint16_t ms_stick)
 	}
 }
 
-/*--------------------------------------------------------------
-  * 名称: key_right_func(uint16_t ms_stick)
-  * 传入: ms_stick 距离上次运行的时间
-  * 功能: 自定义按键功能
-  * 说明: 传入ms_stick用于按键计算时间
-----------------------------------------------------------------*/
 static void key_right_func(uint16_t ms_stick)
 {
 	Key_return_t i = Keysw_det(&key_right, BOOL_KEY_RIGHT_IS_PRESSED(), ms_stick);
-	if (i != key_return_none)
-	{
-		key_debug_show("RIGHT", i);
-	}
 	//-------------------弹窗忙率:优先处理弹窗---------------------
 	switch (wegui.tip.state)
 	{
@@ -803,14 +709,14 @@ static void key_right_func(uint16_t ms_stick)
 			{
 			case start_short_press: // 开始短按
 			{
-				if (!fb_is_active())
+				if (fb_is_active())
 				{
-					if (wegui_mlist_Enter_cursor()) // 光标确认
-					{
-						buzz_play_music(music_ctrl);
-					}
+					fb_key_handler(4);
 				}
-				fb_key_handler(4);
+				else if (wegui_mlist_Enter_cursor()) // 光标确认
+				{
+					buzz_play_music(music_ctrl);
+				}
 				break;
 			}
 			default:
@@ -819,7 +725,7 @@ static void key_right_func(uint16_t ms_stick)
 		}
 		break;
 		case mPorgram: // 自定义功能APP
-			app_ui_program_key(4, i);	//转发给应用层自绘页面
+			program_key_event(4, i);	// 自绘页面按键事件
 		break;
 		case wCheckBox: // 控件:复选框(默认不会进入控件菜单,只会以Tip弹窗形式运行)
 			break;
@@ -831,6 +737,38 @@ static void key_right_func(uint16_t ms_stick)
 	}
 	break;
 	}
+}
+
+static void key_center_func(uint16_t ms_stick)
+{
+	Key_return_t event = Keysw_det(&s_key_center_state, key_center_is_pressed(), ms_stick);
+	if (event != key_return_none && wegui.menu->menuType == mPorgram &&
+	    (wegui.tip.state == FREE || wegui.tip.state == EXITING))
+		program_key_event(5, event);
+}
+
+/* 进入或离开自绘页面时等待松键，普通菜单切换沿用原有检测状态 */
+static uint8_t key_port_wait_release(void)
+{
+	if (s_key_menu != wegui.menu)
+	{
+		if (wegui.menu->menuType == mPorgram ||
+		    (s_key_menu && s_key_menu->menuType == mPorgram))
+		{
+			s_wait_release = 1;
+			key_par_init(&key_up);
+			key_par_init(&key_down);
+			key_par_init(&key_left);
+			key_par_init(&key_right);
+			key_par_init(&s_key_center_state);
+		}
+		s_key_menu = wegui.menu;
+	}
+	if (!s_wait_release) return 0;
+	if (key_up_is_pressed() || key_down_is_pressed() || key_left_is_pressed() ||
+	    key_right_is_pressed() || key_center_is_pressed()) return 1;
+	s_wait_release = 0;
+	return 1;
 }
 
 /*--------------------------------------------------------------
@@ -850,14 +788,12 @@ void wegui_4key_port_init() // 4按键蜂鸣器接口初始化
 	key_par_init(&key_right);
 	key_par_init(&key_up);
 	key_par_init(&key_down);
-
-	// 方向键注册表解析
-	key_port_resolve_keys();
+	key_par_init(&s_key_center_state);
+	s_key_menu = NULL;
+	s_wait_release = 0;
 
 	// 蜂鸣器
 	Buzz_Init();
-	// 开机音乐
-	// buzz_play_music(music_qingtian);
 }
 
 /*--------------------------------------------------------------
@@ -866,20 +802,21 @@ void wegui_4key_port_init() // 4按键蜂鸣器接口初始化
   * 功能: 自定义按键功能
   * 说明: 传入ms用于按键计算时间
 ----------------------------------------------------------------*/
-void wegui_4key_port_task(uint16_t ms) // 4按键蜂鸣器接口任务处理
+void wegui_4key_port_task(uint16_t ms)
 {
-	//--1.查询方式--
-	key_up_func(ms);
-	key_down_func(ms);
-	key_left_func(ms);
-	key_right_func(ms);
+	static void (*const handlers[])(uint16_t) = {
+		key_up_func, key_down_func, key_left_func, key_right_func, key_center_func
+	};
+	uint8_t i;
 
-	//--2.中断方式--
-	//(放到中断)
-	// key_up(1)   ;
-	// key_down(1) ;
-	// key_left(1) ;
-	// key_right(1);
+	if (!wegui.menu || key_port_wait_release()) return;
+	for (i = 0; i < sizeof(handlers) / sizeof(handlers[0]); i++)
+	{
+		handlers[i](ms);
+		if (!wegui.menu) return;
+		if (s_key_menu != wegui.menu && (s_key_menu->menuType == mPorgram ||
+		    wegui.menu->menuType == mPorgram)) return;
+	}
 }
 
 /*--------------------------------------------------------------
@@ -889,14 +826,6 @@ void wegui_4key_port_task(uint16_t ms) // 4按键蜂鸣器接口任务处理
 ----------------------------------------------------------------*/
 void wegui_4key_port_irq() // 4按键蜂鸣器接口中断处理
 {
-	//--按键中断方式--
-	//(已使用查询方式,不使用中断)
-	// key_up(1)   ;
-	// key_down(1) ;
-	// key_left(1) ;
-	// key_right(1);
-
-	// 蜂鸣器
 	buzz_timer_irq();
 }
 

@@ -280,6 +280,7 @@ int bsp_i2s_play_begin(uint8_t idx, uint32_t freq_hz, uint8_t bits)
     /* 停流后再改时钟（I2S 使能中写 I2SPR 无效） */
     HAL_I2S_DMAStop(&ch->hdl);
     ch->started = 0;
+    while (os_svc_semaphore_take(ch->dma_done, OS_NO_WAIT) == ERR_OK) { }
 
     /* ── PLLI2S：I2SxCLK = VCO_in × PLLI2SN / PLLI2SR ── */
     int ret = bsp_i2s_pll_config(cfg->plli2sn, cfg->plli2sr);
@@ -329,13 +330,28 @@ int bsp_i2s_play_write(uint8_t idx, const uint8_t *pcm, uint32_t len)
     if (ch->started) {
         if (os_svc_semaphore_take(ch->dma_done, 200u) != ERR_OK) return ERR_IO;
     }
-    ch->started = 1;
+    ch->started = 0;
 
     /* 半字计数：PCM 为 16bit 立体声交错 */
     if (HAL_I2S_Transmit_DMA(&ch->hdl, (uint16_t *)pcm,
                              (uint16_t)(len / 2u)) != HAL_OK) {
         return ERR_IO;
     }
+    ch->started = 1;
+    return ERR_OK;
+}
+
+/* 等待最后一段 PCM 发送完成，确认后清除待发送标记 */
+int bsp_i2s_play_wait(uint8_t idx, uint32_t timeout_ms)
+{
+    i2s_ch_t *ch;
+
+    if (idx >= I2S_CH_MAX || s_ch[idx].spi == NULL) return ERR_PARAM;
+    ch = &s_ch[idx];
+    if (!ch->started) return ERR_OK;
+    if (os_svc_semaphore_take(ch->dma_done, timeout_ms) != ERR_OK)
+        return ERR_TIMEOUT;
+    ch->started = 0;
     return ERR_OK;
 }
 

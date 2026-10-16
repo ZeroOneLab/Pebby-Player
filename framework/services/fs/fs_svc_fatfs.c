@@ -51,6 +51,7 @@ typedef struct {
 
 static fs_vol_t          *s_vol_list;       /**< 全部卷链表头             */
 static fs_vol_t          *s_default_vol;    /**< 默认卷（第一个挂载的）    */
+static os_mutex_handle_t s_file_mutex;  /**< 文件、目录操作与卸载互斥 */
 static fs_vol_t          *s_dir_vol;        /**< 当前打开目录所属的卷      */
 static fs_fd_entry_t      s_fds[FS_MAX_OPEN_FILES];  /**< 全局 fd 表    */
 
@@ -161,10 +162,17 @@ fs_vol_t *fs_svc_mount(const char *drive)
         return NULL;
     }
 
+    if (!s_file_mutex) s_file_mutex = os_svc_mutex_create();
+    if (!s_file_mutex) return NULL;
+
     /* 幂等：已挂载则直接返回已有句柄 */
-    existing = fs_svc_vol_find(drive);
+    if (os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER) != ERR_OK) return NULL;
+    for (existing = s_vol_list; existing; existing = existing->next) {
+        if (strcmp(existing->drive, drive) == 0) break;
+    }
     if (existing && existing->mounted) {
         LOG_W("fs_svc_mount: %s already mounted", drive);
+        os_svc_mutex_unlock(s_file_mutex);
         return existing;
     }
 
@@ -172,6 +180,7 @@ fs_vol_t *fs_svc_mount(const char *drive)
     vol = (fs_vol_t *)os_svc_malloc(sizeof(*vol));
     if (!vol) {
         LOG_E("fs_svc_mount: malloc failed");
+        os_svc_mutex_unlock(s_file_mutex);
         return NULL;
     }
     memset(vol, 0, sizeof(*vol));
@@ -179,11 +188,13 @@ fs_vol_t *fs_svc_mount(const char *drive)
     strncpy(vol->drive, drive, sizeof(vol->drive) - 1);
     vol->drive[sizeof(vol->drive) - 1] = '\0';
 
-    /* 挂载 FATFS 卷（介质由卷服务 fs_vol_svc 初始化，此处仅注册文件系统对象） */
-    fr = f_mount(&vol->fs, vol->drive, 0);
+    /* 介质已初始化，挂载并确认文件系统可访问 */
+    fr = f_mount(&vol->fs, vol->drive, 1);
     if (fr != FR_OK) {
         LOG_E("fs_svc_mount: %s failed (%d)", drive, (int)fr);
+        f_mount(NULL, vol->drive, 0);
         os_svc_free(vol);
+        os_svc_mutex_unlock(s_file_mutex);
         return NULL;
     }
 
@@ -198,6 +209,7 @@ fs_vol_t *fs_svc_mount(const char *drive)
         s_default_vol = vol;
     }
 
+    os_svc_mutex_unlock(s_file_mutex);
     LOG_I("fs_svc_mount: %s ready", drive);
     return vol;
 }
@@ -208,7 +220,11 @@ void fs_svc_unmount(fs_vol_t *vol)
     char drive[4];
     uint8_t i;
 
-    if (!vol || !vol->mounted) {
+    if (!vol || !s_file_mutex) return;
+    os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER);
+    for (pp = &s_vol_list; *pp && *pp != vol; pp = &(*pp)->next) {}
+    if (!*pp) {
+        os_svc_mutex_unlock(s_file_mutex);
         return;
     }
 
@@ -229,6 +245,8 @@ void fs_svc_unmount(fs_vol_t *vol)
         vol->dir_opened = 0;
     }
 
+    if (s_dir_vol == vol) s_dir_vol = NULL;
+
     /* 卸载 FATFS */
     f_mount(NULL, drive, 0);
     vol->mounted = 0;
@@ -248,28 +266,33 @@ void fs_svc_unmount(fs_vol_t *vol)
 
     os_svc_free(vol);
 
+    os_svc_mutex_unlock(s_file_mutex);
+
     LOG_I("fs_svc_unmount: %s done", drive);
 }
 
 fs_vol_t *fs_svc_vol_find(const char *drive)
 {
-    fs_vol_t *p;
+    fs_vol_t *vol;
 
-    if (!drive) {
-        return NULL;
+    if (!drive || !s_file_mutex) return NULL;
+    os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER);
+    for (vol = s_vol_list; vol; vol = vol->next) {
+        if (strcmp(vol->drive, drive) == 0) break;
     }
-
-    for (p = s_vol_list; p; p = p->next) {
-        if (strcmp(p->drive, drive) == 0) {
-            return p;
-        }
-    }
-    return NULL;
+    os_svc_mutex_unlock(s_file_mutex);
+    return vol;
 }
 
 fs_vol_t *fs_svc_vol_get_default(void)
 {
-    return s_default_vol;
+    fs_vol_t *vol;
+
+    if (!s_file_mutex) return NULL;
+    os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER);
+    vol = s_default_vol;
+    os_svc_mutex_unlock(s_file_mutex);
+    return vol;
 }
 
 /* ================================================================
@@ -287,14 +310,18 @@ int fs_svc_open(const char *path, uint8_t mode, uint8_t *fd_out)
         return ERR_PARAM;
     }
 
+    if (!s_file_mutex) return ERR_NOT_READY;
+    if (os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
     vol = vol_from_path(path);
     if (!vol || !vol->mounted) {
+        os_svc_mutex_unlock(s_file_mutex);
         return ERR_NOT_READY;
     }
 
     fd_idx = fd_alloc(vol);
     if (fd_idx < 0) {
         LOG_E("fs_svc_open: no free fd for %s", path);
+        os_svc_mutex_unlock(s_file_mutex);
         return ERR_FULL;
     }
 
@@ -305,10 +332,12 @@ int fs_svc_open(const char *path, uint8_t mode, uint8_t *fd_out)
         if (fr != FR_NO_FILE) {
             LOG_E("fs_svc_open: %s failed (%d)", path, (int)fr);
         }
+        os_svc_mutex_unlock(s_file_mutex);
         return fr_to_err(fr);
     }
 
     *fd_out = (uint8_t)fd_idx;
+    os_svc_mutex_unlock(s_file_mutex);
     return ERR_OK;
 }
 
@@ -322,8 +351,11 @@ int fs_svc_read(uint8_t fd, void *buf, uint32_t size, uint32_t *br)
         return ERR_PARAM;
     }
 
+    if (!s_file_mutex) return ERR_NOT_READY;
+    if (os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
     fil = fd_get(fd);
     if (!fil) {
+        os_svc_mutex_unlock(s_file_mutex);
         return ERR_PARAM;
     }
 
@@ -336,6 +368,7 @@ int fs_svc_read(uint8_t fd, void *buf, uint32_t size, uint32_t *br)
         LOG_E("fs_svc_read: fd=%d failed (%d)", (int)fd, (int)fr);
     }
 
+    os_svc_mutex_unlock(s_file_mutex);
     return fr_to_err(fr);
 }
 
@@ -349,8 +382,11 @@ int fs_svc_write(uint8_t fd, const void *buf, uint32_t size, uint32_t *bw)
         return ERR_PARAM;
     }
 
+    if (!s_file_mutex) return ERR_NOT_READY;
+    if (os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
     fil = fd_get(fd);
     if (!fil) {
+        os_svc_mutex_unlock(s_file_mutex);
         return ERR_PARAM;
     }
 
@@ -363,6 +399,7 @@ int fs_svc_write(uint8_t fd, const void *buf, uint32_t size, uint32_t *bw)
         LOG_E("fs_svc_write: fd=%d failed (%d)", (int)fd, (int)fr);
     }
 
+    os_svc_mutex_unlock(s_file_mutex);
     return fr_to_err(fr);
 }
 
@@ -371,14 +408,18 @@ int fs_svc_close(uint8_t fd)
     FRESULT fr;
     FIL *fil;
 
+    if (!s_file_mutex) return ERR_NOT_READY;
+    if (os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
     fil = fd_get(fd);
     if (!fil) {
+        os_svc_mutex_unlock(s_file_mutex);
         return ERR_PARAM;
     }
 
     fr = f_close(fil);
     s_fds[fd].used = 0;
 
+    os_svc_mutex_unlock(s_file_mutex);
     return fr_to_err(fr);
 }
 
@@ -387,13 +428,17 @@ int fs_svc_seek(uint8_t fd, uint32_t offset)
     FRESULT fr;
     FIL *fil;
 
+    if (!s_file_mutex) return ERR_NOT_READY;
+    if (os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
     fil = fd_get(fd);
     if (!fil) {
+        os_svc_mutex_unlock(s_file_mutex);
         return ERR_PARAM;
     }
 
     fr = f_lseek(fil, (FSIZE_t)offset);
 
+    os_svc_mutex_unlock(s_file_mutex);
     return fr_to_err(fr);
 }
 
@@ -405,13 +450,17 @@ int fs_svc_tell(uint8_t fd, uint32_t *pos)
         return ERR_PARAM;
     }
 
+    if (!s_file_mutex) return ERR_NOT_READY;
+    if (os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
     fil = fd_get(fd);
     if (!fil) {
+        os_svc_mutex_unlock(s_file_mutex);
         return ERR_PARAM;
     }
 
     *pos = (uint32_t)f_tell(fil);
 
+    os_svc_mutex_unlock(s_file_mutex);
     return ERR_OK;
 }
 
@@ -423,13 +472,17 @@ int fs_svc_size(uint8_t fd, uint32_t *size_out)
         return ERR_PARAM;
     }
 
+    if (!s_file_mutex) return ERR_NOT_READY;
+    if (os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
     fil = fd_get(fd);
     if (!fil) {
+        os_svc_mutex_unlock(s_file_mutex);
         return ERR_PARAM;
     }
 
     *size_out = (uint32_t)f_size(fil);
 
+    os_svc_mutex_unlock(s_file_mutex);
     return ERR_OK;
 }
 
@@ -438,13 +491,17 @@ int fs_svc_sync(uint8_t fd)
     FRESULT fr;
     FIL *fil;
 
+    if (!s_file_mutex) return ERR_NOT_READY;
+    if (os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
     fil = fd_get(fd);
     if (!fil) {
+        os_svc_mutex_unlock(s_file_mutex);
         return ERR_PARAM;
     }
 
     fr = f_sync(fil);
 
+    os_svc_mutex_unlock(s_file_mutex);
     return fr_to_err(fr);
 }
 
@@ -457,20 +514,12 @@ int fs_svc_delete(const char *path)
     fs_vol_t *vol;
     FRESULT fr;
 
-    if (!path) {
-        return ERR_PARAM;
-    }
-
+    if (!path) return ERR_PARAM;
+    if (!s_file_mutex) return ERR_NOT_READY;
+    if (os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
     vol = vol_from_path(path);
-    if (!vol || !vol->mounted) {
-        return ERR_NOT_READY;
-    }
-
-    fr = f_unlink(path);
-    if (fr != FR_OK && fr != FR_NO_FILE) {
-        LOG_E("fs_svc_delete: %s failed (%d)", path, (int)fr);
-    }
-
+    fr = vol && vol->mounted ? f_unlink(path) : FR_NOT_READY;
+    os_svc_mutex_unlock(s_file_mutex);
     return fr_to_err(fr);
 }
 
@@ -479,47 +528,30 @@ int fs_svc_rename(const char *old_path, const char *new_path)
     fs_vol_t *vol;
     FRESULT fr;
 
-    if (!old_path || !new_path) {
-        return ERR_PARAM;
-    }
-
+    if (!old_path || !new_path) return ERR_PARAM;
+    if (!s_file_mutex) return ERR_NOT_READY;
+    if (os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
     vol = vol_from_path(old_path);
-    if (!vol || !vol->mounted) {
-        return ERR_NOT_READY;
-    }
-
-    fr = f_rename(old_path, new_path);
-    if (fr != FR_OK) {
-        LOG_E("fs_svc_rename: %s -> %s failed (%d)", old_path, new_path, (int)fr);
-    }
-
+    fr = vol && vol->mounted ? f_rename(old_path, new_path) : FR_NOT_READY;
+    os_svc_mutex_unlock(s_file_mutex);
     return fr_to_err(fr);
 }
 
 int fs_svc_stat(const char *path, uint32_t *size_out)
 {
     fs_vol_t *vol;
-    FILINFO fno;
+    FILINFO info;
     FRESULT fr;
 
-    if (!path || !size_out) {
-        return ERR_PARAM;
-    }
-
+    if (!path || !size_out) return ERR_PARAM;
+    *size_out = 0u;
+    if (!s_file_mutex) return ERR_NOT_READY;
+    if (os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
     vol = vol_from_path(path);
-    if (!vol || !vol->mounted) {
-        return ERR_NOT_READY;
-    }
-
-    fr = f_stat(path, &fno);
-    if (fr != FR_OK) {
-        *size_out = 0;
-        return fr_to_err(fr);
-    }
-
-    *size_out = (uint32_t)fno.fsize;
-
-    return ERR_OK;
+    fr = vol && vol->mounted ? f_stat(path, &info) : FR_NOT_READY;
+    if (fr == FR_OK) *size_out = (uint32_t)info.fsize;
+    os_svc_mutex_unlock(s_file_mutex);
+    return fr_to_err(fr);
 }
 
 /* ================================================================
@@ -531,74 +563,62 @@ int fs_svc_opendir(const char *path)
     fs_vol_t *vol;
     FRESULT fr;
 
-    if (!path) {
-        return ERR_PARAM;
-    }
-
+    if (!path) return ERR_PARAM;
+    if (!s_file_mutex) return ERR_NOT_READY;
+    if (os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
     vol = vol_from_path(path);
-    if (!vol || !vol->mounted) {
-        return ERR_NOT_READY;
+    fr = FR_NOT_READY;
+    if (vol && vol->mounted) {
+        if (s_dir_vol && s_dir_vol->dir_opened) {
+            f_closedir(&s_dir_vol->dir);
+            s_dir_vol->dir_opened = 0u;
+        }
+        s_dir_vol = NULL;
+        fr = f_opendir(&vol->dir, path);
+        if (fr == FR_OK) {
+            vol->dir_opened = 1u;
+            s_dir_vol = vol;
+        }
     }
-
-    /* 如果该卷已有打开的目录，先关闭 */
-    if (vol->dir_opened) {
-        f_closedir(&vol->dir);
-        vol->dir_opened = 0;
-    }
-
-    fr = f_opendir(&vol->dir, path);
-    if (fr != FR_OK) {
-        LOG_E("fs_svc_opendir: %s failed (%d)", path, (int)fr);
-        return fr_to_err(fr);
-    }
-
-    vol->dir_opened = 1;
-    s_dir_vol = vol;
-
-    return ERR_OK;
+    os_svc_mutex_unlock(s_file_mutex);
+    return fr_to_err(fr);
 }
 
 int fs_svc_readdir(char *name_out, uint32_t size)
 {
-    fs_vol_t *vol = s_dir_vol;
-    FILINFO fno;
+    FILINFO info;
     FRESULT fr;
+    int rc = ERR_NOT_READY;
 
-    if (!name_out) {
-        return ERR_PARAM;
+    if (!name_out || !size) return ERR_PARAM;
+    name_out[0] = '\0';
+    if (!s_file_mutex) return ERR_NOT_READY;
+    if (os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
+    if (s_dir_vol && s_dir_vol->dir_opened) {
+        fr = f_readdir(&s_dir_vol->dir, &info);
+        rc = fr_to_err(fr);
+        if (fr == FR_OK) {
+            if (!info.fname[0]) rc = ERR_EMPTY;
+            else if (strlen(info.fname) >= size) rc = ERR_RANGE;
+            else strcpy(name_out, info.fname);
+        }
     }
-
-    if (!vol || !vol->dir_opened) {
-        return ERR_NOT_READY;
-    }
-
-    fr = f_readdir(&vol->dir, &fno);
-    if (fr != FR_OK) {
-        return fr_to_err(fr);
-    }
-
-    if (fno.fname[0] == '\0') {
-        return ERR_EMPTY;
-    }
-
-    strncpy(name_out, fno.fname, size - 1);
-    name_out[size - 1] = '\0';
-
-    return ERR_OK;
+    os_svc_mutex_unlock(s_file_mutex);
+    return rc;
 }
 
 int fs_svc_closedir(void)
 {
-    fs_vol_t *vol = s_dir_vol;
-    FRESULT fr;
+    FRESULT fr = FR_OK;
 
-    if (!vol || !vol->dir_opened) {
-        return ERR_OK;
+    if (!s_file_mutex) return ERR_OK;
+    if (os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
+    if (s_dir_vol && s_dir_vol->dir_opened) {
+        fr = f_closedir(&s_dir_vol->dir);
+        s_dir_vol->dir_opened = 0u;
     }
-
-    fr = f_closedir(&vol->dir);
-    vol->dir_opened = 0;
-
+    s_dir_vol = NULL;
+    os_svc_mutex_unlock(s_file_mutex);
     return fr_to_err(fr);
 }
 
@@ -608,57 +628,89 @@ int fs_svc_closedir(void)
 
 int fs_svc_disk_free(fs_vol_t *vol, uint32_t *total, uint32_t *free)
 {
-    DWORD fre_clust;
-    FRESULT res;
-    FATFS *fs_ptr;
+    fs_vol_t *current;
+    DWORD clusters;
+    FATFS *fs;
+    FRESULT fr = FR_NOT_READY;
 
-    if (!vol || !vol->mounted) {
-        return ERR_NOT_READY;
+    if (!vol) return ERR_PARAM;
+    if (!s_file_mutex) return ERR_NOT_READY;
+    if (os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
+    /* 先确认句柄仍在挂载表中，避免解引用刚被卸载的卷。 */
+    for (current = s_vol_list; current; current = current->next) {
+        if (current != vol) continue;
+        fs = &current->fs;
+        fr = f_getfree(current->drive, &clusters, &fs);
+        if (fr == FR_OK) {
+            if (total) *total = (fs->n_fatent - 2u) * fs->csize / 2u;
+            if (free) *free = clusters * fs->csize / 2u;
+        }
+        break;
     }
-
-    fs_ptr = &vol->fs;
-    res = f_getfree(vol->drive, &fre_clust, &fs_ptr);
-    if (res != FR_OK) {
-        return fr_to_err(res);
-    }
-
-    if (total) {
-        *total = (vol->fs.n_fatent - 2) * vol->fs.csize / 2;
-    }
-    if (free) {
-        *free = fre_clust * vol->fs.csize / 2;
-    }
-
-    return ERR_OK;
+    os_svc_mutex_unlock(s_file_mutex);
+    return fr_to_err(fr);
 }
 
 /* ================================================================
  *  目录高级操作
  * ================================================================ */
 
+int fs_svc_dir_walk(const char *path, fs_dir_visit_fn_t visit, void *user_data)
+{
+    fs_vol_t *vol;
+    DIR dir;
+    FILINFO info;
+    fs_dir_entry_t entry;
+    FRESULT fr;
+    int rc;
+
+    if (!path || !visit) return ERR_PARAM;
+    if (!s_file_mutex) return ERR_NOT_READY;
+    if (os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
+    vol = vol_from_path(path);
+    fr = vol && vol->mounted ? f_opendir(&dir, path) : FR_NOT_READY;
+    rc = fr_to_err(fr);
+    if (fr == FR_OK) {
+        entry.index = 0u;
+        for (;;) {
+            fr = f_readdir(&dir, &info);
+            if (fr != FR_OK) { rc = fr_to_err(fr); break; }
+            if (!info.fname[0]) break;
+            entry.name = info.fname;
+            entry.is_dir = (info.fattrib & AM_DIR) != 0;
+            entry.index++;
+            rc = visit(&entry, user_data);
+            if (rc != 0) { if (rc > 0) rc = ERR_OK; break; }
+        }
+        f_closedir(&dir);
+    }
+    os_svc_mutex_unlock(s_file_mutex);
+    return rc;
+}
+
 int fs_svc_dir_count(const char *path)
 {
     fs_vol_t *vol;
     DIR dir;
-    FILINFO fno;
-    FRESULT res;
+    FILINFO info;
+    FRESULT fr;
     int count = 0;
 
     if (!path) return ERR_PARAM;
-
+    if (!s_file_mutex) return ERR_NOT_READY;
+    if (os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
     vol = vol_from_path(path);
-    if (!vol || !vol->mounted) return ERR_NOT_READY;
-
-    res = f_opendir(&dir, path);
-    if (res != FR_OK) return fr_to_err(res);
-
-    for (;;) {
-        res = f_readdir(&dir, &fno);
-        if (res != FR_OK || fno.fname[0] == 0) break;
-        count++;
+    fr = vol && vol->mounted ? f_opendir(&dir, path) : FR_NOT_READY;
+    if (fr == FR_OK) {
+        for (;;) {
+            fr = f_readdir(&dir, &info);
+            if (fr != FR_OK || !info.fname[0]) break;
+            count++;
+        }
+        f_closedir(&dir);
     }
-    f_closedir(&dir);
-    return count;
+    os_svc_mutex_unlock(s_file_mutex);
+    return fr == FR_OK ? count : fr_to_err(fr);
 }
 
 int fs_svc_dir_get_name(const char *path, uint16_t index,
@@ -666,77 +718,74 @@ int fs_svc_dir_get_name(const char *path, uint16_t index,
 {
     fs_vol_t *vol;
     DIR dir;
-    FILINFO fno;
-    FRESULT res;
-    uint16_t num = 0;
+    FILINFO info;
+    FRESULT fr;
+    uint32_t number = 0u;
+    int rc;
 
-    if (!path || !name) return ERR_PARAM;
-
+    if (!path || !name || !size || !index) return ERR_PARAM;
+    name[0] = '\0';
+    if (!s_file_mutex) return ERR_NOT_READY;
+    if (os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
     vol = vol_from_path(path);
-    if (!vol || !vol->mounted) return ERR_NOT_READY;
-
-    res = f_opendir(&dir, path);
-    if (res != FR_OK) return fr_to_err(res);
-
-    for (;;) {
-        res = f_readdir(&dir, &fno);
-        if (res != FR_OK || fno.fname[0] == 0) break;
-        num++;
-        if (num == index) {
-            strncpy(name, fno.fname, (size_t)(size - 1));
-            name[size - 1] = '\0';
-            f_closedir(&dir);
-            return ERR_OK;
+    fr = vol && vol->mounted ? f_opendir(&dir, path) : FR_NOT_READY;
+    rc = fr_to_err(fr);
+    if (fr == FR_OK) {
+        rc = ERR_EMPTY;
+        for (;;) {
+            fr = f_readdir(&dir, &info);
+            if (fr != FR_OK) { rc = fr_to_err(fr); break; }
+            if (!info.fname[0]) break;
+            if (++number != index) continue;
+            if (strlen(info.fname) >= size) rc = ERR_RANGE;
+            else { strcpy(name, info.fname); rc = ERR_OK; }
+            break;
         }
+        f_closedir(&dir);
     }
-    f_closedir(&dir);
-    return ERR_EMPTY;
+    os_svc_mutex_unlock(s_file_mutex);
+    return rc;
 }
 
 int fs_svc_dir_get_index(const char *path, const char *name)
 {
     fs_vol_t *vol;
     DIR dir;
-    FILINFO fno;
-    FRESULT res;
-    int idx = 0;
+    FILINFO info;
+    FRESULT fr;
+    int index = 0, found = 0;
 
     if (!path || !name) return ERR_PARAM;
-
+    if (!s_file_mutex) return ERR_NOT_READY;
+    if (os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
     vol = vol_from_path(path);
-    if (!vol || !vol->mounted) return ERR_NOT_READY;
-
-    res = f_opendir(&dir, path);
-    if (res != FR_OK) return fr_to_err(res);
-
-    for (;;) {
-        res = f_readdir(&dir, &fno);
-        if (res != FR_OK || fno.fname[0] == 0) break;
-        idx++;
-        if (strcmp(fno.fname, name) == 0) {
-            f_closedir(&dir);
-            return idx;
+    fr = vol && vol->mounted ? f_opendir(&dir, path) : FR_NOT_READY;
+    if (fr == FR_OK) {
+        for (;;) {
+            fr = f_readdir(&dir, &info);
+            if (fr != FR_OK || !info.fname[0]) break;
+            index++;
+            if (strcmp(info.fname, name) == 0) { found = index; break; }
         }
+        f_closedir(&dir);
     }
-    f_closedir(&dir);
-    return 0;
+    os_svc_mutex_unlock(s_file_mutex);
+    return fr == FR_OK ? found : fr_to_err(fr);
 }
 
 int fs_svc_is_dir(const char *path)
 {
     fs_vol_t *vol;
-    FILINFO fno;
-    FRESULT res;
+    FILINFO info;
+    FRESULT fr;
 
     if (!path) return ERR_PARAM;
-
+    if (!s_file_mutex) return ERR_NOT_READY;
+    if (os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
     vol = vol_from_path(path);
-    if (!vol || !vol->mounted) return ERR_NOT_READY;
-
-    res = f_stat(path, &fno);
-    if (res != FR_OK) return 0;
-
-    return (fno.fattrib & AM_DIR) ? 1 : 0;
+    fr = vol && vol->mounted ? f_stat(path, &info) : FR_NOT_READY;
+    os_svc_mutex_unlock(s_file_mutex);
+    return fr == FR_OK ? ((info.fattrib & AM_DIR) != 0) : fr_to_err(fr);
 }
 
 /* ================================================================
@@ -749,11 +798,11 @@ int fs_svc_chdir(const char *path)
     FRESULT fr;
 
     if (!path) return ERR_PARAM;
-
+    if (!s_file_mutex) return ERR_NOT_READY;
+    if (os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
     vol = vol_from_path(path);
-    if (!vol || !vol->mounted) return ERR_NOT_READY;
-
-    fr = f_chdir(path);
+    fr = vol && vol->mounted ? f_chdir(path) : FR_NOT_READY;
+    os_svc_mutex_unlock(s_file_mutex);
     return fr_to_err(fr);
 }
 
@@ -761,10 +810,11 @@ int fs_svc_getcwd(char *buf, uint32_t size)
 {
     FRESULT fr;
 
-    if (!buf || size == 0) return ERR_PARAM;
-    if (!s_default_vol || !s_default_vol->mounted) return ERR_NOT_READY;
-
-    fr = f_getcwd(buf, (UINT)size);
+    if (!buf || !size) return ERR_PARAM;
+    if (!s_file_mutex) return ERR_NOT_READY;
+    if (os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
+    fr = s_default_vol && s_default_vol->mounted ? f_getcwd(buf, (UINT)size) : FR_NOT_READY;
+    os_svc_mutex_unlock(s_file_mutex);
     return fr_to_err(fr);
 }
 

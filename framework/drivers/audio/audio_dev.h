@@ -22,6 +22,9 @@
 
 #include "common.h"
 
+/** @brief 逻辑音量上限；0 表示静音。 */
+#define AUDIO_DEV_VOLUME_MAX  33u
+
 /* ================================================================
  *  前置声明
  * ================================================================ */
@@ -69,9 +72,10 @@ typedef struct audio_dev_ops {
     int (*deinit)    (audio_dev_base_t *dev);                             /**< 反初始化（下电省电）                          */
     int (*config)    (audio_dev_base_t *dev, const audio_dev_config_t *cfg);  /**< 配置音频参数（每首歌调用）                    */
     int (*enable)    (audio_dev_base_t *dev, uint8_t on);                 /**< 启动/停止播放硬件（1=启动, 0=停止）           */
-    int (*set_volume)(audio_dev_base_t *dev, uint8_t vol);                /**< 设置播放音量（0=最响, 33=静音）               */
+    int (*set_volume)(audio_dev_base_t *dev, uint8_t vol);                /**< 设置逻辑音量（0=静音, 33=最大）               */
     int (*write)     (audio_dev_base_t *dev, const uint8_t *data, uint32_t len); /**< 写入 PCM 数据（播放）                 */
     int (*read)      (audio_dev_base_t *dev, uint8_t *data, uint32_t len);      /**< 读取 PCM 数据（录音）。仅 DAC 返回 ERR_NOT_SUPPORT */
+    int (*drain)     (audio_dev_base_t *dev, uint32_t timeout_ms);             /**< 等待已提交的 PCM 发送完成 */
 } audio_dev_ops_t;
 
 /** @brief 基类——所有音频设备的公共字段 */
@@ -117,6 +121,17 @@ int audio_dev_deinit(audio_dev_base_t *dev);
 int audio_dev_config(audio_dev_base_t *dev, const audio_dev_config_t *cfg);
 
 /**
+ * @brief   等待已提交的音频输出完成
+ * @param   [in] dev: 音频设备
+ * @param   [in] timeout_ms: 最大等待时间（毫秒）
+ * @retval  ERR_OK       输出已完成
+ * @retval  ERR_PARAM    设备为空
+ * @retval  ERR_NOT_SUPPORT 设备不支持等待
+ * @retval  ERR_TIMEOUT  等待超时
+ */
+int audio_dev_drain(audio_dev_base_t *dev, uint32_t timeout_ms);
+
+/**
  * @brief   启动/停止播放硬件
  * @param   [in] dev: 音频设备指针
  * @param   [in] on:  1=启动 0=停止
@@ -130,7 +145,7 @@ int audio_dev_enable(audio_dev_base_t *dev, uint8_t on);
 /**
  * @brief   设置播放音量
  * @param   [in] dev: 音频设备指针
- * @param   [in] vol: 音量（0=最响, 33=静音）
+ * @param   [in] vol: 音量（0=静音, 33=最大）
  * @retval  ERR_OK:       成功
  * @retval  ERR_PARAM:    参数无效（dev/ops 无效）
  * @retval  ERR_NOT_READY: 设备未就绪

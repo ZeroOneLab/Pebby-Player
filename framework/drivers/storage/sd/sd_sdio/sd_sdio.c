@@ -76,7 +76,7 @@ int sd_sdio_create(sd_sdio_t *dev, const char *name,
 static int sd_sdio_init(sd_dev_t *dev)
 {
     sd_sdio_t *d = (sd_sdio_t *)dev;
-    uint32_t blocks, block_size;
+    uint32_t blocks, block_size, actual_hz;
     int rc;
 
     /* 复位软件状态：容量不得残留到下次识别 */
@@ -104,14 +104,20 @@ static int sd_sdio_init(sd_dev_t *dev)
         }
     }
 
-    bsp_sdio_set_clock(d->sdio_idx, BOARD_SD_0_SDIO_CLK_RUN_HZ, NULL);
+    rc = bsp_sdio_set_clock(d->sdio_idx, BOARD_SD_0_SDIO_CLK_RUN_HZ, &actual_hz);
+    if (rc != ERR_OK) {
+        bsp_sdio_deinit(d->sdio_idx);
+        memset(&d->base.info, 0, sizeof(d->base.info));
+        return rc;
+    }
 
-    LOG_I("%s init OK, size=%lu MB, blocks=%lu (%luB each)",
+    LOG_I("%s init OK, size=%lu MB, blocks=%lu (%luB each), clock=%lu Hz",
           d->base.name,
           (unsigned long)((uint64_t)d->base.info.block_count *
                           d->base.info.block_size / 1048576u),
           (unsigned long)d->base.info.block_count,
-          (unsigned long)d->base.info.block_size);
+          (unsigned long)d->base.info.block_size,
+          (unsigned long)actual_hz);
 
     return ERR_OK;
 }

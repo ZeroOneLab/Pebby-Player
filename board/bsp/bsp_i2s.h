@@ -68,6 +68,16 @@ int bsp_i2s_play_begin(uint8_t idx, uint32_t freq_hz, uint8_t bits);
 int bsp_i2s_play_write(uint8_t idx, const uint8_t *pcm, uint32_t len);
 
 /**
+ * @brief   等待当前 DMA 发送完成
+ * @param   [in] idx: 逻辑通道号
+ * @param   [in] timeout_ms: 最大等待时间（毫秒）
+ * @retval  ERR_OK       发送完成或无待发送数据
+ * @retval  ERR_PARAM    无效通道号
+ * @retval  ERR_TIMEOUT  等待超时
+ */
+int bsp_i2s_play_wait(uint8_t idx, uint32_t timeout_ms);
+
+/**
  * @brief   停止播放并关闭 I2S 外设
  * @param   [in] idx: 逻辑通道号
  * @retval  ERR_OK     成功

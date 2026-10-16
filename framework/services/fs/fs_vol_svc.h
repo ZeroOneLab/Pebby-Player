@@ -112,4 +112,17 @@ int fs_vol_svc_resume(const char *drive);
  */
 int fs_vol_svc_status(const char *drive);
 
+/**
+ * @brief   查询介质在位与卷挂载状态
+ * @param   [in] drive: 盘符
+ * @param   [out] present: 介质在位标志（0/1）
+ * @param   [out] ready: 卷可访问标志（0/1）
+ * @retval  ERR_OK        查询成功
+ * @retval  ERR_PARAM     参数为空
+ * @retval  ERR_NOT_FOUND 卷未注册
+ * @retval  ERR_NOT_READY 卷服务未初始化
+ * @retval  ERR_BUSY      卷生命周期正在变化，稍后重试
+ */
+int fs_vol_svc_get_state(const char *drive, uint8_t *present, uint8_t *ready);
+
 #endif /* FS_VOL_SVC_H */

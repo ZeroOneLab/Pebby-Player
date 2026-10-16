@@ -15,6 +15,9 @@
 
 #include "app_ui_menu.h"
 #include "app_ui_clock.h"
+#if APP_PLAYER_EN
+#include "app_ui_player.h"
+#endif
 
 #if APP_STORAGE_PARAM_EN
 #include "app_settings_ui.h"
@@ -24,14 +27,28 @@
  *  UI 任务
  * ================================================================ */
 
+#define UI_TASK_STACK_WORDS  384u  /**< UI 任务栈（字） */
+
+static void app_ui_program_key(uint8_t key, Key_return_t ev);
+
 static void ui_app_task(void *arg)
 {
     uint32_t prev_ms;
 
     (void)arg;
 
+    const wegui_keys_t keys = {
+        .up = key_dev_registry_find(APP_KEY0_DEV_NAME),
+        .left = key_dev_registry_find(APP_KEY1_DEV_NAME),
+        .down = key_dev_registry_find(APP_KEY2_DEV_NAME),
+        .right = key_dev_registry_find(APP_KEY3_DEV_NAME),
+        .center = key_dev_registry_find(APP_KEY4_DEV_NAME),
+    };
+
+    wegui_bind_keys(&keys);
     lcd_driver_init();
     lcd_wegui_init();
+    wegui_set_program_key_callback(app_ui_program_key);
 
 #if APP_STORAGE_PARAM_EN
     /* 加载 UI 组持久化参数（亮度 / 帧率 / 语言）：无记录则用默认值，并立即生效 */
@@ -60,14 +77,16 @@ static void ui_app_task(void *arg)
 /* 初始化 UI：创建 UI 任务（LCD/WeGUI 初始化在任务内完成） */
 void app_ui_init(void)
 {
-    os_svc_task_create("app_ui", ui_app_task, NULL, 256, OS_PRIO_NORMAL);
+    os_svc_task_create("app_ui", ui_app_task, NULL, UI_TASK_STACK_WORDS, OS_PRIO_NORMAL);
 }
 
-/* mProgram 自绘页面的按键回调（覆盖 wegui_4key_port.c 的弱符号）。
- * wegui_4key_port.c 只把"非返回语义"的方向键转发到这里，
- * 本层按当前菜单分发到对应页面的处理函数 */
-void app_ui_program_key(uint8_t key, Key_return_t ev)
+/* 按当前页面分发五键事件。 */
+static void app_ui_program_key(uint8_t key, Key_return_t ev)
 {
     if (wegui.menu == &m_clock_show)
         app_clock_user_key(key, ev);
+#if APP_PLAYER_EN
+    else if (wegui.menu == &m_music_play)
+        app_player_ui_key(key, ev);
+#endif
 }

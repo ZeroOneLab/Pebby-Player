@@ -14,7 +14,9 @@ typedef struct {
     uint8_t          i2s_ch;       /**< I2S 通道号 */
     uint8_t          addr;         /**< 7 位 I2C 地址（AD0=0 -> 0x10, AD0=1 -> 0x11） */
     uint32_t         sample_rate;  /**< 当前播放采样率  */
-    uint8_t          bits;         /**< 当前播放位宽（16/24） */
+    uint8_t          bits;         /**< 当前播放位宽（16 位） */
+    uint8_t          enabled;      /**< 输出已启用 */
+    uint8_t          volume;       /**< 当前逻辑音量（0~33） */
 } es8388_t;
 
 /**

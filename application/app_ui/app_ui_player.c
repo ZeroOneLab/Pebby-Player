@@ -1,0 +1,425 @@
+/**
+ * @file    app_ui_player.c
+ * @brief   音乐文件浏览与播放页面
+ */
+
+#include "app_ui_player.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "common.h"
+#include "error_code.h"
+#include "app_config.h"
+#include "app_player.h"
+#include "app_power.h"
+#include "app_ui_menu.h"
+#include "os_svc.h"
+#include "time_svc.h"
+#include "lcd_driver.h"
+#include "lcd_wegui_ext_fb.h"
+
+#if APP_UI_EN && APP_PLAYER_EN
+
+#define PLAYER_UI_TIP_MS       2000u /**< 提示显示时长 */
+#define PLAYER_UI_BAR_WIDTH    118u  /**< 进度条内部宽度 */
+#define PLAYER_UI_SCROLL_MS    40u   /**< 滚动一像素所需时间 */
+#define PLAYER_UI_SCROLL_WAIT  1000u /**< 歌名滚动前的停留时间 */
+#define PLAYER_UI_SEEK_STEP_MS   5000u /**< 每次预览步进五秒 */
+#define PLAYER_UI_SEEK_REPEAT_MS 300u  /**< 长按预览节流周期 */
+#define PLAYER_UI_SCROLL_GAP   20u   /**< 循环滚动文字间隔 */
+
+static const uint8_t s_image_music_pre[] = {
+    0x00,0x00,0xFF,0xFF,0xF0,0xF8,0xFC,0xFE,0xFF,0xFF,0x00,0x00,
+    0x00,0x00,0x0F,0x0F,0x00,0x01,0x03,0x07,0x0F,0x0F,0x00,0x00,
+};
+
+static const uint8_t s_image_music_next[] = {
+    0x00,0x00,0xFF,0xFF,0xFE,0xFC,0xF8,0xF0,0xFF,0xFF,0x00,0x00,
+    0x00,0x00,0x0F,0x0F,0x07,0x03,0x01,0x00,0x0F,0x0F,0x00,0x00,
+};
+
+static const uint8_t s_image_pause_bars[] = {
+    0x00,0x00,0xFF,0xFF,0x00,0x00,0x00,0x00,0xFF,0xFF,0x00,0x00,
+    0x00,0x00,0x0F,0x0F,0x00,0x00,0x00,0x00,0x0F,0x0F,0x00,0x00,
+};
+
+static const uint8_t s_image_play_triangle[] = {
+    0x00,0x00,0xFF,0xFF,0xFE,0xFC,0xF8,0xF0,0xE0,0x40,0x00,0x00,
+    0x00,0x00,0x0F,0x0F,0x07,0x07,0x03,0x01,0x00,0x00,0x00,0x00,
+};
+
+static const uint8_t s_image_music_order[] = {
+    0x00,0xE0,0x10,0x08,0x88,0x08,0x08,0x3E,0x1C,0x08,0xF0,0x00,
+    0x00,0x01,0x02,0x07,0x0F,0x02,0x02,0x02,0x02,0x01,0x00,0x00,
+};
+
+static const uint8_t s_image_music_volume[] = {
+    0xF0,0xF8,0xFC,0xFE,0xFE,0xFE,0x00,0x02,0x06,0xFC,0xF8,0x00,
+    0x00,0x01,0x03,0x07,0x07,0x07,0x00,0x04,0x06,0x03,0x01,0x00,
+};
+
+static const uint8_t s_image_music_collect[] = {
+    0x38,0xFC,0xFE,0xFE,0xFC,0xF8,0xF8,0xFC,0xFE,0xFE,0xFC,0x38,
+    0x00,0x00,0x01,0x03,0x07,0x07,0x07,0x07,0x03,0x01,0x00,0x00,
+};
+
+static const uint8_t s_image_battery[] = {
+    0x00,0xFF,0x81,0x81,0x81,0x81,0x81,0x81,0x81,0x81,0x81,0x81,0x81,0xFF,0x1C,0x00,
+};
+
+static const uint8_t s_image_battery_unknown[] = {
+    0x02,0x01,0x29,0x05,0x02,
+};
+
+typedef struct {
+    uint32_t track_id;              /**< 预览所属曲目 */
+    uint32_t target_ms;             /**< 只在界面预览的位置 */
+    uint32_t last_step;             /**< 上一次步进 tick */
+    uint8_t key;                    /**< 正在长按的左右键 */
+    uint8_t waiting;                /**< 松开后等待一次定位完成 */
+} player_seek_preview_t;
+
+static player_seek_preview_t s_seek;
+static uint8_t s_power;
+static app_player_snapshot_t s_view; /**< 当前帧状态副本 */
+static char s_title[APP_PLAYER_NAME_LEN]; /**< 显示歌名或文件名 */
+static uint32_t s_scroll_start;     /**< 当前歌曲滚动起点 */
+static uint8_t s_return_requested;  /**< 等待停止完成后返回 */
+static uint8_t s_browser_started;   /**< 浏览器已初始化 */
+static uint8_t s_resume_browser;    /**< 恢复挂起的目录 */
+static uint8_t s_open_player;       /**< 浏览回调已接受播放 */
+static int s_error_notice;          /**< 返回浏览器后的错误提示 */
+
+/* 将业务错误转换为界面提示 */
+static char *player_error_text(int rc)
+{
+    switch (rc) {
+    case ERR_NOT_SUPPORT: return "暂不支持此格式";
+    case ERR_BUSY: return "播放器忙";
+    case ERR_RANGE: return "文件路径过长";
+    case ERR_NOT_READY: return "SD卡未就绪";
+    case ERR_NO_MEM: return "内存不足";
+    default: return "播放失败";
+    }
+}
+
+/* 浏览回调只提交请求，页面切换延后到 UI 循环 */
+static void player_file_selected(const char *path)
+{
+    int rc = app_player_play(path);
+
+    if (rc != ERR_OK) {
+        wegui_push_message_tip(0, player_error_text(rc), PLAYER_UI_TIP_MS);
+        return;
+    }
+    s_open_player = 1u;
+}
+
+/* 浏览器资源由循环在介质确认就绪后建立 */
+void app_player_ui_browser_begin(void)
+{
+    s_browser_started = 0u;
+    s_open_player = 0u;
+}
+
+/* 统一处理进入、恢复、播放跳转及介质离线 */
+void app_player_ui_browser_loop(void)
+{
+    app_player_media_t media;
+    int rc;
+
+    if (s_open_player) {
+        wegui_enter_menu(&m_music_play);
+        return;
+    }
+    rc = app_player_get_media(&media);
+    if (rc == ERR_BUSY) return;
+    if (rc != ERR_OK || media != APP_PLAYER_MEDIA_READY) {
+        char *text = (rc == ERR_OK && media == APP_PLAYER_MEDIA_ABSENT) ?
+                           "未插入SD卡" : "SD卡未就绪";
+        s_error_notice = ERR_OK;
+        wegui_enter_menu(&m_music);
+        wegui_push_message_tip(0, text, PLAYER_UI_TIP_MS);
+        return;
+    }
+    if (!s_browser_started) {
+        fb_set_callback(player_file_selected);
+        if (s_resume_browser) {
+            fb_resume();
+        } else {
+            fb_set_path(APP_SD0_DRIVE);
+            fb_begin();
+        }
+        s_resume_browser = 0u;
+        s_browser_started = 1u;
+    }
+    if (s_error_notice) {
+        wegui_push_message_tip(0, player_error_text(s_error_notice), PLAYER_UI_TIP_MS);
+        s_error_notice = ERR_OK;
+    }
+}
+
+/* 进入播放页时保留目录与光标，其他退出释放浏览资源 */
+void app_player_ui_browser_quit(void)
+{
+    if (s_open_player) {
+        fb_suspend();
+        s_resume_browser = 1u;
+    } else {
+        fb_quit();
+        s_resume_browser = 0u;
+    }
+    s_browser_started = 0u;
+}
+
+/* 进入播放页，按键残留由端口等待全键松开后统一清除 */
+void app_player_ui_play_begin(void)
+{
+    memset(&s_seek, 0, sizeof(s_seek));
+    s_power = 0u;
+    s_open_player = 0u;
+    s_return_requested = 0u;
+    s_scroll_start = os_svc_get_tick_ms();
+    s_title[0] = '\0';
+    memset(&s_view, 0, sizeof(s_view));
+    app_player_get_snapshot(&s_view);
+    lcd_clear_gram();
+}
+
+/* 预览不会跨越曲目；定位事件只回写业务快照，由 UI 决定提示 */
+static void player_update_seek_preview(void)
+{
+    if (!s_seek.key && !s_seek.waiting) return;
+    if (s_return_requested || s_view.track_id != s_seek.track_id ||
+        (s_view.state != APP_PLAYER_PLAYING && s_view.state != APP_PLAYER_PAUSED)) {
+        memset(&s_seek, 0, sizeof(s_seek));
+        return;
+    }
+    if (s_seek.waiting && !s_view.seeking) {
+        s_seek.waiting = 0u;
+        if (s_view.seek_error == ERR_NOT_SUPPORT)
+            wegui_push_message_tip(0, "此文件不支持定位", PLAYER_UI_TIP_MS);
+    }
+}
+
+/* UI 任务只读取快照，结束确认后才恢复原目录 */
+void app_player_ui_play_loop(void)
+{
+    app_player_media_t media;
+    const char *title;
+    int rc = app_player_get_media(&media);
+
+    if (rc == ERR_OK && media != APP_PLAYER_MEDIA_READY) {
+        s_error_notice = ERR_NOT_READY;
+        s_return_requested = 1u;
+        app_player_stop();
+    }
+    app_player_get_snapshot(&s_view);
+    player_update_seek_preview();
+#if APP_POWER_EN
+    s_power = app_power_get_percent();
+#endif
+    title = s_view.meta.title[0] ? s_view.meta.title : s_view.name;
+    if (strcmp(s_title, title) != 0) {
+        strcpy(s_title, title);
+        s_scroll_start = os_svc_get_tick_ms();
+    }
+    if (s_view.state == APP_PLAYER_ERROR) {
+        s_error_notice = s_view.error;
+        wegui_enter_menu(&m_music_browse);
+        return;
+    }
+    if (s_return_requested && (s_view.state == APP_PLAYER_IDLE ||
+                              s_view.state == APP_PLAYER_COMPLETED))
+        wegui_enter_menu(&m_music_browse);
+}
+
+/* 页面退出只提交停止请求，资源释放仍由音频任务完成 */
+void app_player_ui_play_quit(void)
+{
+    memset(&s_seek, 0, sizeof(s_seek));
+    app_player_stop();
+    lcd_clear_gram();
+}
+
+/* 使用现有裁剪区域滚动文字，避免覆盖右侧时间和电量 */
+static void player_draw_scroll(char *text, uint16_t y, uint16_t width)
+{
+    uint16_t length = lcd_get_utf8_string_xlen(text);
+    uint32_t elapsed = os_svc_get_tick_ms() - s_scroll_start;
+    uint16_t offset = 0;
+
+    if (length > width && elapsed > PLAYER_UI_SCROLL_WAIT)
+        offset = (uint16_t)(((elapsed - PLAYER_UI_SCROLL_WAIT) / PLAYER_UI_SCROLL_MS) %
+                            (length + PLAYER_UI_SCROLL_GAP));
+    lcd_set_driver_box(0, y, width - 1u, y + 11u);
+    lcd_set_driver_mode(write_1_inBox);
+    lcd_draw_utf8_string(-(int16_t)offset, (int16_t)y, text);
+    if (length > width)
+        lcd_draw_utf8_string((int16_t)(length + PLAYER_UI_SCROLL_GAP - offset), (int16_t)y, text);
+    lcd_set_driver_mode(write_1);
+    lcd_set_driver_box(0, 0, 127, 63);
+}
+
+/* 电源模块只提供百分比，电池图标填充长度由页面决定。 */
+static void player_draw_power(void)
+{
+    uint8_t width;
+
+    if (s_power == 101u) {
+        lcd_draw_utf8_string(110, 0, "EXT");
+        return;
+    }
+    lcd_draw_bitmap(112, 0, 16, 8, s_image_battery);
+    if (!s_power) {
+        lcd_draw_bitmap(117, 1, 5, 6, s_image_battery_unknown);
+        return;
+    }
+    width = (uint8_t)((s_power * 10u + 99u) / 100u);
+    lcd_fill_box(115, 2, (int16_t)(114u + width), 5);
+}
+
+/* 长音频改用时:分，保持计时字段宽度 */
+static void player_format_time(char *text, uint32_t size, uint32_t ms)
+{
+    uint32_t seconds = ms / 1000u;
+
+    if (seconds < 6000u)
+        snprintf(text, size, "%02lu:%02lu", (unsigned long)(seconds / 60u),
+                 (unsigned long)(seconds % 60u));
+    else
+        snprintf(text, size, "%lu:%02lu", (unsigned long)(seconds / 3600u),
+                 (unsigned long)(seconds / 60u % 60u));
+}
+
+/* 绘制只使用当前快照，不阻塞、不访问播放文件 */
+uint8_t app_player_ui_play_refresh(uint8_t frames, uint16_t time_count)
+{
+    char text[16];
+    uint8_t hour, minute, second;
+    uint32_t width = 0;
+    uint32_t position = s_seek.key || s_seek.waiting ? s_seek.target_ms : s_view.position_ms;
+
+    UNUSED(frames);
+    UNUSED(time_count);
+    lcd_clear_gram();
+    lcd_set_driver_mode(write_1);
+
+    /* 歌名、时钟、电量、歌手与歌词。 */
+    player_draw_scroll(s_title, 0, 74u);
+    if (time_svc_get_time(&hour, &minute, &second) == ERR_OK)
+        snprintf(text, sizeof(text), "%02u:%02u", (unsigned)hour, (unsigned)minute);
+    else
+        strcpy(text, "--:--");
+    lcd_draw_utf8_string(78, 0, text);
+    player_draw_power();
+    player_draw_scroll(s_view.meta.artist[0] ? s_view.meta.artist : "未知歌手", 12, 128);
+    lcd_draw_utf8_string(0, 24, "无歌词");
+
+    /* 进度条与播放时间。 */
+    if (s_view.meta.duration_ms) {
+        width = (uint32_t)((uint64_t)position * PLAYER_UI_BAR_WIDTH /
+                           s_view.meta.duration_ms);
+        if (width > PLAYER_UI_BAR_WIDTH) width = PLAYER_UI_BAR_WIDTH;
+    }
+    lcd_draw_box(4, 37, 123, 39);
+    if (width) lcd_fill_box(5, 38, (int16_t)(4u + width), 38);
+    player_format_time(text, sizeof(text), position);
+    lcd_draw_utf8_string(4, 40, text);
+    if (s_view.meta.bitrate_nominal)
+        snprintf(text, sizeof(text), "%lukbps", (unsigned long)(s_view.meta.bitrate_nominal / 1000u));
+    else
+        strcpy(text, "--kbps");
+    lcd_draw_utf8_string((int16_t)(64 - lcd_get_utf8_string_xlen(text) / 2 + 3), 40, text);
+    if (s_view.meta.duration_ms)
+        player_format_time(text, sizeof(text), s_view.meta.duration_ms);
+    else
+        strcpy(text, "--:--");
+    lcd_draw_utf8_string((int16_t)(124 - lcd_get_utf8_string_xlen(text)), 40, text);
+
+    /* 收藏、播放模式、播放控制与音量。 */
+    lcd_draw_bitmap(4, 52, 12, 12, s_image_music_collect);
+    lcd_draw_bitmap(22, 52, 12, 12, s_image_music_order);
+    lcd_draw_bitmap(40, 52, 12, 12, s_image_music_pre);
+    lcd_draw_bitmap(58, 52, 12, 12, s_view.state == APP_PLAYER_PLAYING ?
+                    s_image_pause_bars : s_image_play_triangle);
+    lcd_draw_bitmap(76, 52, 12, 12, s_image_music_next);
+    lcd_draw_bitmap(94, 52, 12, 12, s_image_music_volume);
+    snprintf(text, sizeof(text), "%02u", (unsigned)s_view.volume);
+    lcd_draw_utf8_string(107, 52, text);
+    return 1u;
+}
+
+/* UI 预览只改目标，不读取文件；首尾钳位避免溢出 */
+static void player_seek_step(uint8_t key, uint32_t now)
+{
+    uint32_t limit = s_view.meta.duration_ms ? s_view.meta.duration_ms - 1u : 0u;
+
+    if (key == 2u)
+        s_seek.target_ms = s_seek.target_ms > PLAYER_UI_SEEK_STEP_MS ?
+                           s_seek.target_ms - PLAYER_UI_SEEK_STEP_MS : 0u;
+    else if (s_seek.target_ms >= limit || limit - s_seek.target_ms < PLAYER_UI_SEEK_STEP_MS)
+        s_seek.target_ms = limit;
+    else s_seek.target_ms += PLAYER_UI_SEEK_STEP_MS;
+    s_seek.last_step = now;
+}
+
+/* 长按预览、松开只提交一次；短按仍由原分支切歌 */
+static void player_seek_key(uint8_t key, Key_return_t event)
+{
+    uint32_t now = os_svc_get_tick_ms();
+    int rc;
+
+    if (event == start_long_press) {
+        if (s_seek.key || s_seek.waiting || s_view.seeking) return;
+        if ((s_view.state != APP_PLAYER_PLAYING && s_view.state != APP_PLAYER_PAUSED) ||
+            !s_view.meta.duration_ms || !s_view.meta.seekable) {
+            wegui_push_message_tip(0, "当前不可定位", PLAYER_UI_TIP_MS);
+            return;
+        }
+        s_seek.track_id = s_view.track_id;
+        s_seek.target_ms = s_view.position_ms;
+        s_seek.key = key;
+        player_seek_step(key, now);
+    } else if (s_seek.key == key && event == end_long_press) {
+        rc = app_player_seek(s_seek.track_id, s_seek.target_ms);
+        s_seek.key = 0u;
+        s_seek.waiting = rc == ERR_OK;
+        if (rc != ERR_OK) wegui_push_message_tip(0, "当前不可定位", PLAYER_UI_TIP_MS);
+    } else if (s_seek.key == key && (event == long_press_trig || event == long_long_press_trig)) {
+        if (now - s_seek.last_step >= PLAYER_UI_SEEK_REPEAT_MS) player_seek_step(key, now);
+    }
+}
+
+/* 五键由播放页自行解释，菜单返回逻辑不介入 */
+void app_player_ui_key(uint8_t key, Key_return_t event)
+{
+    uint8_t volume = s_view.volume;
+
+    if (s_return_requested) return;
+    if (key == 5u && event == start_long_press) {
+        s_return_requested = 1u;
+        app_player_stop();
+        return;
+    }
+    if ((key == 2u || key == 4u) && event != end_short_press) {
+        player_seek_key(key, event);
+        return;
+    }
+    if (event == end_short_press) {
+        if (s_seek.key || s_seek.waiting) return;
+        if (key == 2u) app_player_prev();
+        else if (key == 4u) app_player_next();
+        else if (key == 5u) app_player_toggle_pause();
+        return;
+    }
+    if (event != start_short_press && event != start_long_press &&
+        event != long_press_trig && event != long_long_press_trig) return;
+    if (key == 1u && volume < AUDIO_DEV_VOLUME_MAX) volume++;
+    else if (key == 3u && volume > 0u) volume--;
+    else return;
+    if (app_player_set_volume(volume) == ERR_OK) s_view.volume = volume;
+}
+
+#endif /* APP_UI_EN && APP_PLAYER_EN */

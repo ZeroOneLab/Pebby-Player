@@ -19,6 +19,14 @@ extern menu_t m_clock_time_settings_hour;
 extern menu_t m_clock_time_settings_minute;
 extern menu_t m_clock_time_settings_second;
 
+/* ── 音乐播放器 ── */
+extern menu_t m_music;
+extern menu_t m_music_browse;
+extern menu_t m_music_settings;
+extern menu_t m_music_mode;
+extern menu_t m_music_volume;
+extern menu_t m_music_play;
+
 /* ── 存储 ── */
 extern menu_t m_storage;
 extern menu_t m_storage_sd;

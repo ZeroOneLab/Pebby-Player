@@ -7,12 +7,25 @@
 /* 应用层 */
 #include "app_config.h"
 
+#if APP_PLAYER_EN
+#include "app_player.h"
+#endif
+
 #if APP_UI_EN
 #include "app_ui.h"
+#endif
+#if APP_POWER_EN
+#include "app_power.h"
 #endif
 
 
 /* 服务层 */
+#if APP_PLAYER_EN
+#include "audio_svc.h"
+#endif
+#if APP_EVENT_EN
+#include "event_svc.h"
+#endif
 #include "os_svc.h"                
 #define LOG_TAG "app_main"
 
@@ -278,9 +291,13 @@ static void app_main_task(void *arg)
      *  3. 服务层初始化
      * ================================================================ */
 
-    /* ── UI 初始化 ── */
-#if APP_UI_EN
-    app_ui_init();
+    /* ── 音乐播放业务装配 ── */
+#if APP_PLAYER_EN
+    {
+        int rc = audio_svc_init();
+        if (rc == ERR_OK) rc = app_player_init(&s_codec.base, APP_SD0_DRIVE);
+        if (rc != ERR_OK) LOG_E("[BOOT] player init failed: %d", rc);
+    }
 #endif
 
     /* ── 文件系统卷服务（SD 卡热插拔 + 挂载管理） ── */
@@ -303,16 +320,25 @@ static void app_main_task(void *arg)
     }
 #endif
 
+#if APP_POWER_EN
+    app_power_init(&s_vbat.base);
+#endif
+
     LOG_I("[BOOT] all services started");
+
+    /* ── UI 初始化 ── */
+#if APP_UI_EN
+    app_ui_init();
+#endif
 
 #if APP_SENSOR_SERVICE_EN && APP_SENSOR_EN
     LOG_I("[POST] sensor selftest ...");
     float volt;
     if (sensor_svc_read_now(&s_vbat.base) == ERR_OK &&
         sensor_svc_get_channel(&s_vbat.base, SENSOR_DEV_CHAN_VOLTAGE, &volt) == ERR_OK)
-        LOG_I("[POST] %s OK: %.2f V", APP_SENSOR_VBAT_DEV_NAME, volt);
+        LOG_I("[POST] SYS sample OK: %.2f V", volt);
     else
-        LOG_E("[POST] %s FAILED", APP_SENSOR_VBAT_DEV_NAME);
+        LOG_E("[POST] SYS sample FAILED");
 #endif
 
 #if APP_TIME_EN
@@ -331,7 +357,7 @@ static void app_main_task(void *arg)
 
     while (1) {
 
-        /* ── 10ms 周期（%10）：按键扫描（tick 传真实 ms） ── */
+        /* ── 10ms 周期：按键扫描（tick 传真实 ms） ── */
 #if APP_KEY_EN
         if ((s_tick % 10) == 0) {
             key_scan(&s_key0.base, s_tick);
@@ -342,7 +368,7 @@ static void app_main_task(void *arg)
         }
 #endif
 
-        /* ── 100ms 周期（%100）：按键状态获取 + 有事件才打印 ── */
+        /* ── 100ms 周期：按键状态获取 + 有事件才打印 ── */
 #if APP_KEY_EN
         if ((s_tick % 100) == 0) {
             key_event_t ev;
@@ -369,15 +395,15 @@ static void app_main_task(void *arg)
         }
 #endif
 
-        /* ── 1000ms 周期（%1000）：心跳日志 + 电压读数 ── */
-        if ((s_tick % 1000) == 0) {
-            LOG_I("[HB] tick=%lu ms", (unsigned long)s_tick);
-#if APP_SENSOR_SERVICE_EN && APP_SENSOR_EN
-            float volt;
-            if (sensor_svc_get_channel(&s_vbat.base, SENSOR_DEV_CHAN_VOLTAGE, &volt) == ERR_OK)
-                LOG_I("[VBAT] %.2f V", volt);
-#endif
+#if APP_POWER_EN
+        if ((s_tick % APP_SENSOR_VBAT_PERIOD_MS) == 0u) app_power_update();
+        if ((s_tick % 10000u) == 0u) {
+            uint8_t percent = app_power_get_percent();
+            if (percent == 101u) LOG_I("[POWER] external");
+            else if (percent) LOG_I("[POWER] battery=%u%%", (unsigned)percent);
+            else LOG_W("[POWER] voltage unavailable or below discharge limit");
         }
+#endif
 
         s_tick += 10;
         os_svc_task_delay_until(&s_prev, 10);

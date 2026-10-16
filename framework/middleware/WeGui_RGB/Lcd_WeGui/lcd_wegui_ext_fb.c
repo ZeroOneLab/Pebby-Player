@@ -13,12 +13,6 @@
 #include "lcd_wegui_driver.h"
 #include "lcd_wegui_menu_mlist.h"
 
-/* ================================================================
- *  菜单槽位数组 —— 供菜单定义 .subMenu 引用；关闭时为空槽位，入口勿进入
- * ================================================================ */
-
-// menu_t fb_slots[FB_SLOT_COUNT];
-
 #if WEGUI_FB_EN
 
 #include "fs_svc.h"
@@ -29,18 +23,14 @@
 
 static uint16_t fb_fs_get_count(const char *path) {
     int c = fs_svc_dir_count(path);
-    return (c > 0) ? (uint16_t)c : 0;
-}
-static uint8_t fb_fs_get_name(const char *path, uint16_t idx, char *name) {
-    return (fs_svc_dir_get_name(path, idx, name, 32) == ERR_OK) ? 0 : 1;
+    return c > UINT16_MAX ? UINT16_MAX : c > 0 ? (uint16_t)c : 0;
 }
 static uint8_t fb_fs_is_dir(const char *path) {
-    /* fs_svc_is_dir 正常返回 1/0，参数非法或卷未就绪时返回负错误码；
-     * 只有明确等于 1 才算目录，否则负错误码强转 uint8_t 会被误判成"是目录" */
+    /* 仅返回值 1 表示目录，负值为查询错误。 */
     return (fs_svc_is_dir(path) == 1) ? 1u : 0u;
 }
 static uint8_t fb_fs_enter(char *path, uint16_t idx) {
-    char name[32];
+    char name[FB_NAME_LEN];
     if (fs_svc_dir_get_name(path, idx, name, sizeof(name)) != ERR_OK) return 1;
     return (fs_svc_path_join(path, FB_PATH_LEN, name) == ERR_OK) ? 0 : 1;
 }
@@ -53,7 +43,7 @@ static uint8_t fb_fs_back(char *path) {
  * ================================================================ */
 
 menu_t fb_slots[FB_SLOT_COUNT];                 /**< 菜单槽位数组（供菜单定义 .subMenu 引用） */
-static char   s_name_buf[FB_SLOT_COUNT][32];    /**< 文件名显示缓冲区          */
+static char   s_name_buf[FB_SLOT_COUNT][FB_NAME_LEN];    /**< 文件名显示缓冲区          */
 static char   s_path[FB_PATH_LEN] = "0:";       /**< 当前浏览路径              */
 
 static uint16_t s_file_total;                   /**< 当前目录文件总数          */
@@ -74,10 +64,29 @@ static uint8_t   s_suspended;             /**< 挂起标志：1=状态保留中�
  *  内部函数
  * ================================================================ */
 
-/* 刷新菜单槽位：根据 top_idx 重新填充 s_slots[] 的文件名和链表 */
+typedef struct {
+    uint32_t first;
+    uint8_t count;
+} fb_window_t;
+
+/* 一次遍历只复制可见窗口内的完整名称。 */
+static int fb_fill_names(const fs_dir_entry_t *entry, void *user_data)
+{
+    const fb_window_t *window = user_data;
+    uint32_t slot;
+
+    if (entry->index < window->first) return 0;
+    slot = entry->index - window->first;
+    if (slot >= window->count) return 1;
+    if (strlen(entry->name) < FB_NAME_LEN) strcpy(s_name_buf[slot], entry->name);
+    return slot + 1u == window->count ? 1 : 0;
+}
+
+/* 刷新可见名称、菜单链表和滚动位置。 */
 static void refresh_slots(void)
 {
     uint8_t valid;
+    fb_window_t window;
 
     if (s_file_total == 0 || s_top_idx > s_file_total) {
         valid = 0;
@@ -86,10 +95,17 @@ static void refresh_slots(void)
         valid = (left > FB_SLOT_COUNT) ? FB_SLOT_COUNT : (uint8_t)left;
     }
 
+    for (uint8_t i = 0; i < valid; i++)
+        strcpy(s_name_buf[i], "名称过长或读取失败");
+    window.first = s_top_idx;
+    window.count = valid;
+    if (valid && fs_svc_dir_walk(s_path, fb_fill_names, &window) != ERR_OK) {
+        for (uint8_t i = 0; i < valid; i++)
+            strcpy(s_name_buf[i], "名称过长或读取失败");
+    }
     for (uint8_t i = 0; i < FB_SLOT_COUNT; i++) {
-        if (s_top_idx + i <= s_file_total) {
-            fb_fs_get_name(s_path, s_top_idx + i, s_name_buf[i]);
-            /* 中英文都要填：默认语言是 zh_CN，只填 en_US 会让文件名整个显示不出来 */
+        if (i < valid) {
+            /* 两种界面语言共用同一文件名。 */
             fb_slots[i].titel.str_zh_CN    = s_name_buf[i];
             fb_slots[i].titel.str_en_US    = s_name_buf[i];
             fb_slots[i].discribe.str_zh_CN = s_name_buf[i];
@@ -109,7 +125,7 @@ static void refresh_slots(void)
     mList_par.ext_item_count = s_file_total;
     mList_par.ext_offset     = (int16_t)((s_top_idx - 1) * mList_par.list_y_scape);
 
-    /* 这里强制重置定时器，实现滚动条重置。 */
+    /* 重置滚动条显示计时。 */
     mList_par.scrool_timer = 0;
 }
 
@@ -181,6 +197,8 @@ void fb_begin(void)
     if (s_file_total > 0) {
         wegui_mlist_set_cursor_id(1);
     }
+    s_active = 1;
+    s_suspended = 0;
 }
 
 void fb_quit(void)
@@ -268,17 +286,8 @@ void fb_key_handler(uint8_t key)
 {
     uint8_t cursor;
 
-    /* 非文件浏览器菜单不响应 */
-    if (!s_owner || wegui.menu != s_owner) return;
-
-    /* 首次激活：进入浏览器的那次确认键被吞掉。
-     * wegui_4key_port 在 mList 分支里执行完 wegui_mlist_Enter_cursor() 之后
-     * 仍会无条件调用 fb_key_handler(4)，若不吞掉，同一次按键会立刻被当成
-     * "确认"而直接进入第一项 */
-    if (!s_active) {
-        s_active = 1;
-        return;
-    }
+    /* 只处理已初始化且属于当前菜单的浏览器 */
+    if (!fb_is_active()) return;
 
     cursor = get_cursor();
 
@@ -334,13 +343,12 @@ void fb_key_handler(uint8_t key)
             return;
         }
 
-        /* 拼接选中项到当前路径；失败说明路径过长，
-         * 此时 fs_svc_path_join 不会改动原路径，直接返回以保持浏览状态不变 */
+        /* 拼接选中项，路径过长时保留当前目录。 */
         if (fb_fs_enter(s_path, s_current_idx) != 0) return;
 
         uint8_t is_dir = fb_fs_is_dir(s_path);
 
-        /* ── 普通文件：交给上层回调（打开/播放等）；未注册回调则说明暂不支持 ── */
+        /* 普通文件交给已注册的选中回调。 */
         if (!is_dir) {
             if (s_callback) {
                 s_callback(s_path);
@@ -352,8 +360,7 @@ void fb_key_handler(uint8_t key)
             return;
         }
 
-        /* ── 是目录：先判层数上限与是否为空（层数只在"要进目录"时才拦，
-         *    否则最深层里的普通文件将永远无法选中） ── */
+        /* 进入子目录前检查深度和条目数。 */
         s_file_total = fb_fs_get_count(s_path);
 
         if (s_depth >= FB_MAX_DEPTH) {
@@ -389,7 +396,7 @@ void fb_key_handler(uint8_t key)
 
 #else /* !WEGUI_FB_EN */
 
-/* 关闭：接口全部为空实现；进入文件浏览器的入口应由上层按 WEGUI_FB_EN 拒绝进入 */
+/* 文件浏览器关闭时提供空实现。 */
 
 void fb_set_path(const char *path)
 {

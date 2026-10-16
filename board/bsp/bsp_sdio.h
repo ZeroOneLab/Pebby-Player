@@ -60,7 +60,8 @@ int bsp_sdio_deinit(uint8_t idx);
  * @param   [out] actual_hz: 实际频率（分频为离散档位，可回传；可为 NULL）
  * @retval  ERR_OK     成功
  * @retval  ERR_PARAM  无效通道号 / 频率为 0
- * @note    SDIO_CK = SDIOCLK / (2*div + 2)，向上取整保证不超过目标频率，
+ * @retval  ERR_RANGE  目标频率低于分频器可实现的最低频率
+ * @note    SDIO_CK = SDIOCLK / (div + 2)，向上取整保证不超过目标频率，
  *          最高档为 SDIOCLK/2；SDIOCLK 由 RCC 的 PLL 参数推导，随晶振自动跟随。
  */
 int bsp_sdio_set_clock(uint8_t idx, uint32_t freq_hz, uint32_t *actual_hz);
@@ -102,7 +103,7 @@ int bsp_sdio_get_info(uint8_t idx, uint32_t *block_count, uint32_t *block_size);
  * @param   [out] buf:        数据缓冲区
  * @param   [in]  lba:        起始块地址（块单位）
  * @param   [in]  block_cnt:  块数量（0 视为成功且不动作）
- * @param   [in]  timeout_ms: 单次传输超时（ms）
+ * @param   [in]  timeout_ms: 单扇区传输超时（ms）
  * @retval  ERR_OK           成功
  * @retval  ERR_PARAM        无效通道号 / 空指针 / 卡未识别
  * @retval  ERR_BUSY         卡不在 Transfer 态
@@ -111,8 +112,7 @@ int bsp_sdio_get_info(uint8_t idx, uint32_t *block_count, uint32_t *block_size);
  * @retval  ERR_CRC          命令 / 数据 CRC 校验失败
  * @retval  ERR_OVERFLOW     FIFO 溢出
  * @retval  ERR_IO           其它 I/O 错误
- * @note    仅任务上下文可用；传输窗口内关中断（RX FIFO 仅 128 字节，
- *          须 CPU 及时搬空），关中断时长与块数成正比，单块 512B @12MHz 4-bit 约 85µs。
+ * @note    仅任务上下文可用；逐扇区 DMA 读取，等待完成期间不屏蔽中断。
  */
 int bsp_sdio_read_blocks(uint8_t idx, uint8_t *buf, uint32_t lba,
                          uint32_t block_cnt, uint32_t timeout_ms);
@@ -123,7 +123,7 @@ int bsp_sdio_read_blocks(uint8_t idx, uint8_t *buf, uint32_t lba,
  * @param   [in] buf:        数据缓冲区
  * @param   [in] lba:        起始块地址（块单位）
  * @param   [in] block_cnt:  块数量（0 视为成功且不动作）
- * @param   [in] timeout_ms: 单次传输超时（ms）
+ * @param   [in] timeout_ms: 单扇区传输超时（ms）
  * @retval  ERR_OK           成功（返回时卡已完成编程）
  * @retval  ERR_PARAM        无效通道号 / 空指针 / 卡未识别
  * @retval  ERR_BUSY         卡不在 Transfer 态

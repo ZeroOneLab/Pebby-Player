@@ -48,7 +48,21 @@ B___| | |___| | |___|   |__
 #define key_left_io_Init()
 #define key_right_io_init()
 
-/* 方向键经项目 key_dev 注册表解析（无 CENTER 键） */
+typedef struct {
+    key_base_t *up;      /**< 上键 */
+    key_base_t *left;    /**< 左键 */
+    key_base_t *down;    /**< 下键 */
+    key_base_t *right;   /**< 右键 */
+    key_base_t *center;  /**< 中键 */
+} wegui_keys_t;
+
+/**
+ * @brief   绑定五键设备，复制设备指针
+ * @param   [in] keys: 设备绑定；未使用的按键可为空
+ * @retval  无
+ * @note    在端口初始化前调用，设备对象在使用期间保持有效。
+ */
+void wegui_bind_keys(const wegui_keys_t *keys);
 #define BOOL_KEY_UP_IS_PRESSED()     key_up_is_pressed()
 #define BOOL_KEY_DOWN_IS_PRESSED()   key_down_is_pressed()
 #define BOOL_KEY_RIGHT_IS_PRESSED()  key_right_is_pressed()
@@ -88,17 +102,11 @@ void wegui_4key_port_task(uint16_t ms);
 ----------------------------------------------------------------*/
 void wegui_4key_port_irq(void);
 
-/*--------------------------------------------------------------
-  * 名称: app_ui_program_key(key, ev)
-  * 传入1: key: 1=上 2=左 3=下 4=右
-  * 传入2: ev:  按键事件（见 Key_return_t）
-  * 功能: mProgram（自绘页面）按键回调 —— 弱符号，由应用层覆盖
-  * 说明: 上键由本层统一处理为"返回上一级"，不转发；
-  *       应用层不实现时为空实现，自绘页面无副作用。
-----------------------------------------------------------------*/
-void app_ui_program_key(uint8_t key, Key_return_t ev);
+/** @brief 自绘页面按键：1 上、2 左、3 下、4 右、5 中。 */
+typedef void (*wegui_program_key_cb_t)(uint8_t key, Key_return_t event);
 
-
+/** @brief 在 UI 任务初始化时注册自绘页面的按键处理函数。 */
+void wegui_set_program_key_callback(wegui_program_key_cb_t callback);
 
 //-----------------------------蜂鸣器拓展-----------------------------
 typedef struct

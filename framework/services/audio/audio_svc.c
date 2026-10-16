@@ -1,357 +1,404 @@
+/**
+ * @file    audio_svc.c
+ * @brief   音频会话、解码与输出调度
+ */
+
 #include "audio_svc.h"
 
-#define LOG_TAG "audio_svc"
+#include <string.h>
 
+#include "common.h"
+#include "error_code.h"
+#define LOG_TAG "audio_svc"
 #include "log_svc.h"
 #include "os_svc.h"
-#include "error_code.h"
-#include "common.h"
 
-/* ================================================================
- *  Codec 注册表
- * ================================================================ */
+#define AUDIO_TASK_STACK_WORDS  768u  /**< 解码任务栈大小（字） */
+#define AUDIO_DRAIN_TIMEOUT_MS  200u   /**< 输出完成等待上限 */
+#define AUDIO_PAUSE_POLL_MS     10u    /**< 暂停期间控制轮询周期 */
+#define AUDIO_DEINIT_TIMEOUT_MS 2000u  /**< 任务退出等待上限 */
 
 extern const audio_codec_ops_t mp3_codec_ops;
 extern const audio_codec_ops_t wav_codec_ops;
 extern const audio_codec_ops_t pcm_codec_ops;
 
-static const audio_codec_ops_t *const s_registry[] = {
+static const audio_codec_ops_t *const s_registry[AUDIO_FORMAT_COUNT] = {
     [AUDIO_FORMAT_MP3] = &mp3_codec_ops,
     [AUDIO_FORMAT_WAV] = &wav_codec_ops,
     [AUDIO_FORMAT_PCM] = &pcm_codec_ops,
 };
 
+static audio_play_config_t s_cfg;                  /**< 已提交的配置 */
+static audio_meta_t s_info;                        /**< 已发布的元数据 */
+static volatile audio_state_t s_state;             /**< 播放生命周期 */
+static volatile uint32_t s_pos_ms;                 /**< 播放位置 */
+static volatile uint8_t s_volume;                  /**< 逻辑音量 */
+static volatile uint8_t s_info_ready;              /**< 元数据可读标志 */
+static volatile uint8_t s_seek_pending;            /**< 待处理定位请求 */
+static volatile uint8_t s_seeking;                 /**< 定位请求尚未完成 */
+static uint32_t s_seek_ms;                         /**< 请求位置，临界区保护 */
+static volatile uint8_t s_shutdown;                /**< 任务退出请求 */
+static os_task_handle_t volatile s_task;           /**< 常驻解码任务 */
+static os_mutex_handle_t s_info_mutex;            /**< 元数据复制的任务互斥锁 */
+static os_semaphore_handle_t s_play_sem;           /**< 播放请求信号量 */
 
-/* ================================================================
- *  静态状态
- * ================================================================ */
-
-typedef enum {
-    S_IDLE      = 0,  /**< 空闲                           */
-    S_SUBMITTED = 1,  /**< 已提交，等待解码任务接管          */
-    S_PLAYING   = 2,  /**< 播放中                         */
-    S_PAUSED    = 3,  /**< 暂停                           */
-} play_state_t;
-
-static audio_play_config_t      s_cfg;          /* 配置副本                         */
-static audio_meta_t             s_info;         /* 元数据                           */
-static volatile uint32_t        s_pos_ms;       /* 播放位置（ms），UI 线程可无锁读取   */
-static volatile play_state_t    s_state;        /* 播放状态                          */
-static volatile uint8_t         s_volume;       /* 当前音量（0~33）                   */
-static volatile uint8_t         s_info_ready;   /* 元数据就绪标志                     */
-static const audio_codec_ops_t *s_codec;        /* 当前匹配的 codec                  */
-static os_task_handle_t         s_task;         /* 解码任务句柄                      */
-static os_semaphore_handle_t    s_play_sem;     /* 播放信号量：唤醒常驻任务            */
-static volatile uint8_t         s_shutdown;     /* deinit 退出标志                   */
-static volatile uint8_t         s_stop_reason;  /* stop 原因: 0=无 1=next 2=prev    */
-
-/* ================================================================
- *  内部函数
- * ================================================================ */
-
-/* 匹配 codec：指定格式直接查表，AUTO 则自动探测魔数 */
-static const audio_codec_ops_t *resolve_codec(audio_format_t fmt,
-                                               audio_read_fn_t read,
-                                               audio_seek_fn_t seek,
-                                               void *ud)
+/* 指定格式查表，自动模式通过数据源魔数匹配 */
+static const audio_codec_ops_t *resolve_codec(const audio_play_config_t *cfg)
 {
-    if (fmt != AUDIO_FORMAT_AUTO) {
-        if (fmt > 0 && fmt < (int)AUDIO_FORMAT_COUNT && s_registry[fmt]) {
-            return s_registry[fmt];
-        }
+    int i;
+
+    if (cfg->format != AUDIO_FORMAT_AUTO) {
+        if (cfg->format > AUDIO_FORMAT_AUTO && cfg->format < AUDIO_FORMAT_COUNT)
+            return s_registry[cfg->format];
         return NULL;
     }
-
-    if (!seek) return NULL;
-
-    for (int i = 1; i < AUDIO_FORMAT_COUNT; i++) {
-        if (!s_registry[i]) continue;
-        if (s_registry[i]->probe(read, seek, ud) > 0) {
+    if (!cfg->seek) return NULL;
+    for (i = 1; i < AUDIO_FORMAT_COUNT; i++) {
+        if (s_registry[i] && s_registry[i]->probe(cfg->read, cfg->seek, cfg->user_data) > 0)
             return s_registry[i];
-        }
     }
     return NULL;
 }
 
-static void fire_event(audio_event_t event, int value)
+/* 准备数据源、元数据、解码上下文与输出设备；各阶段均允许取消 */
+static int prepare_playback(const audio_play_config_t *cfg,
+                            const audio_codec_ops_t **codec, void **ctx)
 {
-    if (s_cfg.on_event) {
-        s_cfg.on_event(event, value);
+    audio_meta_t info = {0};
+    audio_dev_config_t acfg;
+    int rc;
+
+    if (s_state == AUDIO_STATE_STOPPING) return ERR_AGAIN;
+    if (cfg->prepare) {
+        rc = cfg->prepare(cfg->user_data);
+        if (rc != ERR_OK) return rc;
     }
+    if (s_state == AUDIO_STATE_STOPPING) return ERR_AGAIN;
+    *codec = resolve_codec(cfg);
+    if (!*codec) return ERR_NOT_SUPPORT;
+    if (cfg->format == AUDIO_FORMAT_PCM) {
+        info.sample_rate = cfg->pcm_config.sample_rate;
+        info.bits_per_sample = cfg->pcm_config.bits;
+        info.num_channels = cfg->pcm_config.channels;
+    }
+    rc = (*codec)->extract_info(cfg->read, cfg->seek, cfg->user_data, &info);
+    if (rc != ERR_OK) return rc;
+    if (!info.sample_rate || info.num_channels < 1u || info.num_channels > 2u ||
+        info.bits_per_sample != 16u) return ERR_NOT_SUPPORT;
+    if (s_state == AUDIO_STATE_STOPPING) return ERR_AGAIN;
+
+    info.seekable = (*codec)->seek && cfg->seek && info.duration_ms;
+    os_svc_mutex_lock(s_info_mutex, OS_WAIT_FOREVER);
+    s_info = info;
+    s_info_ready = 1u;
+    os_svc_mutex_unlock(s_info_mutex);
+    cfg->on_event(AUDIO_EVT_META, 0);
+    *ctx = (*codec)->init(&info);
+    if (!*ctx) return ERR_NO_MEM;
+    if (s_state == AUDIO_STATE_STOPPING) return ERR_AGAIN;
+
+    acfg.sample_rate = info.sample_rate;
+    acfg.bits = info.bits_per_sample;
+    acfg.channels = 2u;
+    rc = audio_dev_config(cfg->dev, &acfg);
+    if (rc != ERR_OK) return rc;
+    rc = audio_dev_set_volume(cfg->dev, s_volume);
+    if (rc != ERR_OK) return rc;
+    rc = audio_dev_enable(cfg->dev, 1u);
+    if (rc != ERR_OK) return rc;
+
+    os_svc_enter_critical();
+    if (s_state == AUDIO_STATE_PREPARING) s_state = AUDIO_STATE_PLAYING;
+    os_svc_exit_critical();
+    if (s_state == AUDIO_STATE_STOPPING) return ERR_AGAIN;
+    cfg->on_event(AUDIO_EVT_STARTED, 0);
+    return ERR_OK;
 }
 
-/* 常驻解码任务：等待信号量 → 解码 → cleanup → 事件回调 → 循环 */
+/* 定位与解码串行执行；待 DMA 完成后才允许复用 PCM 和重置 codec */
+static int apply_seek(const audio_play_config_t *cfg,
+                      const audio_codec_ops_t *codec, void *ctx, uint64_t *played)
+{
+    uint32_t target, actual = 0;
+    int rc, result;
+
+    os_svc_enter_critical();
+    target = s_seek_ms;
+    s_seek_pending = 0u;
+    os_svc_exit_critical();
+    rc = audio_dev_drain(cfg->dev, AUDIO_DRAIN_TIMEOUT_MS);
+    if (rc != ERR_OK) return rc;
+    if (s_state == AUDIO_STATE_STOPPING) return ERR_AGAIN;
+    rc = audio_dev_enable(cfg->dev, 0u);
+    if (rc != ERR_OK) return rc;
+    if (s_state == AUDIO_STATE_STOPPING) return ERR_AGAIN;
+    result = codec->seek(ctx, cfg->read, cfg->seek, cfg->user_data, target, &actual);
+    if (s_state == AUDIO_STATE_STOPPING) return ERR_AGAIN;
+    if (result != ERR_OK && result != ERR_NOT_SUPPORT) return result;
+    rc = audio_dev_enable(cfg->dev, 1u);
+    if (rc != ERR_OK) return rc;
+
+    if (result == ERR_OK) {
+        *played = (uint64_t)actual * s_info.sample_rate / 1000u;
+        s_pos_ms = actual;
+    } else {
+        os_svc_mutex_lock(s_info_mutex, OS_WAIT_FOREVER);
+        s_info.seekable = 0u;
+        os_svc_mutex_unlock(s_info_mutex);
+    }
+    s_seeking = 0u;
+    if (s_state == AUDIO_STATE_STOPPING) return ERR_AGAIN;
+    cfg->on_event(AUDIO_EVT_SEEKED, result);
+    return ERR_OK;
+}
+
+/* 逐帧解码与输出，串行处理音量和硬件操作 */
+static int play_frames(const audio_play_config_t *cfg,
+                       const audio_codec_ops_t *codec, void *ctx)
+{
+    uint8_t applied_volume = UINT8_MAX;
+    uint64_t played_samples = 0;
+    uint8_t *pcm;
+    uint32_t bytes, samples;
+    int rc;
+
+    while (s_state == AUDIO_STATE_PLAYING || s_state == AUDIO_STATE_PAUSED) {
+        if (applied_volume != s_volume) {
+            applied_volume = s_volume;
+            rc = audio_dev_set_volume(cfg->dev, applied_volume);
+            if (rc != ERR_OK) return rc;
+        }
+        if (s_seek_pending) {
+            rc = apply_seek(cfg, codec, ctx, &played_samples);
+            if (rc != ERR_OK) return rc;
+        }
+        if (s_state == AUDIO_STATE_PAUSED) {
+            os_svc_task_delay(AUDIO_PAUSE_POLL_MS);
+            continue;
+        }
+        /* 单缓冲 codec 必须等 DMA 完成后才可覆盖输出；双缓冲保持流水解码。 */
+        if (!codec->double_buffered) {
+            rc = audio_dev_drain(cfg->dev, AUDIO_DRAIN_TIMEOUT_MS);
+            if (rc != ERR_OK) return rc;
+            if (s_state == AUDIO_STATE_STOPPING) return ERR_AGAIN;
+        }
+        rc = codec->decode_frame(ctx, cfg->read, cfg->user_data, &pcm, &bytes, &samples);
+        if (s_state == AUDIO_STATE_STOPPING) return ERR_AGAIN;
+        if (rc < 0) return rc;
+        if (rc == 0) return audio_dev_drain(cfg->dev, AUDIO_DRAIN_TIMEOUT_MS);
+        rc = audio_dev_write(cfg->dev, pcm, bytes);
+        if (rc != ERR_OK) return rc;
+        played_samples += samples;
+        s_pos_ms = (uint32_t)(played_samples * 1000u / s_info.sample_rate);
+    }
+    return ERR_AGAIN;
+}
+
+/* 常驻任务独占会话资源，释放完成后才恢复空闲并通知调用方 */
 static void decode_task(void *arg)
 {
+    audio_play_config_t cfg;
+    const audio_codec_ops_t *codec;
+    audio_event_t event;
+    void *ctx;
+    int rc, end_rc;
+
     UNUSED(arg);
-
-    while (1) {
-        /* 阻塞等待播放请求 */
+    for (;;) {
         os_svc_semaphore_take(s_play_sem, OS_WAIT_FOREVER);
-        if (s_shutdown) break;
-
-        void *ctx = NULL;
-        int   rc;
-        int   completed = 0;
-        int   error_rc  = 0;
-
-        /* Phase 0: 数据源准备（文件打开等，在解码任务栈上执行） */
-        if (s_cfg.prepare) {
-            rc = s_cfg.prepare(s_cfg.user_data);
-            if (rc) {
-                LOG_E("prepare failed: %d", rc);
-                error_rc = rc;
-                goto cleanup;
-            }
+        if (s_shutdown && s_state == AUDIO_STATE_IDLE) break;
+        cfg = s_cfg;
+        codec = NULL;
+        ctx = NULL;
+        rc = prepare_playback(&cfg, &codec, &ctx);
+        if (rc == ERR_OK) rc = play_frames(&cfg, codec, ctx);
+        event = AUDIO_EVT_COMPLETED;
+        if (s_state == AUDIO_STATE_STOPPING || rc == ERR_AGAIN) {
+            event = AUDIO_EVT_STOPPED;
+            rc = ERR_OK;
+        } else if (rc != ERR_OK) {
+            event = AUDIO_EVT_ERROR;
         }
 
-        /* Phase 0.5: 匹配 codec（prepare 之后，确保数据源已就绪） */
-        s_codec = resolve_codec(s_cfg.format, s_cfg.read,
-                                 s_cfg.seek, s_cfg.user_data);
-        if (!s_codec) {
-            LOG_E("unsupported format: %d", s_cfg.format);
-            error_rc = ERR_NOT_SUPPORT;
-            goto cleanup;
+        end_rc = audio_dev_enable(cfg.dev, 0u);
+        if (end_rc != ERR_OK && event == AUDIO_EVT_COMPLETED) {
+            rc = end_rc;
+            event = AUDIO_EVT_ERROR;
         }
-
-        /* Phase 1: 提取元数据 */
-        rc = s_codec->extract_info(s_cfg.read, s_cfg.seek,
-                                    s_cfg.user_data, &s_info);
-        if (rc) {
-            LOG_E("extract_info failed: %d", rc);
-            error_rc = rc;
-            goto cleanup;
-        }
-        s_info_ready = 1;
-        fire_event(AUDIO_EVT_META, 0);
-
-        /* Phase 1.5: 配置并启动播放硬件 */
-        {
-            audio_dev_config_t acfg = {
-                .sample_rate = s_info.sample_rate,
-                .bits        = s_info.bits_per_sample,
-                .channels    = s_info.num_channels,
-            };
-            rc = audio_dev_config(s_cfg.dev, &acfg);
-            if (rc != ERR_OK) {
-                LOG_E("audio config failed: %d", rc);
-                error_rc = rc;
-                goto cleanup;
-            }
-            rc = audio_dev_enable(s_cfg.dev, 1);
-            if (rc != ERR_OK) {
-                LOG_E("audio enable failed: %d", rc);
-                error_rc = rc;
-                goto cleanup;
-            }
-        }
-
-        /* Phase 2: 初始化解码上下文 */
-        ctx = s_codec->init(&s_info);
-        if (!ctx) {
-            LOG_E("codec init failed");
-            error_rc = ERR_NO_MEM;
-            goto cleanup;
-        }
-
-        fire_event(AUDIO_EVT_STARTED, 0);
-
-        /* Phase 3: 解码循环 */
-        s_state  = S_PLAYING;
-        s_pos_ms = 0;
-
-        while (s_state == S_PLAYING || s_state == S_PAUSED) {
-            if (s_state == S_PAUSED) {
-                os_svc_task_delay(10);
-                continue;
-            }
-
-            uint8_t  *pcm;
-            uint32_t  bytes;
-            uint32_t  samples;
-
-            rc = s_codec->decode_frame(ctx, s_cfg.read, s_cfg.user_data,
-                                        &pcm, &bytes, &samples);
-            if (rc < 0) {
-                LOG_E("decode error: %d", rc);
-                error_rc = rc;
-                break;
-            }
-            if (rc == 0) {
-                completed = 1;
-                break;
-            }
-
-            audio_dev_write(s_cfg.dev, pcm, bytes);
-            s_pos_ms += (uint64_t)samples * 1000 / s_info.sample_rate;
-        }
-
-    cleanup:
-        /* 硬件停用 + 资源释放（事件回调之前完成，保证回调中可安全调用 play()） */
-        audio_dev_enable(s_cfg.dev, 0);
-        s_info_ready = 0;
-        if (ctx) s_codec->deinit(ctx);
-        if (s_cfg.cleanup) s_cfg.cleanup(s_cfg.user_data);
-        s_state = S_IDLE;
-
-        /* cleanup 完成后触发事件（此时 s_cfg 可被回调中的 play() 安全覆盖） */
-        if (error_rc) {
-            fire_event(AUDIO_EVT_ERROR, error_rc);
-        } else if (s_stop_reason == 1) {
-            s_stop_reason = 0;
-            fire_event(AUDIO_EVT_NEXT, 0);
-        } else if (s_stop_reason == 2) {
-            s_stop_reason = 0;
-            fire_event(AUDIO_EVT_PREV, 0);
-        } else if (completed) {
-            fire_event(AUDIO_EVT_COMPLETED, 0);
-        } else {
-            fire_event(AUDIO_EVT_STOPPED, 0);
-        }
+        if (ctx) codec->deinit(ctx);
+        if (cfg.cleanup) cfg.cleanup(cfg.user_data);
+        os_svc_enter_critical();
+        s_seek_pending = 0u;
+        s_seeking = 0u;
+        s_info_ready = 0u;
+        s_state = AUDIO_STATE_IDLE;
+        os_svc_exit_critical();
+        cfg.on_event(event, rc);
     }
-    
-    os_svc_semaphore_delete(s_play_sem);
+    s_task = NULL;
     os_svc_task_delete(NULL);
 }
 
-/* ================================================================
- *  公开 API
- * ================================================================ */
-
-/* 初始化音频服务：创建信号量 + 常驻解码任务 */
+/* 创建常驻任务，失败时回收已创建的内核对象 */
 int audio_svc_init(void)
 {
-    s_play_sem = os_svc_semaphore_create(1, 0);
+    if (s_task) return ERR_OK;
+    s_info_mutex = os_svc_mutex_create();
+    if (!s_info_mutex) return ERR_NO_MEM;
+    s_play_sem = os_svc_semaphore_create(1u, 0u);
     if (!s_play_sem) {
-        LOG_E("semaphore create failed");
+        os_svc_mutex_delete(s_info_mutex);
+        s_info_mutex = NULL;
         return ERR_NO_MEM;
     }
-
+    s_shutdown = 0u;
+    s_state = AUDIO_STATE_IDLE;
     s_task = os_svc_task_create("audio_svc", decode_task, NULL,
-                             256, OS_PRIO_CRITICAL);
+                                AUDIO_TASK_STACK_WORDS, OS_PRIO_HIGH);
     if (!s_task) {
-        LOG_E("task create failed");
+        os_svc_semaphore_delete(s_play_sem);
+        s_play_sem = NULL;
+        os_svc_mutex_delete(s_info_mutex);
+        s_info_mutex = NULL;
         return ERR_NO_MEM;
     }
-
-    s_state  = S_IDLE;
     return ERR_OK;
 }
 
-/* 反初始化：通知常驻任务退出 → 等待自毁 → 回收资源 */
+/* 请求任务退出并等待实际完成，超时保留仍由任务使用的对象 */
 int audio_svc_deinit(void)
 {
-    s_shutdown = 1;
-    s_state    = S_IDLE;  /* 中断正在进行的解码循环 */
+    uint32_t start;
+
+    if (!s_play_sem) return ERR_OK;
+    if (os_svc_get_current_task() == s_task) return ERR_BUSY;
+    s_shutdown = 1u;
+    if (s_state != AUDIO_STATE_IDLE) s_state = AUDIO_STATE_STOPPING;
     os_svc_semaphore_give(s_play_sem);
-
-    /* 等待解码任务完成 cleanup 并自毁 */
-    os_svc_task_delay(50);
-
+    start = os_svc_get_tick_ms();
+    while (s_task) {
+        if (os_svc_get_tick_ms() - start >= AUDIO_DEINIT_TIMEOUT_MS) return ERR_TIMEOUT;
+        os_svc_task_delay(1u);
+    }
+    os_svc_semaphore_delete(s_play_sem);
     s_play_sem = NULL;
-    s_task     = NULL;
+    os_svc_mutex_delete(s_info_mutex);
+    s_info_mutex = NULL;
     return ERR_OK;
 }
 
-/* 提交播放请求：校验 → 拷贝配置 → 唤醒常驻任务（codec 解析由解码任务在 prepare 后执行） */
+/* 原子预占会话后复制配置，停止完成前拒绝新请求 */
 int audio_svc_play(const audio_play_config_t *cfg)
 {
-    if (!cfg || !cfg->read || !cfg->dev || !cfg->on_event) {
-        return ERR_PARAM;
-    }
-    if (s_state != S_IDLE) {
+    if (!cfg || !cfg->read || !cfg->dev || !cfg->on_event) return ERR_PARAM;
+    if (!s_task || s_shutdown) return ERR_NOT_READY;
+    os_svc_enter_critical();
+    if (s_state != AUDIO_STATE_IDLE) {
+        os_svc_exit_critical();
         return ERR_BUSY;
     }
-
-    /* 值拷贝 + 预占状态；codec 由解码任务在 prepare 之后解析 */
-    s_cfg          = *cfg;
-    s_codec        = NULL;
-    s_info_ready   = 0;
-    s_stop_reason  = 0;
-    s_state        = S_SUBMITTED;  /* 预占，防止重入；解码任务接管后设为 S_PLAYING */
-
+    s_seek_pending = 0u;
+    s_seeking = 0u;
+    s_cfg = *cfg;
+    s_info_ready = 0u;
+    s_pos_ms = 0u;
+    s_state = AUDIO_STATE_PREPARING;
+    os_svc_exit_critical();
     os_svc_semaphore_give(s_play_sem);
     return ERR_OK;
 }
 
-/* 停止当前播放 */
+/* 标记停止请求，由解码任务完成清理 */
 int audio_svc_stop(void)
 {
-    play_state_t st = s_state;
-    if (st == S_IDLE || st == S_SUBMITTED) {
-        /* SUBMITTED 状态下也可取消（解码任务尚未进入播放循环） */
-        if (st == S_IDLE) return ERR_NOT_READY;
+    os_svc_enter_critical();
+    if (s_state == AUDIO_STATE_IDLE) {
+        os_svc_exit_critical();
+        return ERR_NOT_READY;
     }
-    s_state = S_IDLE;
+    s_state = AUDIO_STATE_STOPPING;
+    os_svc_exit_critical();
     return ERR_OK;
 }
 
-/* 暂停当前播放 */
+/* 暂停解码，保持会话资源 */
 int audio_svc_pause(void)
 {
-    if (s_state != S_PLAYING) return ERR_NOT_READY;
-    s_state = S_PAUSED;
+    os_svc_enter_critical();
+    if (s_state != AUDIO_STATE_PLAYING) {
+        os_svc_exit_critical();
+        return ERR_NOT_READY;
+    }
+    s_state = AUDIO_STATE_PAUSED;
+    os_svc_exit_critical();
     return ERR_OK;
 }
 
-/* 恢复播放 */
+/* 恢复暂停的解码循环 */
 int audio_svc_resume(void)
 {
-    if (s_state != S_PAUSED) return ERR_NOT_READY;
-    s_state = S_PLAYING;
+    os_svc_enter_critical();
+    if (s_state != AUDIO_STATE_PAUSED) {
+        os_svc_exit_critical();
+        return ERR_NOT_READY;
+    }
+    s_state = AUDIO_STATE_PLAYING;
+    os_svc_exit_critical();
     return ERR_OK;
 }
 
-/* 请求切下一曲 */
-int audio_svc_next(void)
+/* 单槽定位请求由解码任务消费，禁止覆盖尚未完成的请求 */
+int audio_svc_seek(uint32_t position_ms)
 {
-    play_state_t st = s_state;
-    if (st == S_IDLE || st == S_SUBMITTED) return ERR_NOT_READY;
-    s_stop_reason = 1;
-    s_state = S_IDLE;
-    return ERR_OK;
+    int rc = ERR_OK;
+
+    os_svc_enter_critical();
+    if (s_state != AUDIO_STATE_PLAYING && s_state != AUDIO_STATE_PAUSED)
+        rc = ERR_NOT_READY;
+    else if (!s_info.seekable) rc = ERR_NOT_SUPPORT;
+    else if (s_seeking) rc = ERR_BUSY;
+    else if (position_ms >= s_info.duration_ms) rc = ERR_RANGE;
+    else {
+        s_seek_ms = position_ms;
+        s_seeking = 1u;
+        s_seek_pending = 1u;
+    }
+    os_svc_exit_critical();
+    return rc;
 }
 
-/* 请求切上一曲 */
-int audio_svc_prev(void)
+/* 返回当前生命周期状态 */
+int audio_svc_get_state(audio_state_t *state)
 {
-    play_state_t st = s_state;
-    if (st == S_IDLE || st == S_SUBMITTED) return ERR_NOT_READY;
-    s_stop_reason = 2;
-    s_state = S_IDLE;
+    if (!state) return ERR_PARAM;
+    *state = s_state;
     return ERR_OK;
 }
 
-/* 获取当前播放位置（毫秒） */
+/* 返回已提交的播放位置 */
 int audio_svc_get_position(uint32_t *pos_ms)
 {
-    if (!pos_ms)            return ERR_PARAM;
-    if (s_state == S_IDLE || s_state == S_SUBMITTED)
-                            return ERR_NOT_READY;
+    if (!pos_ms) return ERR_PARAM;
     *pos_ms = s_pos_ms;
     return ERR_OK;
 }
 
-/* 获取元数据副本 */
-int audio_svc_get_info(audio_meta_t **info)
+/* 元数据复制使用任务锁，保留中断响应。 */
+int audio_svc_get_info(audio_meta_t *info)
 {
-    if (!info)         return ERR_PARAM;
-    if (!s_info_ready) return ERR_NOT_READY;
-    *info = &s_info; 
+    if (!info) return ERR_PARAM;
+    if (!s_info_mutex) return ERR_NOT_READY;
+    os_svc_mutex_lock(s_info_mutex, OS_WAIT_FOREVER);
+    if (!s_info_ready) {
+        os_svc_mutex_unlock(s_info_mutex);
+        return ERR_NOT_READY;
+    }
+    *info = s_info;
+    os_svc_mutex_unlock(s_info_mutex);
     return ERR_OK;
 }
 
-/* 获取播放状态：0=空闲 1=播放中 2=已暂停 */
-int audio_svc_get_state(void)
-{
-    switch (s_state) {
-    case S_PLAYING:  return 1;
-    case S_PAUSED:   return 2;
-    default:         return 0;
-    }
-}
-
-/* 获取当前音量 */
+/* 返回逻辑音量 */
 int audio_svc_get_volume(uint8_t *vol)
 {
     if (!vol) return ERR_PARAM;
@@ -359,12 +406,10 @@ int audio_svc_get_volume(uint8_t *vol)
     return ERR_OK;
 }
 
-/* 设置音量（委托给音频设备） */
+/* 缓存逻辑音量，由解码任务串行写入设备 */
 int audio_svc_set_volume(uint8_t vol)
 {
+    if (vol > AUDIO_DEV_VOLUME_MAX) return ERR_RANGE;
     s_volume = vol;
-    if (s_cfg.dev) {
-        return audio_dev_set_volume(s_cfg.dev, vol);
-    }
-    return ERR_OK;  /* 设备尚未就绪时仅缓存 */
+    return ERR_OK;
 }

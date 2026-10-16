@@ -45,7 +45,7 @@ static int cmd_ls(int argc, char *argv[])
     }
 
     uint16_t count = 0;
-    char name[64];
+    char name[256];
     for (;;) {
         ret = fs_svc_readdir(name, sizeof(name));
         if (ret == ERR_EMPTY) break;

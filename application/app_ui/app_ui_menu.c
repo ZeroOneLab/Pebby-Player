@@ -3,6 +3,10 @@
 #include "app_ui_clock.h"
 #include "app_ui_storage.h"
 #include "app_ui_system.h"
+#include "app_config.h"
+#if APP_PLAYER_EN
+#include "app_ui_player.h"
+#endif
 
 /* ================================================================
  *  主菜单
@@ -39,7 +43,11 @@ menu_t m_main = {
 menu_t m_clock = {
     .fatherMenu = &m_main,    // 父菜单
     .subMenu = &m_clock_show, //(首个)子菜单
-    .nextMenu = &m_storage,   // 同级下一个菜单
+#if APP_PLAYER_EN
+    .nextMenu = &m_music,
+#else
+    .nextMenu = &m_storage,
+#endif
     .titel =
         {
             .str_zh_CN = "时钟",  // 中文标题
@@ -289,6 +297,79 @@ menu_t m_clock_time_settings_second = {
 };
 
 /* ================================================================
+ *  音乐播放器
+ * ================================================================ */
+
+#if APP_PLAYER_EN
+menu_t m_music = {
+    .fatherMenu = &m_main,
+    .subMenu = &m_music_browse,
+    .nextMenu = &m_storage,
+    .titel = { .str_zh_CN = "音乐播放器", .str_en_US = "Music Player" },
+    .discribe = { .str_zh_CN = "2.音乐播放器", .str_en_US = "2.Music Player" },
+    .menuType = mList,
+};
+
+menu_t m_music_browse = {
+    .fatherMenu = &m_music,
+    .subMenu = APP_STORAGE_FB_ROOT,
+    .nextMenu = &m_music_settings,
+    .titel = { .str_zh_CN = "音乐文件", .str_en_US = "Music Files" },
+    .discribe = { .str_zh_CN = "1.音乐文件", .str_en_US = "1.Music Files" },
+    .menuType = mList,
+    .menuPar.mList_Par = {
+        .begin_fun = app_player_ui_browser_begin,
+        .loop_fun = app_player_ui_browser_loop,
+        .quit_fun = app_player_ui_browser_quit,
+    },
+};
+
+menu_t m_music_settings = {
+    .fatherMenu = &m_music,
+    .subMenu = &m_music_mode,
+    .titel = { .str_zh_CN = "音乐设置", .str_en_US = "Music Settings" },
+    .discribe = { .str_zh_CN = "2.音乐设置", .str_en_US = "2.Music Settings" },
+    .menuType = mList,
+};
+
+menu_t m_music_mode = {
+    .fatherMenu = &m_music_settings,
+    .nextMenu = &m_music_volume,
+    .titel = { .str_zh_CN = "播放模式", .str_en_US = "Play Mode" },
+    .discribe = { .str_zh_CN = "1.播放模式", .str_en_US = "1.Play Mode" },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par = {
+        .Value_string = "暂未开放",
+        .Tip_string = { .str_zh_CN = "暂未开放", .str_en_US = "Coming later" },
+    },
+};
+
+menu_t m_music_volume = {
+    .fatherMenu = &m_music_settings,
+    .titel = { .str_zh_CN = "音量", .str_en_US = "Volume" },
+    .discribe = { .str_zh_CN = "2.音量", .str_en_US = "2.Volume" },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par = {
+        .Value_string = "暂未开放",
+        .Tip_string = { .str_zh_CN = "暂未开放", .str_en_US = "Coming later" },
+    },
+};
+
+menu_t m_music_play = {
+    .fatherMenu = &m_music_browse,
+    .titel = { .str_zh_CN = "", .str_en_US = "" },
+    .discribe = { .str_zh_CN = "", .str_en_US = "" },
+    .menuType = mPorgram,
+    .menuPar.mPorgram_Par = {
+        .begin_fun = app_player_ui_play_begin,
+        .loop_fun = app_player_ui_play_loop,
+        .quit_fun = app_player_ui_play_quit,
+        .refresh_fun = app_player_ui_play_refresh,
+    },
+};
+#endif /* APP_PLAYER_EN */
+
+/* ================================================================
  *  存储
  * ================================================================ */
 
@@ -303,8 +384,13 @@ menu_t m_storage = {
         },
     .discribe =
         {
+#if APP_PLAYER_EN
+            .str_zh_CN = "3.存储",
+            .str_en_US = "3.Storage",
+#else
             .str_zh_CN = "2.存储",    // 中文描述
             .str_en_US = "2.Storage", // 英文描述
+#endif
         },
     .menuType = mList, // 菜单类型
     .menuPar.mList_Par =
@@ -462,8 +548,13 @@ menu_t m_system = {
         },
     .discribe =
         {
+#if APP_PLAYER_EN
+            .str_zh_CN = "4.系统",
+            .str_en_US = "4.System",
+#else
             .str_zh_CN = "3.系统",   // 中文描述
             .str_en_US = "3.System", // 英文描述
+#endif
         },
     .menuType = mList, // 菜单类型
     .menuPar.mList_Par =
@@ -613,7 +704,7 @@ menu_t m_sys_audio = {
         },
 };
 
-// 音量（仅写框架设置变量；播放器通路尚未移植，故不挂保存/下发回调）
+// 系统音量仅修改界面设置变量，播放器音量由播放业务独立管理
 menu_t m_sys_volume = {
     .fatherMenu = &m_sys_audio, // 父菜单
     .subMenu = 0x00,            //(首个)子菜单

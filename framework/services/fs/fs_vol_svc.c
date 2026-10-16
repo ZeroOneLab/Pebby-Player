@@ -337,3 +337,25 @@ int fs_vol_svc_status(const char *drive)
     if (!e) return ERR_NOT_FOUND;
     return (e->vol) ? ERR_OK : ERR_NOT_READY;
 }
+
+/* 通过注册的介质接口查询在位状态，并读取卷生命周期状态 */
+int fs_vol_svc_get_state(const char *drive, uint8_t *present, uint8_t *ready)
+{
+    fs_vol_entry_t *e;
+    int rc = ERR_NOT_FOUND;
+
+    if (!drive || !present || !ready) return ERR_PARAM;
+    *present = 0u;
+    *ready = 0u;
+    if (!s_mutex) return ERR_NOT_READY;
+    if (os_svc_mutex_lock_recursive(s_mutex, OS_NO_WAIT) != ERR_OK)
+        return ERR_BUSY;
+    e = vol_find(drive);
+    if (e) {
+        *present = (e->vdev->is_available() == ERR_OK) ? 1u : 0u;
+        *ready = (*present && e->vol && !e->suspended) ? 1u : 0u;
+        rc = ERR_OK;
+    }
+    os_svc_mutex_unlock_recursive(s_mutex);
+    return rc;
+}

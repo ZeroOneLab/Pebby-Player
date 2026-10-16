@@ -32,14 +32,14 @@ extern "C" {
  *  固件标识
  * ================================================================ */
 
-#define APP_FIRMWARE_VERSION            "0.0.4"     	/**< @brief 当前固件版本号 */
+#define APP_FIRMWARE_VERSION            "0.0.5"     	/**< @brief 当前固件版本号 */
 #define APP_PRODUCT_MODEL               "Pebby-Player" 	/**< @brief 产品型号 */
 
 /* ================================================================
  *  通用基础功能
  * ================================================================ */
 #define APP_LOG_EN                      1               /**< @brief 日志服务使能 */
-#define APP_EVENT_EN                    0               /**< @brief 事件服务使能 */
+#define APP_EVENT_EN                    1               /**< @brief 事件服务使能 */
 #define APP_SHELL_EN                    1               /**< @brief 调试终端使能 */
 #define APP_WDT_EN                      0               /**< @brief 看门狗服务使能 */
 #define APP_IDLE_LOW_POWER_EN           0               /**< @brief 空闲低功耗使能 */
@@ -77,10 +77,15 @@ extern "C" {
 #define APP_SENSOR_EN                   (APP_SENSOR_VBAT_EN)   /**< @brief 传感器使能（自动聚合） */
 #define APP_SENSOR_SERVICE_EN           (APP_SENSOR_EN)        /**< @brief 传感器统一服务使能（随设备自动使能） */
 
-/* ── 电压采集 VBAT（PA6 分压） ── */
+/* ── SYS 电压采集（PA6 分压，沿用 vbat 设备注册名） ── */
 #define APP_SENSOR_VBAT_EN              1               /**< @brief 电压采集使能 */
 #define APP_SENSOR_VBAT_DEV_NAME        "vbat"          /**< @brief 电压采集设备注册名称 */
 #define APP_SENSOR_VBAT_PERIOD_MS       1000u           /**< @brief 电压采集周期（ms） */
+
+
+/* ── 电源显示：SYS 只能推断供电来源，不能报告充电/充满 ── */
+#define APP_POWER_EN                    (APP_SENSOR_SERVICE_EN && APP_SENSOR_VBAT_EN) /**< @brief 电源状态使能 */
+#define APP_POWER_EXTERNAL_MV           4300u           /**< @brief SYS 外部供电判定电压，需实测校准 */
 
 
 /* ================================================================
@@ -92,6 +97,10 @@ extern "C" {
 /* ── 音频编解码器 ── */
 #define APP_AUDIO0_DEV_EN               1               /**< @brief 音频编解码器使能 */
 #define APP_AUDIO0_DEV_NAME             "es8388"        /**< @brief 音频编解码器注册名称 */
+
+#define APP_PLAYER_EN                   1               /**< @brief SD 卡音乐播放器使能 */
+#define APP_PLAYER_VOLUME_DEFAULT       16u             /**< @brief 播放器默认音量（0~33） */
+
 
 
 /* ================================================================
@@ -138,6 +147,10 @@ extern "C" {
 #define APP_USB_VCP_EN                  0               /**< @brief USB 虚拟串口使能 */
 
 /* 依赖校验：U 盘介质须存在 */
+#if APP_PLAYER_EN && (!APP_AUDIO_EN || !APP_AUDIO0_DEV_EN || !APP_SD0_DEV_EN || !APP_EVENT_EN)
+#error "APP_PLAYER_EN requires audio, SD and event services"
+#endif
+
 #if APP_USB_MSC_SD_EN && !APP_SD0_DEV_EN
 #error "APP_USB_MSC_SD_EN 依赖 APP_SD0_DEV_EN"
 #endif

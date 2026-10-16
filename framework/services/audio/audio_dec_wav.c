@@ -10,8 +10,6 @@
 #include "common.h"
 #include "error_code.h"
 
-extern const audio_codec_ops_t wav_codec_ops;
-
 /* ================================================================
  *  可调参数
  * ================================================================ */
@@ -23,7 +21,6 @@ extern const audio_codec_ops_t wav_codec_ops;
  * ================================================================ */
 
 typedef struct {
-    const audio_codec_ops_t *ops;
     uint8_t     num_channels;           /**< 声道数                     */
     uint8_t     pcm[WAV_CHUNK_SIZE];    /**< PCM 直通缓冲               */
 } wav_ctx_t;
@@ -76,6 +73,7 @@ int wav_extract_info(audio_read_fn_t read, audio_seek_fn_t seek,
     fmt_off = find_chunk(buf, got, "fmt ", 12);
     if (fmt_off < 0) return ERR_FRAME;
 
+    if ((uint32_t)fmt_off + 24u > got) return ERR_FRAME;
     const uint8_t *fmt = buf + fmt_off;
     uint32_t fmt_size = (uint32_t)fmt[4] | ((uint32_t)fmt[5] << 8)
                        | ((uint32_t)fmt[6] << 16) | ((uint32_t)fmt[7] << 24);
@@ -91,6 +89,9 @@ int wav_extract_info(audio_read_fn_t read, audio_seek_fn_t seek,
     /* 仅支持 PCM（fmt=1） */
     if (audio_fmt != 1) return ERR_NOT_SUPPORT;
     if (nch < 1 || nch > 2) return ERR_NOT_SUPPORT;
+
+    if (fmt_size < 16u || fmt_size > got - (uint32_t)fmt_off - 8u) return ERR_FRAME;
+    if (bps != 16u) return ERR_NOT_SUPPORT;
 
     /* 找 "data" chunk */
     uint32_t search_start = (uint32_t)fmt_off + 8 + fmt_size;
@@ -126,7 +127,6 @@ void *wav_init(const audio_meta_t *info)
     if (!ctx) return NULL;
 
     memset(ctx, 0, sizeof(*ctx));
-    ctx->ops          = &wav_codec_ops;
     ctx->num_channels = info->num_channels;
     return ctx;
 }

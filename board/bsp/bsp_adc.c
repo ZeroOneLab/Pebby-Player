@@ -127,6 +127,10 @@ int bsp_adc_init(void)
     ADC1->CR1 = 0u;
     ADC1->CR2 = 0u;
 
+    /* 低频电压采样使用 480 周期，满足分压源与 VREFINT 的建立时间 */
+    ADC1->SMPR1 = ADC_SMPR1_SMP17;
+    ADC1->SMPR2 = ADC_SMPR2_SMP6;
+
     /* 上电 → 稳定延时 → 使能 → 稳定延时 */
     ADC1->CR2 |= ADC_CR2_ADON;
     bsp_delay_us(BSP_ADC_STAB_DELAY_US);

@@ -224,6 +224,19 @@ int fs_svc_stat(const char *path, uint32_t *size_out);
  *  目录操作
  * ================================================================ */
 
+/** @brief 目录条目，名称仅在遍历回调期间有效。 */
+typedef struct {
+    const char *name;
+    uint32_t index;           /**< 从 1 开始的目录序号 */
+    uint8_t is_dir;
+} fs_dir_entry_t;
+
+/** @brief 返回 0 继续、正值结束、负错误码中止；回调中不得执行文件系统 I/O。 */
+typedef int (*fs_dir_visit_fn_t)(const fs_dir_entry_t *entry, void *user_data);
+
+/** @brief 独立顺序遍历目录，遍历期间与卷卸载互斥，不改变其他遍历的位置。 */
+int fs_svc_dir_walk(const char *path, fs_dir_visit_fn_t visit, void *user_data);
+
 /**
  * @brief   打开目录用于遍历
  * @param   [in] path: 目录路径
@@ -241,6 +254,7 @@ int fs_svc_opendir(const char *path);
  * @param   [in]  size:     缓冲区大小（字节）
  * @retval  ERR_OK              读取成功
  * @retval  ERR_EMPTY           目录已读完（无更多条目）
+ * @retval  ERR_RANGE           名称缓冲不足，不返回截断名称
  * @retval  ERR_PARAM           name_out 为 NULL
  * @retval  ERR_NOT_READY       未先调用 fs_svc_opendir
  * @retval  ERR_IO              磁盘 I/O 错误
@@ -296,6 +310,7 @@ int fs_svc_dir_count(const char *path);
  * @retval  ERR_NOT_READY  文件系统未初始化
  * @retval  ERR_EMPTY      index 超出目录条目数
  * @retval  ERR_IO         磁盘 I/O 错误
+ * @retval  ERR_RANGE 输出缓冲不足，不返回截断名称
  */
 int fs_svc_dir_get_name(const char *path, uint16_t index,
                     char *name, uint32_t size);

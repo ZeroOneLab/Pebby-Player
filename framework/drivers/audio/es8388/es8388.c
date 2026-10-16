@@ -11,7 +11,6 @@
 #include "os_svc.h"
 #include "swi2c.h"
 #include "bsp_i2s.h"
-#include "board_config.h"
 #include "error_code.h"
 
 /* ================================================================
@@ -44,7 +43,7 @@ static int es8388_init(audio_dev_base_t *base)
 
     es8388_t *dev = container_of(base, es8388_t, base);
 
-    /* I2S 由 BSP 层统一初始化（重复调用无副作用） */
+    /* 初始化 I2S 通道。 */
     int ret = bsp_i2s_init(dev->i2s_ch);
     if (ret != ERR_OK) {
         LOG_E("%s i2s init failed: %d", base->name, ret);
@@ -55,29 +54,28 @@ static int es8388_init(audio_dev_base_t *base)
         uint8_t reg;
         uint8_t val;
     } init_seq[] = {
-        {0x00, 0x80},  /**< 软复位：写入复位                                */
-        {0x00, 0x00},  /**< 软复位：清除 → 所有寄存器恢复默认               */
-        {0x19, 0x04},  /**< DAC 初始静音，防止启动爆音                      */
-        {0x01, 0x50},  /**< 时钟管理：标准配置                              */
-        {0x02, 0x00},  /**< 全局上电：全部模块使能                          */
-        {0x08, 0x00},  /**< I2S Slave 模式，MCLK 不分频                     */
-        {0x04, 0xC0},  /**< DAC 电源初始关断（enable 时开启）               */
-        {0x00, 0x06},  /**< Playback Only 模式 + VMID 上电（无需录音/输入） */
-        {0x17, 0x18},  /**< DAC 数据格式：16-bit I2S                        */
-        {0x18, 0x02},  /**< DAC 采样率：Single Speed, MCLK/LRCK = 256fs     */
-        {0x26, 0x00},  /**< DAC 输入源：I2S 串行数字音频                    */
+        {0x00, 0x80},  /**< 软复位：写入复位 */
+        {0x00, 0x00},  /**< 软复位：清除 → 所有寄存器恢复默认 */
+        {0x19, 0x26},  /**< DAC 静音，保留数字软渐变设置 */
+        {0x01, 0x50},  /**< 参考缓冲低功耗，模拟偏置上电 */
+        {0x02, 0x00},  /**< 数字模块与参考电压上电 */
+        {0x08, 0x00},  /**< I2S Slave 模式，MCLK 不分频 */
+        {0x04, 0xC0},  /**< DAC 电源初始关断（enable 时开启） */
+        {0x00, 0x06},  /**< 使能参考电压与 500kΩ VMID 分压 */
+        {0x17, 0x18},  /**< DAC 数据格式：16-bit I2S */
+        {0x18, 0x02},  /**< DAC 采样率：Single Speed, MCLK/LRCK = 256fs */
+        {0x26, 0x00},  /**< 模拟混音输入选择；旁路由 Mixer 禁用 */
         {0x27, 0x80},  /**< 左声道 Mixer：仅 DAC → Mixer, 0dB（模拟输入全关断） */
-        {0x2A, 0x80},  /**< 右声道 Mixer：仅 DAC → Mixer, 0dB               */
-        {0x2B, 0x80},  /**< ADC/DAC 共用 LRCK               */
-        {0x2D, 0x00},  /**< VROI 清零                       */
-        {0x1A, 0x00},  /**< 左声道 DAC 数字音量：0dB        */
-        {0x1B, 0x00},  /**< 右声道 DAC 数字音量：0dB        */
-        {0x2E, 0x00},  /**< LOUT1 输出音量：0dB             */
-        {0x2F, 0x00},  /**< ROUT1 输出音量：0dB             */
-        {0x30, 0x00},  /**< LOUT2 输出：关断（不使用）      */
-        {0x31, 0x00},  /**< ROUT2 输出：关断（不使用）      */
-        {0x03, 0xFF},  /**< ADC 全部关断（不录音）          */
-        {0x04, 0x3C},  /**< DAC 输出使能：LOUT1 + ROUT1     */
+        {0x2A, 0x80},  /**< 右声道 Mixer：仅 DAC → Mixer, 0dB */
+        {0x2B, 0x80},  /**< ADC/DAC 共用 LRCK */
+        {0x2D, 0x00},  /**< VROI 清零 */
+        {0x1A, 0x00},  /**< 左声道 DAC 数字音量：0dB */
+        {0x1B, 0x00},  /**< 右声道 DAC 数字音量：0dB */
+        {0x2E, 0x00},  /**< LOUT1 初始增益：-45dB */
+        {0x2F, 0x00},  /**< ROUT1 初始增益：-45dB */
+        {0x30, 0x00},  /**< LOUT2 增益：-45dB（输出保持关断） */
+        {0x31, 0x00},  /**< ROUT2 增益：-45dB（输出保持关断） */
+        {0x03, 0xFF},  /**< ADC 全部关断（不录音） */
     };
 
     /* 软复位（前 2 条） */
@@ -101,6 +99,7 @@ static int es8388_init(audio_dev_base_t *base)
         }
     }
 
+    dev->enabled = 0u;
     base->status = AUDIO_DEV_STAT_READY;
     LOG_I("%s initialized", base->name);
     return ERR_OK;
@@ -112,8 +111,10 @@ static int es8388_deinit(audio_dev_base_t *base)
 
     es8388_t *dev = container_of(base, es8388_t, base);
 
-    /* 静音 → 关断输出 → 全局掉电 */
-    es8388_reg_write(dev, 0x19, 0x04);
+    /* 静音、停止传输后复位。 */
+    dev->enabled = 0u;
+    es8388_reg_write(dev, 0x19, 0x26);
+    bsp_i2s_play_end(dev->i2s_ch);
     es8388_reg_write(dev, 0x04, 0xC0);
 
     int ret = es8388_reg_write(dev, 0x00, 0x80);
@@ -134,15 +135,17 @@ static int es8388_set_volume(audio_dev_base_t *base, uint8_t vol)
 
     es8388_t *dev = container_of(base, es8388_t, base);
 
-    if (vol > 33) return ERR_RANGE;
+    if (vol > AUDIO_DEV_VOLUME_MAX) return ERR_RANGE;
 
     int ret;
     ret = es8388_reg_write(dev, 0x2E, vol);
     if (ret) return ERR_IO;
     ret = es8388_reg_write(dev, 0x2F, vol);
     if (ret) return ERR_IO;
+    ret = es8388_reg_write(dev, 0x19, !dev->enabled || vol == 0u ? 0x26u : 0x22u);
+    if (ret) return ERR_IO;
+    dev->volume = vol;
 
-    LOG_D("%s volume: %u/33", base->name, vol);
     return ERR_OK;
 }
 
@@ -156,14 +159,22 @@ static int es8388_config(audio_dev_base_t *base, const audio_dev_config_t *cfg)
 
     es8388_t *dev = container_of(base, es8388_t, base);
 
-    dev->sample_rate = cfg->sample_rate;
-    dev->bits        = cfg->bits;
+    /* I2S DMA 仅接收 16 位双声道；单声道由解码器展开。 */
+    if (cfg->bits != 16u || cfg->channels != 2u) return ERR_NOT_SUPPORT;
+    switch (cfg->sample_rate) {
+    case 8000u: case 11025u: case 16000u: case 22050u:
+    case 32000u: case 44100u: case 48000u: case 88200u: case 96000u:
+        break;
+    default:
+        return ERR_NOT_SUPPORT;
+    }
 
-    uint8_t dac_fmt = (cfg->bits <= 16) ? 0x18 : 0x38;
-
-    int ret = es8388_reg_write(dev, 0x17, dac_fmt);
+    int ret = es8388_reg_write(dev, 0x17, 0x18);
     if (ret) return ERR_IO;
-
+    ret = es8388_reg_write(dev, 0x18, cfg->sample_rate > 48000u ? 0x22u : 0x02u);
+    if (ret) return ERR_IO;
+    dev->sample_rate = cfg->sample_rate;
+    dev->bits = cfg->bits;
     return ERR_OK;
 }
 
@@ -176,19 +187,33 @@ static int es8388_enable(audio_dev_base_t *base, uint8_t on)
     es8388_t *dev = container_of(base, es8388_t, base);
     int ret;
 
-    if (on) {
-        es8388_reg_write(dev, 0x04, 0x3C);
-        bsp_i2s_play_end(dev->i2s_ch);
-        ret = bsp_i2s_play_begin(dev->i2s_ch, dev->sample_rate, dev->bits);
-        if (ret) return ret;
-        es8388_reg_write(dev, 0x19, 0x00);
-        return ERR_OK;
+    dev->enabled = 0u;
+    ret = es8388_reg_write(dev, 0x19, 0x26);
+    bsp_i2s_play_end(dev->i2s_ch);
+    if (!on) {
+        if (es8388_reg_write(dev, 0x04, 0xC0) != ERR_OK) return ERR_IO;
+        return ret == ERR_OK ? ERR_OK : ERR_IO;
     }
+    if (ret != ERR_OK) { ret = ERR_IO; goto fail; }
+    if (!dev->sample_rate) { ret = ERR_NOT_READY; goto fail; }
+    if (es8388_reg_write(dev, 0x04, 0x30) != ERR_OK) {
+        ret = ERR_IO;
+        goto fail;
+    }
+    ret = bsp_i2s_play_begin(dev->i2s_ch, dev->sample_rate, dev->bits);
+    if (ret != ERR_OK) goto fail;
+    if (es8388_reg_write(dev, 0x19, dev->volume == 0u ? 0x26u : 0x22u) != ERR_OK) {
+        ret = ERR_IO;
+        goto fail;
+    }
+    dev->enabled = 1u;
+    return ERR_OK;
 
-    es8388_reg_write(dev, 0x19, 0x04);
+fail:
+    es8388_reg_write(dev, 0x19, 0x26);
     bsp_i2s_play_end(dev->i2s_ch);
     es8388_reg_write(dev, 0x04, 0xC0);
-    return ERR_OK;
+    return ret;
 }
 
 static int es8388_write(audio_dev_base_t *base, const uint8_t *data, uint32_t len)
@@ -203,6 +228,13 @@ static int es8388_read(audio_dev_base_t *base, uint8_t *data, uint32_t len)
     return ERR_NOT_SUPPORT;
 }
 
+/* 等待 I2S 输出完成 */
+static int es8388_drain(audio_dev_base_t *base, uint32_t timeout_ms)
+{
+    es8388_t *dev = container_of(base, es8388_t, base);
+    return bsp_i2s_play_wait(dev->i2s_ch, timeout_ms);
+}
+
 static const audio_dev_ops_t s_es8388_ops = {
     .init       = es8388_init,
     .deinit     = es8388_deinit,
@@ -211,6 +243,7 @@ static const audio_dev_ops_t s_es8388_ops = {
     .set_volume = es8388_set_volume,
     .write      = es8388_write,
     .read       = es8388_read,
+    .drain      = es8388_drain,
 };
 
 /* ================================================================
@@ -230,10 +263,13 @@ int es8388_create(es8388_t *dev, const char *name,
         .model  = "ES8388",
         .type   = "codec",
     };
-    dev->i2c_ch     = i2c_ch;
+    dev->i2c_ch      = i2c_ch;
     dev->i2s_ch      = i2s_ch;
     dev->addr        = addr;
     dev->sample_rate = 0;
+    dev->bits        = 16u;
+    dev->enabled     = 0u;
+    dev->volume      = 0u;
 
     int ret = audio_dev_registry_add(&dev->base);
     if (ret != ERR_OK) {

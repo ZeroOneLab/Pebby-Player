@@ -1,3 +1,8 @@
+/**
+ * @file    audio_svc.h
+ * @brief   音频会话控制与解码输出接口
+ */
+
 #ifndef AUDIO_SVC_H
 #define AUDIO_SVC_H
 
@@ -5,11 +10,6 @@
 
 #include "audio_codec.h"
 #include "audio_dev.h"
-
-/**
- * @file    audio_svc.h
- * @brief   音频播放服务层——统一入口、格式无关、数据源无关
- */
 
 /* ================================================================
  *  事件回调
@@ -19,28 +19,36 @@ typedef enum {
     AUDIO_EVT_META      = 0,  /**< 元数据提取完成，可调 get_info */
     AUDIO_EVT_STARTED   = 1,  /**< 解码循环已启动                */
     AUDIO_EVT_COMPLETED = 2,  /**< 播放正常结束                   */
-    AUDIO_EVT_STOPPED   = 3,  /**< 用户主动停止                   */
-    AUDIO_EVT_NEXT      = 4,  /**< 用户切下一曲                   */
-    AUDIO_EVT_PREV      = 5,  /**< 用户切上一曲                   */
+    AUDIO_EVT_STOPPED   = 3,  /**< 停止请求完成                   */
     AUDIO_EVT_ERROR     = 6,  /**< 解码错误，value=错误码          */
+    AUDIO_EVT_SEEKED    = 7,  /**< 定位完成，value=结果；非终止事件 */
 } audio_event_t;
 
-/** @brief 播放事件回调 */
+/** @brief 播放事件回调；终止事件在资源释放后通知，可提交下一次播放。 */
 typedef void (*audio_event_cb_t)(audio_event_t event, int value);
+
+typedef enum {
+    AUDIO_STATE_IDLE = 0,       /**< 资源已释放，可提交新播放 */
+    AUDIO_STATE_PREPARING,      /**< 请求已接受，正在准备 */
+    AUDIO_STATE_PLAYING,        /**< 正在播放 */
+    AUDIO_STATE_PAUSED,         /**< 已暂停 */
+    AUDIO_STATE_STOPPING,       /**< 已请求停止，正在释放资源 */
+} audio_state_t;
 
 /* ================================================================
  *  播放配置（值语义，内部拷贝）
  * ================================================================ */
 
 typedef struct {
+    audio_dev_config_t  pcm_config; /**< 裸 PCM 的采样率、位宽和声道数；其他格式忽略 */
     audio_format_t      format;     /**< 编码格式（AUTO=自动探测）       */
     audio_read_fn_t     read;       /**< 数据读取回调（必须）             */
     audio_seek_fn_t     seek;       /**< 数据定位回调（NULL=不支持 seek） */
     void               *user_data;  /**< 回调透传参数                     */
     audio_dev_base_t   *dev;        /**< 音频输出设备（必须）             */
     audio_event_cb_t    on_event;   /**< 事件回调（必须）                 */
-    int  (*prepare)(void *ud);      /**< 可选：解码任务入口钩子（在解码任务栈上调用） */
-    void (*cleanup)(void *ud);      /**< 可选：解码任务出口钩子（必定调用）           */
+    int  (*prepare)(void *ud);      /**< 可选：准备数据源，在解码任务执行 */
+    void (*cleanup)(void *ud);      /**< 可选：释放数据源，准备失败时也调用 */
 } audio_play_config_t;
 
 /* ================================================================
@@ -62,6 +70,8 @@ int audio_svc_init(void);
  * @brief   反初始化（通知常驻任务退出）
  * @param   无
  * @retval  ERR_OK       成功
+ * @retval  ERR_BUSY     解码任务中不可等待自身退出
+ * @retval  ERR_TIMEOUT  任务尚未退出，可再次调用等待
  */
 int audio_svc_deinit(void);
 
@@ -79,7 +89,7 @@ int audio_svc_deinit(void);
 int audio_svc_play(const audio_play_config_t *cfg);
 
 /**
- * @brief   停止播放
+ * @brief   请求停止播放，资源释放后通知 AUDIO_EVT_STOPPED
  * @param   无
  * @retval  ERR_OK         成功
  * @retval  ERR_NOT_READY  未在播放
@@ -105,41 +115,30 @@ int audio_svc_pause(void);
 int audio_svc_resume(void);
 
 /**
- * @brief   切下一曲（停止当前 → 触发 AUDIO_EVT_NEXT）
- * @param   无
- * @retval  ERR_OK         成功
- * @retval  ERR_NOT_READY  未在播放
- * @note    调用方在 NEXT 事件回调中执行切歌逻辑 + audio_svc_play()。
+ * @brief   异步定位，保留当前播放/暂停状态
+ * @param   [in] position_ms: 目标毫秒位置，小于总时长
+ * @retval  ERR_OK 已接受；ERR_BUSY 定位中；ERR_NOT_READY 当前不可定位
+ * @retval  ERR_NOT_SUPPORT 无定位能力；ERR_RANGE 超过时长
+ * @note    结果由 AUDIO_EVT_SEEKED 通知；I/O 等致命错误走 AUDIO_EVT_ERROR。
  */
-int audio_svc_next(void);
-
-/**
- * @brief   切上一曲（停止当前 → 触发 AUDIO_EVT_PREV）
- * @param   无
- * @retval  ERR_OK         成功
- * @retval  ERR_NOT_READY  未在播放
- * @note    调用方在 PREV 事件回调中执行切歌逻辑 + audio_svc_play()。
- */
-int audio_svc_prev(void);
+int audio_svc_seek(uint32_t position_ms);
 
 /* === 查询 === */
 
 /**
  * @brief   获取播放器状态
- * @param   无
- * @retval  0  空闲（未播放）
- * @retval  1  播放中
- * @retval  2  已暂停
+ * @param   [out] state: 播放状态副本
+ * @retval  ERR_OK     成功
+ * @retval  ERR_PARAM  输出参数为空
  * @note    线程安全，可从任意任务轮询。
  */
-int audio_svc_get_state(void);
+int audio_svc_get_state(audio_state_t *state);
 
 /**
- * @brief   获取实时播放位置
+ * @brief   获取最近提交的播放位置，结束后保留最终位置
  * @param   [out] pos_ms: 输出位置（毫秒）
  * @retval  ERR_OK         成功
  * @retval  ERR_PARAM      pos_ms 为 NULL
- * @retval  ERR_NOT_READY  未在播放
  * @note    线程安全，可从任意任务调用。
  */
 int audio_svc_get_position(uint32_t *pos_ms);
@@ -151,7 +150,7 @@ int audio_svc_get_position(uint32_t *pos_ms);
  * @retval  ERR_PARAM      info 为 NULL
  * @retval  ERR_NOT_READY  META 事件尚未触发
  */
-int audio_svc_get_info(audio_meta_t **info);
+int audio_svc_get_info(audio_meta_t *info);
 
 /**
  * @brief   获取当前音量
@@ -165,7 +164,8 @@ int audio_svc_get_volume(uint8_t *vol);
  * @brief   设置音量
  * @param   [in] vol:  音量值（0=静音, 33=最大）
  * @retval  ERR_OK         成功
- * @note    设备就绪前仅缓存，就绪后写入硬件。
+ * @retval  ERR_RANGE      超出音量范围
+ * @note    音量在解码任务中写入硬件，暂停期间也会更新。
  */
 int audio_svc_set_volume(uint8_t vol);
 

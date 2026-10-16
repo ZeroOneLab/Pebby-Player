@@ -3,7 +3,7 @@
         {
             "name": "Keil-Target 1",
             "includePath": [
-                "C:/Programs/Keil_v5/ARM/ARMCC/include",
+                "C:/Program App/Keil_v5/ARM/ARMCC/include",
                 "${workspaceFolder}/application",
                 "${workspaceFolder}/application/app_settings",
                 "${workspaceFolder}/application/app_shell",
@@ -47,13 +47,17 @@
                 "${workspaceFolder}/framework/services/time",
                 "${workspaceFolder}/framework/services/wdt",
                 "${workspaceFolder}/framework/utils",
-                "${workspaceFolder}/board/stm32f10x/CMSIS/CM3/DeviceSupport/ST/STM32F10x"
+                "${workspaceFolder}/board/stm32f10x/CMSIS/CM3/DeviceSupport/ST/STM32F10x",
+                "${workspaceFolder}/application/app_player",
+                "${workspaceFolder}/framework/services/audio",
+                "${workspaceFolder}/framework/middleware/helix/pub",
+                "${workspaceFolder}/framework/middleware/helix/real"
             ],
             "defines": [
                 "USE_HAL_DRIVER",
                 "STM32F401xE"
             ],
-            "compilerPath": "C:/Programs/Keil_v5/ARM/ARMCC/bin/armcc.exe",
+            "compilerPath": "C:/Program App/Keil_v5/ARM/ARMCC/bin/armcc.exe",
             "cStandard": "c99",
             "cppStandard": "c++11",
             "intelliSenseMode": "windows-gcc-arm"

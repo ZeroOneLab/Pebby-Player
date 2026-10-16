@@ -128,10 +128,10 @@
 
 /* ── SD 卡（SDIO 协议） ── */
 /* DAT0=PC8 / DAT1=PC9 / DAT2=PC10 / DAT3=PC11 / CK=PC12 / CMD=PD2
- * 时钟为离散档位：SDIO_CK = SDIOCLK(24MHz) / (2*div + 2)，最高档即 SDIOCLK/2 */
+ * 时钟为离散档位：SDIO_CK = SDIOCLK(48MHz) / (div + 2)，最高档即 SDIOCLK/2 */
 #define BOARD_SD_0_SDIO_CH              0u              /**< @brief SDIO 通道号 */
 #define BOARD_SD_0_SDIO_CLK_INIT_HZ     400000u         /**< @brief SD 卡识别阶段时钟 */
-#define BOARD_SD_0_SDIO_CLK_RUN_HZ      12000000u       /**< @brief SD 卡传输阶段时钟（板级上限，实测稳定；SD 规范 ≤25MHz） */
+#define BOARD_SD_0_SDIO_CLK_RUN_HZ      6000000u        /**< @brief SD 卡传输阶段时钟（板级配置） */
 #define BOARD_SD_0_GPIO_CD_IDX          10u             /**< @brief SD 卡检测（PC6 LOW=插入） */
 
 #endif /* BOARD_H */

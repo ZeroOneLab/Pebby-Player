@@ -20,6 +20,7 @@
 #define FB_SLOT_COUNT   4U          /**< 屏幕同时显示的文件条目数 */
 #define FB_MAX_DEPTH    10U         /**< 最大目录嵌套层数           */
 #define FB_PATH_LEN     128         /**< 路径字符串缓冲区长度       */
+#define FB_NAME_LEN     128U        /**< UTF-8 文件名显示与读取缓冲区 */
 
 /* ================================================================
  *  全局变量（供菜单定义 .subMenu 引用）
@@ -53,7 +54,7 @@ void fb_quit(void);
 /** @brief 按键处理（由 WeGui 按键端口调用） */
 void fb_key_handler(uint8_t key);
 
-/** @brief 获取首次进入标志（WeGui 端口层调用，决定菜单导航行为） */
+/** @brief 查询当前菜单是否为已激活的文件浏览器 */
 uint8_t fb_is_active(void);
 
 /* === 状态挂起 / 恢复 === */

@@ -7,8 +7,6 @@
 #include "common.h"
 #include "error_code.h"
 
-extern const audio_codec_ops_t pcm_codec_ops;
-
 /* ================================================================
  *  可调参数
  * ================================================================ */
@@ -20,7 +18,6 @@ extern const audio_codec_ops_t pcm_codec_ops;
  * ================================================================ */
 
 typedef struct {
-    const audio_codec_ops_t *ops;
     uint8_t     num_channels;           /**< 声道数                     */
     uint8_t     pcm[PCM_CHUNK_SIZE];    /**< PCM 透传缓冲              */
 } pcm_ctx_t;
@@ -38,14 +35,16 @@ static int pcm_probe(audio_read_fn_t read, audio_seek_fn_t seek, void *ud)
     return 0;
 }
 
-/* PCM 无头部可解析——info 需由 App 层在 start 前预填（sample_rate/channels 等） */
+/* 裸 PCM 的参数由播放配置提供，服务在提取前填入 info。 */
 static int pcm_extract_info(audio_read_fn_t read, audio_seek_fn_t seek,
                              void *ud, audio_meta_t *info)
 {
     UNUSED(read);
     UNUSED(seek);
     UNUSED(ud);
-    UNUSED(info);
+    if (!info->sample_rate || info->bits_per_sample != 16u ||
+        info->num_channels < 1u || info->num_channels > 2u) return ERR_PARAM;
+    info->format = AUDIO_FORMAT_PCM;
     return ERR_OK;
 }
 
@@ -55,7 +54,6 @@ static void *pcm_init(const audio_meta_t *info)
     if (!ctx) return NULL;
 
     memset(ctx, 0, sizeof(*ctx));
-    ctx->ops          = &pcm_codec_ops;
     ctx->num_channels = info->num_channels ? info->num_channels : 2;
     return ctx;
 }

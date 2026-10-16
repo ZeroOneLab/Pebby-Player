@@ -12,6 +12,15 @@
 
 #include <string.h>
 
+/* 等待输出完成：由设备实现管理异步传输生命周期 */
+int audio_dev_drain(audio_dev_base_t *dev, uint32_t timeout_ms)
+{
+    if (!dev || !dev->ops) return ERR_PARAM;
+    if (!dev->ops->drain) return ERR_NOT_SUPPORT;
+    if (dev->status != AUDIO_DEV_STAT_READY) return ERR_NOT_READY;
+    return dev->ops->drain(dev, timeout_ms);
+}
+
 /* 初始化音频设备：校验参数 → 转发到驱动层 init */
 int audio_dev_init(audio_dev_base_t *dev)
 {

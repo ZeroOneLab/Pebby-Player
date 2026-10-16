@@ -1,0 +1,550 @@
+/**
+ * @file    app_player.c
+ * @brief   SD 卡音频播放与曲目切换
+ */
+
+#include "app_player.h"
+
+#include <string.h>
+
+#include "common.h"
+#include "error_code.h"
+#include "app_config.h"
+#include "audio_svc.h"
+#include "event_svc.h"
+#include "event_types.h"
+#include "fs_svc.h"
+#include "fs_vol_svc.h"
+#define LOG_TAG "app_player"
+#include "log_svc.h"
+#include "os_svc.h"
+
+#if APP_PLAYER_EN
+
+#define PLAYER_PATH_LEN  128u  /**< 播放路径缓冲大小 */
+
+typedef struct {
+    char path[PLAYER_PATH_LEN]; /**< 当前会话独占的路径 */
+    uint8_t fd;                /**< 文件描述符 */
+    uint8_t opened;            /**< 文件已打开 */
+    volatile uint8_t removed;  /**< 介质移除请求 */
+} player_source_t;
+
+static player_source_t s_source;                 /**< 文件数据源 */
+static app_player_snapshot_t s_snapshot;          /**< 业务状态副本 */
+static audio_dev_base_t *s_dev;                   /**< 注入的输出设备 */
+static char s_drive[4];                          /**< 注入的盘符 */
+static volatile uint8_t s_busy;                   /**< 会话尚未释放 */
+static volatile uint8_t s_cancel;                 /**< 停止整个播放序列 */
+static int8_t s_direction;                      /**< 待执行的切歌方向 */
+static uint32_t s_track_id;                      /**< 每次建立新曲目递增 */
+static os_mutex_handle_t s_snapshot_mutex;       /**< 任务间保护业务状态 */
+static uint8_t s_initialized;                     /**< 业务模块已初始化 */
+
+static void player_audio_event(audio_event_t event, int value);
+
+/* 产品当前启用的格式集中登记，切歌与首次播放共用同一判断。 */
+static audio_format_t player_format(const char *path)
+{
+    static const struct {
+        const char *extension;
+        audio_format_t format;
+    } formats[] = {
+        {"mp3", AUDIO_FORMAT_MP3}
+    };
+    const char *extension = fs_svc_file_get_type(path);
+    uint32_t i, j;
+
+    if (!extension) return AUDIO_FORMAT_AUTO;
+    for (i = 0u; i < sizeof(formats) / sizeof(formats[0]); i++) {
+        for (j = 0u; extension[j] && formats[i].extension[j]; j++) {
+            char ch = extension[j];
+            if (ch >= 'A' && ch <= 'Z') ch += 'a' - 'A';
+            if (ch != formats[i].extension[j]) break;
+        }
+        if (!extension[j] && !formats[i].extension[j]) return formats[i].format;
+    }
+    return AUDIO_FORMAT_AUTO;
+}
+
+/* 读取当前曲目的文件数据，取消后不再读取 */
+static int player_read(void *ud, uint8_t *buf, uint32_t want, uint32_t *got)
+{
+    player_source_t *source = ud;
+    if (source->removed) return ERR_NOT_READY;
+    if (s_cancel) return ERR_AGAIN;
+    return fs_svc_read(source->fd, buf, want, got);
+}
+
+/* 处理相对定位，拒绝负位置和超出有符号位置范围的请求 */
+static int player_seek(void *ud, int32_t offset, audio_seek_whence_t whence)
+{
+    player_source_t *source = ud;
+    uint32_t base = 0;
+    int64_t target;
+    int rc = ERR_OK;
+
+    if (source->removed) return ERR_NOT_READY;
+    if (s_cancel) return ERR_AGAIN;
+    switch (whence) {
+    case AUDIO_SEEK_SET: break;
+    case AUDIO_SEEK_CUR: rc = fs_svc_tell(source->fd, &base); break;
+    case AUDIO_SEEK_END: rc = fs_svc_size(source->fd, &base); break;
+    default: return ERR_PARAM;
+    }
+    if (rc != ERR_OK) return rc;
+    target = (int64_t)base + offset;
+    if (target < 0 || target > INT32_MAX) return ERR_RANGE;
+    rc = fs_svc_seek(source->fd, (uint32_t)target);
+    return rc == ERR_OK ? (int)target : rc;
+}
+
+/* 在解码任务中打开文件 */
+static int player_prepare(void *ud)
+{
+    player_source_t *source = ud;
+    app_player_media_t media;
+    int rc;
+
+    if (source->removed) return ERR_NOT_READY;
+    if (s_cancel) return ERR_AGAIN;
+    rc = app_player_get_media(&media);
+    if (rc != ERR_OK) return rc;
+    if (media != APP_PLAYER_MEDIA_READY) return ERR_NOT_READY;
+    rc = fs_svc_open(source->path, FS_MODE_READ, &source->fd);
+    if (rc == ERR_OK) source->opened = 1u;
+    return rc;
+}
+
+/* 文件关闭与音频缓冲回收在同一任务完成 */
+static void player_cleanup(void *ud)
+{
+    player_source_t *source = ud;
+    if (source->opened) {
+        fs_svc_close(source->fd);
+        source->opened = 0u;
+    }
+}
+
+/* 只在旧资源已释放或首次提交时建立下一首的配置 */
+static int player_start(const char *path)
+{
+    audio_play_config_t cfg;
+    int rc;
+
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    if (s_cancel) {
+        os_svc_mutex_unlock(s_snapshot_mutex);
+        return ERR_AGAIN;
+    }
+    strcpy(s_source.path, path);
+    memset(&s_snapshot, 0, sizeof(s_snapshot));
+    s_snapshot.track_id = ++s_track_id;
+    s_snapshot.state = APP_PLAYER_PREPARING;
+    strncpy(s_snapshot.name, fs_svc_path_name(path), sizeof(s_snapshot.name) - 1u);
+
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.format = player_format(path);
+    cfg.read = player_read;
+    cfg.seek = player_seek;
+    cfg.user_data = &s_source;
+    cfg.dev = s_dev;
+    cfg.on_event = player_audio_event;
+    cfg.prepare = player_prepare;
+    cfg.cleanup = player_cleanup;
+    rc = audio_svc_play(&cfg);
+    os_svc_mutex_unlock(s_snapshot_mutex);
+    return rc;
+}
+
+typedef struct {
+    const char *current;
+    char *path;
+    uint32_t prefix_len;
+    int direction;
+    uint8_t found_current;
+    uint8_t found_target;
+} player_scan_t;
+
+/* 只保留一个候选文件名；前后切换均在同一次顺序遍历内完成。 */
+static int player_scan_entry(const fs_dir_entry_t *entry, void *user_data)
+{
+    player_scan_t *scan = user_data;
+    uint8_t current = strcmp(entry->name, scan->current) == 0;
+
+    if (s_cancel) return ERR_AGAIN;
+    if (current) {
+        scan->found_current = 1u;
+        if (scan->direction < 0 && scan->found_target) return 1;
+    }
+    if (entry->is_dir || player_format(entry->name) == AUDIO_FORMAT_AUTO) return 0;
+    if (scan->prefix_len + strlen(entry->name) >= PLAYER_PATH_LEN) return 0;
+    if (scan->direction > 0 && scan->found_target &&
+        (!scan->found_current || current)) return 0;
+
+    strcpy(scan->path + scan->prefix_len, entry->name);
+    scan->found_target = 1u;
+    return scan->direction > 0 && scan->found_current && !current ? 1 : 0;
+}
+
+static int player_find_adjacent(int direction, char *path)
+{
+    player_scan_t scan = {0};
+    char directory[PLAYER_PATH_LEN];
+    int rc;
+
+    strcpy(directory, s_source.path);
+    rc = fs_svc_path_parent(directory);
+    if (rc != ERR_OK) return rc;
+    strcpy(path, directory);
+    scan.prefix_len = (uint32_t)strlen(path);
+    if (!scan.prefix_len || scan.prefix_len + 1u >= sizeof(directory)) return ERR_RANGE;
+    if (path[scan.prefix_len - 1u] != '/') path[scan.prefix_len++] = '/';
+    path[scan.prefix_len] = '\0';
+    scan.path = path;
+    scan.current = fs_svc_path_name(s_source.path);
+    scan.direction = direction;
+    rc = fs_svc_dir_walk(directory, player_scan_entry, &scan);
+    if (rc != ERR_OK) return rc;
+    if (!scan.found_current) return ERR_NOT_FOUND;
+    return scan.found_target ? ERR_OK : ERR_EMPTY;
+}
+
+/* 有效 UTF-8 无需再转换，避免对标准标签和中文重复编码 */
+static uint8_t player_text_is_utf8(const uint8_t *text)
+{
+    uint32_t remaining = (uint32_t)strlen((const char *)text);
+    uint32_t count, i, code, minimum;
+
+    while (remaining) {
+        if (*text < 0x80) { count = 1; code = *text; minimum = 0; }
+        else if (*text >= 0xC2 && *text <= 0xDF) {
+            count = 2; code = *text & 0x1F; minimum = 0x80;
+        } else if (*text >= 0xE0 && *text <= 0xEF) {
+            count = 3; code = *text & 0x0F; minimum = 0x800;
+        } else if (*text >= 0xF0 && *text <= 0xF4) {
+            count = 4; code = *text & 0x07; minimum = 0x10000;
+        } else return 0;
+        if (count > remaining) return 0;
+        for (i = 1; i < count; i++) {
+            if ((text[i] & 0xC0) != 0x80) return 0;
+            code = (code << 6) | (text[i] & 0x3F);
+        }
+        if (code < minimum || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF)) return 0;
+        text += count;
+        remaining -= count;
+    }
+    return 1;
+}
+
+/* 仅处理元数据副本：单字节标签优先兼容 GBK，无匹配字节按 Latin-1 保留 */
+static void player_normalize_text(char *text)
+{
+    char converted[sizeof(s_snapshot.meta.title)];
+    char character[4];
+    const uint8_t *src = (const uint8_t *)text;
+    uint32_t out = 0, count, used;
+    int bytes;
+
+    if (player_text_is_utf8(src)) return;
+    while (*src) {
+        used = 1u;
+        count = 0u;
+        if (src[0] >= 0x81 && src[0] <= 0xFE && src[1] >= 0x40 &&
+            src[1] <= 0xFE && src[1] != 0x7F) {
+            bytes = fs_svc_gbk_to_utf8(src, 2, character, sizeof(character));
+            if (bytes > 0) { count = (uint32_t)bytes; used = 2u; }
+        }
+        if (!count) {
+            if (src[0] < 0x80) { character[0] = (char)src[0]; count = 1u; }
+            else {
+                character[0] = (char)(0xC0 | (src[0] >> 6));
+                character[1] = (char)(0x80 | (src[0] & 0x3F));
+                count = 2u;
+            }
+        }
+        if (out + count >= sizeof(converted)) break;
+        memcpy(converted + out, character, count);
+        out += count;
+        src += used;
+    }
+    converted[out] = '\0';
+    strcpy(text, converted);
+}
+
+/* 转换并缓存标签，记录播放信息 */
+static void player_publish_meta(void)
+{
+    audio_meta_t info;
+
+    if (audio_svc_get_info(&info) != ERR_OK) return;
+    player_normalize_text(info.title);
+    player_normalize_text(info.artist);
+    player_normalize_text(info.album);
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    s_snapshot.meta = info;
+    os_svc_mutex_unlock(s_snapshot_mutex);
+    LOG_I("file    : %s", s_source.path);
+    LOG_I("title   : %s", info.title[0] ? info.title : s_snapshot.name);
+    LOG_I("artist  : %s", info.artist[0] ? info.artist : "-");
+    LOG_I("album   : %s", info.album[0] ? info.album : "-");
+    LOG_I("audio   : %lu Hz, %u ch, %u bit", (unsigned long)info.sample_rate,
+          (unsigned)info.num_channels, (unsigned)info.bits_per_sample);
+    LOG_I("bitrate : %lu bps, %s", (unsigned long)info.bitrate_nominal,
+          info.vbr ? "VBR" : "CBR");
+    LOG_I("duration: %lu ms", (unsigned long)info.duration_ms);
+}
+
+/* 结束整个序列后才释放请求槽，停止优先于切歌 */
+static void player_finish(audio_event_t event, int rc)
+{
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    if (s_source.removed) rc = ERR_NOT_READY;
+    else if (s_cancel) rc = ERR_OK;
+    if (rc != ERR_OK) LOG_E("play failed: %d, file=%s", rc, s_source.path);
+    s_snapshot.seeking = 0u;
+    s_snapshot.error = rc;
+    s_snapshot.state = rc != ERR_OK ? APP_PLAYER_ERROR :
+        event == AUDIO_EVT_COMPLETED && !s_cancel ? APP_PLAYER_COMPLETED : APP_PLAYER_IDLE;
+    s_direction = 0;
+    s_busy = 0u;
+    os_svc_mutex_unlock(s_snapshot_mutex);
+}
+
+/* 结束回调在音频任务清理之后运行，可直接提交相邻歌曲 */
+static void player_audio_event(audio_event_t event, int value)
+{
+    char path[PLAYER_PATH_LEN];
+    uint32_t position;
+    int rc = value, direction;
+
+    if (event == AUDIO_EVT_META) {
+        player_publish_meta();
+        return;
+    }
+    if (event == AUDIO_EVT_SEEKED) {
+        os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+        s_snapshot.seeking = 0u;
+        s_snapshot.seek_error = value;
+        if (value == ERR_NOT_SUPPORT) s_snapshot.meta.seekable = 0u;
+        os_svc_mutex_unlock(s_snapshot_mutex);
+        if (value != ERR_OK) LOG_I("seek unavailable: %d", value);
+        return;
+    }
+    if (event == AUDIO_EVT_STARTED) return;
+    audio_svc_get_position(&position);
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    s_snapshot.position_ms = position;
+    direction = s_direction;
+    s_direction = 0;
+    if (!s_cancel) s_snapshot.state = APP_PLAYER_PREPARING;
+    os_svc_mutex_unlock(s_snapshot_mutex);
+
+    if (!s_cancel && !s_source.removed && (event == AUDIO_EVT_COMPLETED ||
+        (event == AUDIO_EVT_STOPPED && direction))) {
+        rc = player_find_adjacent(direction ? direction : 1, path);
+        if (rc == ERR_OK) rc = player_start(path);
+        if (rc == ERR_OK) return;
+    }
+    player_finish(event, rc);
+}
+
+/* 卷移除通知请求停止，不在事件分发任务中访问 UI 或文件 */
+static void player_volume_removed(event_type_t type, const void *data,
+                                  uint32_t size, void *user_data)
+{
+    size_t len = strlen(s_drive) + 1u;
+    uint8_t busy;
+
+    UNUSED(type);
+    UNUSED(user_data);
+    if (!data || size < len || memcmp(data, s_drive, len) != 0) return;
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    busy = s_busy;
+    if (busy) s_source.removed = 1u;
+    os_svc_mutex_unlock(s_snapshot_mutex);
+    if (busy) app_player_stop();
+}
+
+/* 装配产品依赖并订阅存储生命周期 */
+int app_player_init(audio_dev_base_t *dev, const char *drive)
+{
+    int rc;
+
+    if (s_initialized) return ERR_OK;
+    if (!dev || !drive || !drive[0] || strlen(drive) >= sizeof(s_drive)) return ERR_PARAM;
+    if (dev->status != AUDIO_DEV_STAT_READY) return ERR_NOT_READY;
+    s_snapshot_mutex = os_svc_mutex_create();
+    if (!s_snapshot_mutex) return ERR_NO_MEM;
+    s_dev = dev;
+    strcpy(s_drive, drive);
+    rc = event_svc_subscribe(EVENT_VOL_REMOVED, player_volume_removed, NULL);
+    if (rc != ERR_OK) {
+        os_svc_mutex_delete(s_snapshot_mutex);
+        s_snapshot_mutex = NULL;
+        return rc;
+    }
+    audio_svc_set_volume(APP_PLAYER_VOLUME_DEFAULT);
+    s_initialized = 1u;
+    return ERR_OK;
+}
+
+/* 将通用卷状态转换为产品界面的介质状态 */
+int app_player_get_media(app_player_media_t *media)
+{
+    uint8_t present, ready;
+    int rc;
+
+    if (!media) return ERR_PARAM;
+    if (!s_initialized) return ERR_NOT_READY;
+    rc = fs_vol_svc_get_state(s_drive, &present, &ready);
+    if (rc != ERR_OK) return rc;
+    *media = !present ? APP_PLAYER_MEDIA_ABSENT :
+             ready ? APP_PLAYER_MEDIA_READY : APP_PLAYER_MEDIA_PENDING;
+    return ERR_OK;
+}
+
+/* 校验格式与介质状态，预占整个播放序列。 */
+int app_player_play(const char *path)
+{
+    app_player_media_t media;
+    int rc;
+
+    if (!s_initialized) return ERR_NOT_READY;
+    if (!path || !path[0]) return ERR_PARAM;
+    if (strlen(path) >= sizeof(s_source.path)) return ERR_RANGE;
+    if (strncmp(path, s_drive, strlen(s_drive)) != 0) return ERR_PARAM;
+    if (player_format(path) == AUDIO_FORMAT_AUTO) return ERR_NOT_SUPPORT;
+    rc = app_player_get_media(&media);
+    if (rc != ERR_OK) return rc;
+    if (media != APP_PLAYER_MEDIA_READY) return ERR_NOT_READY;
+
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    if (s_busy) {
+        os_svc_mutex_unlock(s_snapshot_mutex);
+        return ERR_BUSY;
+    }
+    s_busy = 1u;
+    s_cancel = 0u;
+    s_direction = 0;
+    s_source.removed = 0u;
+    os_svc_mutex_unlock(s_snapshot_mutex);
+    rc = player_start(path);
+    if (rc != ERR_OK) player_finish(AUDIO_EVT_ERROR, rc);
+    return rc;
+}
+
+/* 包括切歌间隙在内都记录取消请求，由音频任务确认结束 */
+int app_player_stop(void)
+{
+    if (!s_initialized) return ERR_NOT_READY;
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    if (!s_busy) {
+        os_svc_mutex_unlock(s_snapshot_mutex);
+        return ERR_NOT_READY;
+    }
+    s_cancel = 1u;
+    s_direction = 0;
+    s_snapshot.state = APP_PLAYER_STOPPING;
+    audio_svc_stop();
+    os_svc_mutex_unlock(s_snapshot_mutex);
+    return ERR_OK;
+}
+
+/* 记录切歌方向，等音频会话停止并释放资源后再扫描目录。 */
+static int player_request_switch(int direction)
+{
+    audio_state_t state;
+    int rc = ERR_NOT_READY;
+
+    if (!s_initialized) return ERR_NOT_READY;
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    audio_svc_get_state(&state);
+    if (s_busy && !s_cancel &&
+        (state == AUDIO_STATE_PLAYING || state == AUDIO_STATE_PAUSED)) {
+        rc = audio_svc_stop();
+        if (rc == ERR_OK) s_direction = (int8_t)direction;
+    }
+    os_svc_mutex_unlock(s_snapshot_mutex);
+    return rc;
+}
+
+int app_player_next(void)
+{
+    return player_request_switch(1);
+}
+
+int app_player_prev(void)
+{
+    return player_request_switch(-1);
+}
+
+/* 将暂停切换命令转交音频服务 */
+int app_player_toggle_pause(void)
+{
+    audio_state_t state;
+    audio_svc_get_state(&state);
+    if (state == AUDIO_STATE_PLAYING) return audio_svc_pause();
+    if (state == AUDIO_STATE_PAUSED) return audio_svc_resume();
+    return ERR_NOT_READY;
+}
+
+/* 与曲目切换共用任务锁，拒绝旧界面的定位请求。 */
+int app_player_seek(uint32_t track_id, uint32_t position_ms)
+{
+    int rc;
+
+    if (!s_initialized) return ERR_NOT_READY;
+
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    if (!s_busy || s_cancel || track_id != s_snapshot.track_id) rc = ERR_NOT_READY;
+    else {
+        rc = audio_svc_seek(position_ms);
+        if (rc == ERR_OK) {
+            s_snapshot.seeking = 1u;
+            s_snapshot.seek_error = ERR_OK;
+        }
+    }
+    os_svc_mutex_unlock(s_snapshot_mutex);
+    return rc;
+}
+
+/* 写入统一音量状态 */
+int app_player_set_volume(uint8_t volume)
+{
+    uint8_t previous;
+    int rc;
+
+    audio_svc_get_volume(&previous);
+    rc = audio_svc_set_volume(volume);
+    if (rc == ERR_OK && previous != volume)
+        LOG_I("volume target: %u/%u", (unsigned)volume, (unsigned)AUDIO_DEV_VOLUME_MAX);
+    return rc;
+}
+
+/* 任务锁保护快照复制，复制期间保持中断响应。 */
+int app_player_get_snapshot(app_player_snapshot_t *snapshot)
+{
+    audio_state_t state;
+
+    if (!snapshot) return ERR_PARAM;
+    if (!s_initialized) return ERR_NOT_READY;
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    *snapshot = s_snapshot;
+    audio_svc_get_volume(&snapshot->volume);
+    audio_svc_get_state(&state);
+    if (s_busy && !s_cancel && state != AUDIO_STATE_IDLE) {
+        audio_svc_get_position(&snapshot->position_ms);
+        switch (state) {
+        case AUDIO_STATE_PREPARING: snapshot->state = APP_PLAYER_PREPARING; break;
+        case AUDIO_STATE_PLAYING: snapshot->state = APP_PLAYER_PLAYING; break;
+        case AUDIO_STATE_PAUSED: snapshot->state = APP_PLAYER_PAUSED; break;
+        case AUDIO_STATE_STOPPING: snapshot->state = APP_PLAYER_STOPPING; break;
+        default: break;
+        }
+    }
+    os_svc_mutex_unlock(s_snapshot_mutex);
+    return ERR_OK;
+}
+
+#endif /* APP_PLAYER_EN */
