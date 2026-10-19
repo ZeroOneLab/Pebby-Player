@@ -13,8 +13,13 @@
 #include "app_config.h"
 #include "app_player.h"
 #include "app_power.h"
+#include "app_ui.h"
 #include "app_ui_menu.h"
 #include "os_svc.h"
+
+#if APP_STORAGE_PARAM_EN
+#include "app_settings_player.h"
+#endif
 #include "time_svc.h"
 #include "lcd_driver.h"
 #include "lcd_wegui_ext_fb.h"
@@ -62,14 +67,6 @@ static const uint8_t s_image_music_volume[] = {
 static const uint8_t s_image_music_collect[] = {
     0x38,0xFC,0xFE,0xFE,0xFC,0xF8,0xF8,0xFC,0xFE,0xFE,0xFC,0x38,
     0x00,0x00,0x01,0x03,0x07,0x07,0x07,0x07,0x03,0x01,0x00,0x00,
-};
-
-static const uint8_t s_image_battery[] = {
-    0x00,0xFF,0x81,0x81,0x81,0x81,0x81,0x81,0x81,0x81,0x81,0x81,0x81,0xFF,0x1C,0x00,
-};
-
-static const uint8_t s_image_battery_unknown[] = {
-    0x02,0x01,0x29,0x05,0x02,
 };
 
 typedef struct {
@@ -239,6 +236,9 @@ void app_player_ui_play_loop(void)
 void app_player_ui_play_quit(void)
 {
     memset(&s_seek, 0, sizeof(s_seek));
+#if APP_STORAGE_PARAM_EN
+    (void)app_settings_player_save();
+#endif
     app_player_stop();
     lcd_clear_gram();
 }
@@ -260,24 +260,6 @@ static void player_draw_scroll(char *text, uint16_t y, uint16_t width)
         lcd_draw_utf8_string((int16_t)(length + PLAYER_UI_SCROLL_GAP - offset), (int16_t)y, text);
     lcd_set_driver_mode(write_1);
     lcd_set_driver_box(0, 0, 127, 63);
-}
-
-/* 电源模块只提供百分比，电池图标填充长度由页面决定。 */
-static void player_draw_power(void)
-{
-    uint8_t width;
-
-    if (s_power == 101u) {
-        lcd_draw_utf8_string(110, 0, "EXT");
-        return;
-    }
-    lcd_draw_bitmap(112, 0, 16, 8, s_image_battery);
-    if (!s_power) {
-        lcd_draw_bitmap(117, 1, 5, 6, s_image_battery_unknown);
-        return;
-    }
-    width = (uint8_t)((s_power * 10u + 99u) / 100u);
-    lcd_fill_box(115, 2, (int16_t)(114u + width), 5);
 }
 
 /* 长音频改用时:分，保持计时字段宽度 */
@@ -313,7 +295,9 @@ uint8_t app_player_ui_play_refresh(uint8_t frames, uint16_t time_count)
     else
         strcpy(text, "--:--");
     lcd_draw_utf8_string(78, 0, text);
-    player_draw_power();
+#if APP_POWER_EN
+    app_ui_draw_power(APP_UI_POWER_X, APP_UI_POWER_Y, s_power);
+#endif
     player_draw_scroll(s_view.meta.artist[0] ? s_view.meta.artist : "未知歌手", 12, 128);
     lcd_draw_utf8_string(0, 24, "无歌词");
 

@@ -567,9 +567,9 @@ menu_t m_system = {
 
 // 显示
 menu_t m_sys_display = {
-    .fatherMenu = &m_system,      // 父菜单
-    .subMenu = &m_sys_brightness, //(首个)子菜单
-    .nextMenu = &m_sys_audio,     // 同级下一个菜单
+    .fatherMenu = &m_system,       // 父菜单
+    .subMenu = &m_sys_brightness,  //(首个)子菜单
+    .nextMenu = &m_sys_language,   // 同级下一个菜单（系统音量入口暂隐藏）
     .titel =
         {
             .str_zh_CN = "显示",    // 中文标题
@@ -683,7 +683,8 @@ menu_t m_sys_ui_fps = {
 // 音频
 menu_t m_sys_audio = {
     .fatherMenu = &m_system,    // 父菜单
-    .subMenu = &m_sys_volume,   //(首个)子菜单
+    /* 系统音量预留给以后的提示音功能，当前硬件无蜂鸣器，整个音频入口暂隐藏 */
+    .subMenu = 0x00,            //(首个)子菜单
     .nextMenu = &m_sys_language, // 同级下一个菜单
     .titel =
         {

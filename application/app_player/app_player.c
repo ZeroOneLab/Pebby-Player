@@ -522,6 +522,14 @@ int app_player_set_volume(uint8_t volume)
     return rc;
 }
 
+/* 读取当前逻辑音量（供参数持久化保存） */
+int app_player_get_volume(uint8_t *volume)
+{
+    if (!volume) return ERR_PARAM;
+    if (!s_initialized) return ERR_NOT_READY;
+    return audio_svc_get_volume(volume);
+}
+
 /* 任务锁保护快照复制，复制期间保持中断响应。 */
 int app_player_get_snapshot(app_player_snapshot_t *snapshot)
 {

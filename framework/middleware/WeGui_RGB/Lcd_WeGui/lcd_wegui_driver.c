@@ -192,19 +192,23 @@ void wegui_enter_menu(menu_t* p)
 			{
 				if(p==0x00){mList_par.cursor_id=0;mList_par.list_y_offset_target=0;return;}//没有菜单
 
-				switch(wegui.menu->menuType)
+				/* 开机首次进入菜单时 wegui.menu 还是 0，不能直接解引用 */
+				if(wegui.menu != 0x00)
 				{
-					case mList:
+					switch(wegui.menu->menuType)
 					{
-						if(wegui.menu->menuPar.mList_Par.quit_fun!=0x00)
-							wegui.menu->menuPar.mList_Par.quit_fun();//执行函数
-					}break;
-					case mPorgram:
-					{
-						if(wegui.menu->menuPar.mPorgram_Par.quit_fun!=0x00)
-							wegui.menu->menuPar.mPorgram_Par.quit_fun();//执行函数
-					}break;
-					default:break;
+						case mList:
+						{
+							if(wegui.menu->menuPar.mList_Par.quit_fun!=0x00)
+								wegui.menu->menuPar.mList_Par.quit_fun();//执行函数
+						}break;
+						case mPorgram:
+						{
+							if(wegui.menu->menuPar.mPorgram_Par.quit_fun!=0x00)
+								wegui.menu->menuPar.mPorgram_Par.quit_fun();//执行函数
+						}break;
+						default:break;
+					}
 				}
 				
 				wegui.menu = p;//切进新的菜单
@@ -217,19 +221,23 @@ void wegui_enter_menu(menu_t* p)
 			case mPorgram:
 			{
 				//保存当前菜单位置
-				switch(wegui.menu->menuType)
+				/* 开机首次进入菜单时 wegui.menu 还是 0，不能直接解引用 */
+				if(wegui.menu != 0x00)
 				{
-					case mList:
+					switch(wegui.menu->menuType)
 					{
-						if(wegui.menu->menuPar.mList_Par.quit_fun!=0x00)
-							wegui.menu->menuPar.mList_Par.quit_fun();//执行函数
-					}break;
-					case mPorgram:
-					{
-						if(wegui.menu->menuPar.mPorgram_Par.quit_fun!=0x00)
-							wegui.menu->menuPar.mPorgram_Par.quit_fun();//执行函数
-					}break;
-					default:break;
+						case mList:
+						{
+							if(wegui.menu->menuPar.mList_Par.quit_fun!=0x00)
+								wegui.menu->menuPar.mList_Par.quit_fun();//执行函数
+						}break;
+						case mPorgram:
+						{
+							if(wegui.menu->menuPar.mPorgram_Par.quit_fun!=0x00)
+								wegui.menu->menuPar.mPorgram_Par.quit_fun();//执行函数
+						}break;
+						default:break;
+					}
 				}
 				wegui.menu = p;//切进新的菜单
 				if(wegui.menu->menuPar.mPorgram_Par.begin_fun!=0x00)

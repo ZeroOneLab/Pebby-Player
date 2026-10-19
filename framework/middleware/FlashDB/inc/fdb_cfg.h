@@ -35,7 +35,7 @@
 #define log_i(...)                     LOG_TAG_I("fdb", __VA_ARGS__)
 #define log_e(...)                     LOG_TAG_E("fdb", __VA_ARGS__)
 
-/* print debug information */
-#define FDB_DEBUG_ENABLE
+/* print debug information（量产关闭；调试时可临时打开） */
+/* #define FDB_DEBUG_ENABLE */
 
 #endif /* _FDB_CFG_H_ */

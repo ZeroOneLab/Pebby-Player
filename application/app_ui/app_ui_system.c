@@ -15,6 +15,7 @@
 
 #if APP_STORAGE_PARAM_EN
 #include "app_settings_ui.h"
+#include "app_settings_player.h"
 #endif
 
 #include "lcd_wegui_driver.h"
@@ -79,6 +80,7 @@ void app_sys_factory_reset(void)
 {
 #if APP_STORAGE_PARAM_EN
     app_settings_ui_reset();
+    (void)app_settings_player_reset();
 #endif
 }
 

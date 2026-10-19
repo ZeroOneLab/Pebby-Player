@@ -24,6 +24,8 @@
 #ifndef APP_CONFIG_H
 #define APP_CONFIG_H
 
+#include "partition_map.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -32,7 +34,7 @@ extern "C" {
  *  固件标识
  * ================================================================ */
 
-#define APP_FIRMWARE_VERSION            "0.0.5"     	/**< @brief 当前固件版本号 */
+#define APP_FIRMWARE_VERSION            "0.0.6"     	/**< @brief 当前固件版本号 */
 #define APP_PRODUCT_MODEL               "Pebby-Player" 	/**< @brief 产品型号 */
 
 /* ================================================================
@@ -111,10 +113,11 @@ extern "C" {
 #define APP_FS_EN                       (APP_SD0_DEV_EN)   /**< @brief 文件系统服务使能（随承载介质自动派生） */
 
 /* ── Flash 存储 ── */
-#define APP_FLASH0_DEV_EN               0               /**< @brief Flash 存储使能 */
+#define APP_FLASH0_DEV_EN               1               /**< @brief Flash 存储使能 */
 #define APP_FLASH0_DEV_NAME             "flash0"        /**< @brief Flash 设备注册名 */
-#define APP_FLASH0_KV_OFFSET            0u              /**< @brief KV 分区偏移（字节） */
-#define APP_FLASH0_KV_SIZE              (256u * 1024u)  /**< @brief KV 分区大小（字节） */
+#define APP_FLASH0_KV_OFFSET            FLASH_KV_OFFSET /**< @brief KV 分区偏移（字节） */
+#define APP_FLASH0_KV_BASE              (FLASH_BASE_ADDR + APP_FLASH0_KV_OFFSET) /**< @brief KV 分区绝对地址 */
+#define APP_FLASH0_KV_SIZE              FLASH_KV_SIZE   /**< @brief KV 分区大小（字节） */
 
 /* ── SD 卡 ── */
 #define APP_SD0_DEV_EN                  1               /**< @brief SD 卡 + FATFS 文件系统使能 */
@@ -123,7 +126,7 @@ extern "C" {
 #define APP_SD0_HOTPLUG_EN              1               /**< @brief SD 卡热插拔检测使能 */
 
 /* ── KV 参数库服务 ── */
-#define APP_STORAGE_PARAM_EN            0               /**< @brief 参数持久化使能 */
+#define APP_STORAGE_PARAM_EN            1               /**< @brief 参数持久化使能 */
 #define APP_STORAGE_PARAM_STORE_NAME    "param"         /**< @brief 参数库逻辑名 */
 #define APP_STORAGE_PARAM_PARTITION     "kv"            /**< @brief 参数库存储分区名 */
 

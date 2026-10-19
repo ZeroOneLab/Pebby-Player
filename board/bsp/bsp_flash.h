@@ -1,9 +1,13 @@
 /**
  * @file    bsp_flash.h
- * @brief   BSP 层内部 Flash 接口 —— 扇区信息 + 擦/写/锁
+ * @brief   BSP 层内部 Flash 接口 —— STM32F401RE 扇区信息 + 擦/写/锁
  *
- * STM32F103 高密度（256KB）：擦除页 = 2KB，编程 = 半字（16bit）。
- * 逻辑扇区 = 32KB（16 个擦除页），供 flash_internal 按扇区擦除。
+ * F401RE 内部 Flash 512KB，扇区大小不一致：
+ *   Sector 0~3 = 16KB，Sector 4 = 64KB，Sector 5~7 = 128KB。
+ * 本层只暴露“物理扇区”语义，按扇区擦除；编程支持字节/半字/字。
+ *
+ * 注意：F4 的 ART data cache 不会在 HAL_FLASH_Program() 后自动失效，
+ *       批量编程结束后调用 bsp_flash_flush_cache() 再回读。
  */
 
 #ifndef BSP_FLASH_H
@@ -39,29 +43,36 @@ int bsp_flash_unlock(void);
 int bsp_flash_lock(void);
 
 /**
- * @brief   擦除指定逻辑扇区（32KB）
- * @param   [in] sector_index: 扇区索引（0 ~ sector_count-1）
+ * @brief   擦除指定物理扇区
+ * @param   [in] sector_index: 0 ~ sector_count-1
  * @retval  ERR_OK  成功
  * @retval  ERR_IO  擦除失败
  */
 int bsp_flash_erase_sector(uint8_t sector_index);
 
 /**
- * @brief   按半字编程（地址需 2 字节对齐）
- * @param   [in] addr: Flash 地址
- * @param   [in] data: 16 位数据
+ * @brief   按字节编程（地址任意）
+ * @param   [in] addr: Flash 绝对地址
+ * @param   [in] data: 8 位数据
  * @retval  ERR_OK  成功
  * @retval  ERR_IO  编程失败
+ */
+int bsp_flash_program_byte(uint32_t addr, uint8_t data);
+
+/**
+ * @brief   按半字编程（地址需 2 字节对齐）
  */
 int bsp_flash_program_halfword(uint32_t addr, uint16_t data);
 
 /**
- * @brief   按字编程（内部拆两次半字，地址需 4 字节对齐）
- * @param   [in] addr: Flash 地址
- * @param   [in] data: 32 位数据
- * @retval  ERR_OK  成功
- * @retval  ERR_IO  编程失败
+ * @brief   按字编程（地址需 4 字节对齐）
  */
 int bsp_flash_program_word(uint32_t addr, uint32_t data);
+
+/**
+ * @brief   刷新 ART instruction/data cache
+ * @note    批量编程结束后、回读校验前必须调用。
+ */
+void bsp_flash_flush_cache(void);
 
 #endif /* BSP_FLASH_H */

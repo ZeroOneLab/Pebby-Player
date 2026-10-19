@@ -1,3 +1,5 @@
+# DEPRECATED: F103-era script. Current target is STM32F401RE + HAL; use Keil MDK.
+# Kept only as a historical reference; do not use its F103 startup/include assumptions.
 # Full build + link check using ARM GCC when Keil MDK is unavailable.
 # Compile units are taken from Project.uvprojx so the evidence is same-source as the Keil build.
 # Usage:  powershell -ExecutionPolicy Bypass -File tools\gcc_full_build_check.ps1

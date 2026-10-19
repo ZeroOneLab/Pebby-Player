@@ -7,6 +7,8 @@
 
 #include "app_config.h"
 
+#include "board_config.h"
+
 #include "fs_svc.h"
 #include "fs_vol_svc.h"
 
@@ -129,19 +131,16 @@ static void storage_refresh_sd(void)
     }
 }
 
-/* 填充闪存容量（仅首次；数据来自 Flash 设备注册表） */
+/* 填充闪存容量（仅首次；显示芯片标称容量，KV 区只占其中 32KB） */
 #if APP_FLASH0_DEV_EN
 static void storage_fill_flash(void)
 {
-    flash_dev_t *dev;
-
     if (s_flash_ready) return;
     s_flash_ready = 1;
 
-    dev = flash_dev_registry_get(APP_FLASH0_DEV_NAME);
-    if (dev == NULL) return;
+    if (flash_dev_registry_get(APP_FLASH0_DEV_NAME) == NULL) return;
 
-    fmt_size_kb(dev->info.total_size / 1024u,
+    fmt_size_kb(BOARD_CHIP_FLASH_TOTAL_SIZE / 1024u,
                 g_app_storage_flash_size, sizeof(g_app_storage_flash_size));
 }
 #endif

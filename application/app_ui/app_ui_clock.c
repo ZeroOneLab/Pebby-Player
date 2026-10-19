@@ -2,8 +2,14 @@
 #include "lcd_wegui_config.h"
 #include "lcd_wegui_driver.h"
 
+#include "app_config.h"
+#include "app_ui.h"
 #include "app_ui_menu.h"
 #include "app_ui_clock.h"
+
+#if APP_POWER_EN
+#include "app_power.h"
+#endif
 
 #include "os_svc.h"
 #include "time_svc.h"
@@ -170,6 +176,9 @@ uint8_t app_clock_refresh(uint8_t ui_farmes, uint16_t time_count)
     snprintf(rtc_time_str, sizeof(rtc_time_str), "%04u-%02u-%02u",
              (unsigned)sYear, (unsigned)sMonth, (unsigned)sDay);
     lcd_draw_utf8_string(0, 0, rtc_time_str);
+#if APP_POWER_EN
+    app_ui_draw_power(APP_UI_POWER_X, APP_UI_POWER_Y, app_power_get_percent());
+#endif
 
     switch (sWeekday)
     {

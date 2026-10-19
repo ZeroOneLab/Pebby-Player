@@ -4,6 +4,9 @@
 #include <stdint.h>
 #include "sensor_dev.h"
 
+#define APP_POWER_PERCENT_UNKNOWN   0u    /**< 电量未知或欠压 */
+#define APP_POWER_PERCENT_EXTERNAL  101u  /**< 外部供电 */
+
 /** @brief 启动时绑定由 sensor_svc 采样的 SYS 电压设备。 */
 int app_power_init(sensor_dev_base_t *sensor);
 

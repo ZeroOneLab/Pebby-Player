@@ -10,7 +10,7 @@
 FlashDB 是一个**面向 Flash 的嵌入式 KV 数据库**，本框架用它做**参数持久化**（掉电保存配置）。
 
 - 使用方式：像一张"键值表"，`set(key, value)` 存、`get(key)` 取。
-- 底层介质：**单一 Flash 设备**（`flash0`；当前板为外部 SPI NOR W25Q64，8MB，硬件由 board 选型），逻辑扇区（`sec_size`）= 4KB。
+- 底层介质：**单一 Flash 设备**（`flash0`；当前板为 STM32F401RET6 内部 Flash 512KB，KV 区 32KB），逻辑扇区（`sec_size`）= 16KB。
 - 本框架封装：应用层不直接碰 FlashDB，而是通过 `framework/services/settings` 服务调用。
 
 ---
@@ -22,7 +22,7 @@ NOR Flash 有两个硬性特性，决定了 KV 存储必须用"日志式"方案�
 | 特性 | 说明 |
 |---|---|
 | **编程只能 1→0** | 写入（programming）只能把 bit 从 1 写成 0；想把 0 恢复成 1 只能**整扇区擦除**（擦除后全 `0xFF`） |
-| **擦除有最小单位** | 不能只擦一个字节/一条记录，至少按扇区（4KB）擦 |
+| **擦除有最小单位** | 不能只擦一个字节/一条记录，至少按扇区（16KB）擦 |
 
 所以"原地修改一个旧值"在物理上做不到（改 0 回 1 必须擦整个扇区，代价太大）。于是 FlashDB 采用 **append-only（只追加）** 方案：
 
@@ -147,9 +147,9 @@ GC 后  扇区0: 整扇区擦除 → 全 0xFF（重新可用）
 
 | 参数 | 含义 | 本项目当前值 | 来源 |
 |---|---|---|---|
-| `sec_size` | 每个逻辑扇区大小 | **4KB**（W25Q64 块大小） | FAL 设备 `blk_size`，无需配置 |
-| `max_size` | KVDB 总容量（分区大小） | **256KB** | `APP_FLASH0_KV_SIZE` → FAL 分区 |
-| 扇区数 | `max_size / sec_size` | **64 个** | 由上面两者决定 |
+| `sec_size` | 每个逻辑扇区大小 | **16KB**（F401 内部 Flash 扇区） | FAL 设备 `blk_size`，无需配置 |
+| `max_size` | KVDB 总容量（分区大小） | **32KB** | `APP_FLASH0_KV_SIZE` → FAL 分区 |
+| 扇区数 | `max_size / sec_size` | **2 个** | 由上面两者决定 |
 
 源码依据（`framework/middleware/FlashDB/src/fdb.c`）：
 
@@ -166,19 +166,19 @@ if (db->max_size / db->sec_size < 2)                   // KVDB 至少 2 个扇�
 | 限制 | 值 | 超限后果 |
 |---|---|---|
 | key 名长度 | ≤ 64 字节（`FDB_KV_NAME_MAX`） | 报错拒绝 |
-| 单个 KV（含 key+value+头） | ≤ `max_size`（256KB） | 报错拒绝 |
-| 单个 KV 超过一个扇区 | 走 big KV（连续扇区模式） | 能用但效率低，**建议单值 < 4KB** |
+| 单个 KV（含 key+value+头） | ≤ `max_size`（32KB） | 报错拒绝 |
+| 单个 KV 超过一个扇区 | 走 big KV（连续扇区模式） | 能用但效率低，**建议单值 < 16KB** |
 | 存活数据总量 | ≤ `max_size - sec_size`（留 1 空扇区轮转） | 触发 GC |
 
 ### 5.3 首次格式化耗时（本项目实测调优）
 
 FlashDB 初始化时若发现扇区头无效，会对**整个 KVDB 分区**做全量格式化（逐扇区擦除）。耗时 = 扇区数 × 单扇区擦除时间。
 
-| 分区大小 | 扇区数 | 首启格式化耗时（实测 W25Q64，~84ms/扇区） |
+| 分区大小 | 扇区数 | 首启格式化耗时（F401 内部 Flash，按 20~40ms/16KB 扇区估算） |
 |---|---|---|
-| 1MB（早期值） | 256 | ~21s ❌ |
-| 128KB（历史调优实测） | 32 | ~2~3s |
-| **256KB（当前值）** | **64** | **~5~6s（按 84ms/扇区推算）** ✅ |
+| **32KB（当前值）** | **2** | **~几十 ms** ✅ |
+
+> 旧的 W25Q64（8MB / 4KB 扇区 / 256KB KV）参数已过时，仅保留在 git 历史中。
 
 > 注意：格式化只在**首次**（全新片 / 分区布局变化）发生，之后正常重启不会重复全擦；只有 Keil 下载勾选"全片擦除"才会重新触发。
 
@@ -207,10 +207,10 @@ FlashDB 初始化时若发现扇区头无效，会对**整个 KVDB 分区**做�
 - **分区表**（`fal_cfg.h`，单 Flash 语义，硬件由 board_config.h 选型）：
 
 ```c
-{FAL_PART_MAGIC_WORD, "kv", "flash0", APP_FLASH0_KV_OFFSET, APP_FLASH0_KV_SIZE, 0}
+{FAL_PART_MAGIC_WORD, "kv", "flash0", 0, APP_FLASH0_KV_SIZE, 0}
 ```
 
-- **配置即改 `app_config.h`**：调分区大小/偏移只需改 `APP_FLASH0_KV_SIZE` / `APP_FLASH0_KV_OFFSET`，FlashDB 与 FAL 自动跟随（解耦设计）。
+- **配置入口**：分区地址/大小统一定义在 `board/partition_map.h`，`app_config.h` 的 `APP_FLASH0_KV_SIZE` / `APP_FLASH0_KV_OFFSET` 从它派生；`flash0` 设备只覆盖 KV 区，FAL 分区偏移固定为 0，避免误擦 Boot/App。
 
 - **封装层语义**（`framework/services/settings/`）：
   - `nvs_svc`：store = 一个 KVDB 实例 = 一个 FAL 分区；`nvs_svc_store_open` 幂等
@@ -233,8 +233,8 @@ FlashDB 初始化时若发现扇区头无效，会对**整个 KVDB 分区**做�
 **Q2：FlashDB 会一直擦同一个扇区吗？**
 不会。扇区轮转，写满才滚到下一个；GC 只擦最旧的扇区。
 
-**Q3：所有参数加起来超过 4KB（一个扇区）怎么办？**
-没问题。4KB 只是"扇区"，总容量是 `max_size`（256KB），数据跨扇区存放。真正要管的是：单值别超 4KB、key 名别超 64、存活数据别逼近 256KB。
+**Q3：所有参数加起来超过 16KB（一个扇区）怎么办？**
+没问题。16KB 只是"扇区"，总容量是 `max_size`（32KB），数据跨扇区存放。真正要管的是：单值别超 16KB、key 名别超 64、存活数据别逼近 32KB。
 
 **Q4：每次上电都全擦一遍，慢？**
 不会。全擦只在首次格式化发生；之后重启 FlashDB 能识别扇区头，秒开。

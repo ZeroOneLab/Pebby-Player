@@ -1,53 +1,54 @@
 /**
  * @file    bsp_flash.c
- * @brief   BSP 层内部 Flash 实现（STM32F103 高密度 / 标准外设库）
+ * @brief   BSP 层内部 Flash 实现（STM32F401RE / HAL）
  *
- * F103RC（256KB）：擦除页 = 2KB，编程 = 半字（16bit）。
- * 逻辑扇区 = 32KB（16 个擦除页），供 flash_internal 按扇区擦除。
+ * 物理扇区：
+ *   Sector 0~3 = 16KB，Sector 4 = 64KB，Sector 5~7 = 128KB。
+ * 编程支持字节/半字/字；擦除按物理扇区。
+ *
+ * F4 的 ART data cache 在 HAL_FLASH_Program() 后不会自动失效：
+ * 批量编程结束必须调用 bsp_flash_flush_cache()，否则回读可能拿到旧数据。
  */
 
 #include "bsp_flash.h"
 
-#include "stm32f10x.h"
-#include "stm32f10x_flash.h"
+#include <stddef.h>
+
+#include "stm32f4xx_hal.h"
 #include "error_code.h"
 #include "common.h"
 
-/* ================================================================
- *  扇区表 —— 8 × 32KB（逻辑扇区，供按扇区擦除）
- * ================================================================ */
+#define FLASH_SECTOR_COUNT  8u
 
-#define FLASH_PAGE_SIZE   (2u * 1024u)  /**< 高密度 F103 擦除页（2KB） */
-
-static const bsp_flash_sector_t s_sectors[] = {
-    { 0x08000000u, 32u * 1024u },
-    { 0x08008000u, 32u * 1024u },
-    { 0x08010000u, 32u * 1024u },
-    { 0x08018000u, 32u * 1024u },
-    { 0x08020000u, 32u * 1024u },
-    { 0x08028000u, 32u * 1024u },
-    { 0x08030000u, 32u * 1024u },
-    { 0x08038000u, 32u * 1024u },
+static const bsp_flash_sector_t s_sectors[FLASH_SECTOR_COUNT] = {
+    { 0x08000000u, 16u * 1024u },   /* Sector 0 */
+    { 0x08004000u, 16u * 1024u },   /* Sector 1 */
+    { 0x08008000u, 16u * 1024u },   /* Sector 2 */
+    { 0x0800C000u, 16u * 1024u },   /* Sector 3 */
+    { 0x08010000u, 64u * 1024u },   /* Sector 4 */
+    { 0x08020000u, 128u * 1024u },  /* Sector 5 */
+    { 0x08040000u, 128u * 1024u },  /* Sector 6 */
+    { 0x08060000u, 128u * 1024u },  /* Sector 7 */
 };
 
+#define FLASH_ERROR_FLAGS (FLASH_FLAG_EOP   | FLASH_FLAG_OPERR | \
+                           FLASH_FLAG_WRPERR | FLASH_FLAG_PGAERR | \
+                           FLASH_FLAG_PGPERR | FLASH_FLAG_PGSERR)
+
 /* ================================================================
- *  扇区信息
+ *  扇区 / 芯片属性
  * ================================================================ */
 
 uint8_t bsp_flash_get_sector_count(void)
 {
-    return (uint8_t)ARRAY_SIZE(s_sectors);
+    return (uint8_t)FLASH_SECTOR_COUNT;
 }
 
 const bsp_flash_sector_t *bsp_flash_get_sector_info(uint8_t index)
 {
-    if (index >= ARRAY_SIZE(s_sectors)) return NULL;
+    if (index >= FLASH_SECTOR_COUNT) return NULL;
     return &s_sectors[index];
 }
-
-/* ================================================================
- *  芯片属性
- * ================================================================ */
 
 uint32_t bsp_flash_get_base_addr(void)
 {
@@ -56,65 +57,98 @@ uint32_t bsp_flash_get_base_addr(void)
 
 uint32_t bsp_flash_get_total_size(void)
 {
-    uint32_t total = 0;
-    for (uint8_t i = 0; i < ARRAY_SIZE(s_sectors); i++) {
-        total += s_sectors[i].size;
-    }
-    return total;
+    return 512u * 1024u;
 }
 
 uint32_t bsp_flash_get_write_align(void)
 {
-    return 2u;  /* F103 Flash 半字对齐 */
+    return 1u;   /* F4 支持字节编程 */
 }
 
 /* ================================================================
- *  Flash 操作
+ *  锁
  * ================================================================ */
 
 int bsp_flash_unlock(void)
 {
-    FLASH_Unlock();
+    HAL_FLASH_Unlock();
     return ERR_OK;
 }
 
 int bsp_flash_lock(void)
 {
-    FLASH_Lock();
+    HAL_FLASH_Lock();
     return ERR_OK;
 }
 
+/* ================================================================
+ *  擦除
+ * ================================================================ */
+
 int bsp_flash_erase_sector(uint8_t sector_index)
 {
-    const bsp_flash_sector_t *s;
-    uint32_t page;
+    FLASH_EraseInitTypeDef erase = {0};
+    uint32_t sector_error = 0xFFFFFFFFu;
+    HAL_StatusTypeDef status;
 
-    if (sector_index >= ARRAY_SIZE(s_sectors)) return ERR_PARAM;
+    if (sector_index >= FLASH_SECTOR_COUNT) return ERR_PARAM;
 
-    s = &s_sectors[sector_index];
+    HAL_FLASH_Unlock();
+    __HAL_FLASH_CLEAR_FLAG(FLASH_ERROR_FLAGS);
 
-    /* 逻辑扇区 32KB = 16 个 2KB 擦除页 */
-    for (page = 0; page < s->size; page += FLASH_PAGE_SIZE) {
-        FLASH_ErasePage(s->start_addr + page);
-        if (FLASH_GetStatus() != FLASH_COMPLETE) return ERR_IO;
-    }
+    erase.TypeErase    = FLASH_TYPEERASE_SECTORS;
+    erase.VoltageRange = FLASH_VOLTAGE_RANGE_3;   /* 2.7V ~ 3.6V */
+    erase.Sector       = sector_index;            /* FLASH_SECTOR_0..7 */
+    erase.NbSectors    = 1u;
 
+    status = HAL_FLASHEx_Erase(&erase, &sector_error);
+    HAL_FLASH_Lock();
+
+    /* HAL_FLASHEx_Erase 内部会 flush cache，这里再刷一次作为契约保证 */
+    bsp_flash_flush_cache();
+
+    if (status != HAL_OK || sector_error != 0xFFFFFFFFu) return ERR_IO;
     return ERR_OK;
+}
+
+/* ================================================================
+ *  编程
+ * ================================================================ */
+
+static int flash_program(uint32_t type, uint32_t addr, uint64_t data)
+{
+    HAL_StatusTypeDef status;
+
+    HAL_FLASH_Unlock();
+    __HAL_FLASH_CLEAR_FLAG(FLASH_ERROR_FLAGS);
+    status = HAL_FLASH_Program(type, addr, data);
+    HAL_FLASH_Lock();
+
+    return (status == HAL_OK) ? ERR_OK : ERR_IO;
+}
+
+int bsp_flash_program_byte(uint32_t addr, uint8_t data)
+{
+    return flash_program(FLASH_TYPEPROGRAM_BYTE, addr, (uint64_t)data);
 }
 
 int bsp_flash_program_halfword(uint32_t addr, uint16_t data)
 {
     if (addr & 0x1u) return ERR_PARAM;
-
-    FLASH_ProgramHalfWord(addr, data);
-    return (FLASH_GetStatus() == FLASH_COMPLETE) ? ERR_OK : ERR_IO;
+    return flash_program(FLASH_TYPEPROGRAM_HALFWORD, addr, (uint64_t)data);
 }
 
 int bsp_flash_program_word(uint32_t addr, uint32_t data)
 {
     if (addr & 0x3u) return ERR_PARAM;
+    return flash_program(FLASH_TYPEPROGRAM_WORD, addr, (uint64_t)data);
+}
 
-    if (bsp_flash_program_halfword(addr, (uint16_t)(data & 0xFFFFu)) != ERR_OK)
-        return ERR_IO;
-    return bsp_flash_program_halfword(addr + 2u, (uint16_t)(data >> 16));
+/* ================================================================
+ *  Cache
+ * ================================================================ */
+
+void bsp_flash_flush_cache(void)
+{
+    FLASH_FlushCaches();
 }

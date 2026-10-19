@@ -54,8 +54,8 @@ static int erase(long offset, size_t size)
 
 const struct fal_flash_dev fal_flash0 = {
     .name       = APP_FLASH0_DEV_NAME,
-    .addr       = BOARD_FLASH_BASE_ADDR,
-    .len        = BOARD_FLASH_TOTAL_SIZE,
+    .addr       = FLASH_KV_START,       /* 设备只暴露 KV 区，防止误擦 Boot/App */
+    .len        = FLASH_KV_SIZE,
     .blk_size   = BOARD_FLASH_ERASE_GRAN,
     .ops        = { init, read, write, erase },
     .write_gran = BOARD_FLASH_WRITE_GRAN,

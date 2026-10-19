@@ -56,7 +56,7 @@ int app_power_update(void)
     if (external != s_external) s_filtered_mv = 0u;
     s_external = external;
     if (external) {
-        s_percent = 101u;
+        s_percent = APP_POWER_PERCENT_EXTERNAL;
         s_low_voltage = 0u;
         return ERR_OK;
     }

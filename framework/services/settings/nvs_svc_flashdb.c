@@ -37,19 +37,26 @@ static nvs_store_t *s_default_store;   /**< 第一个打开的 store       */
 static nvs_store_t *s_store_list;      /**< 全部 store 链表头       */
 
 /* ================================================================
- *  FlashDB 锁回调（临界区保护 Flash 操作不被中断打断）
+ *  FlashDB 锁回调（复用 store 的递归互斥锁）
+ *
+ * 不使用 taskENTER_CRITICAL：擦 16KB 扇区可能几十毫秒，关中断会
+ * 拖住 SysTick / 音频中断。这里只串行化 FlashDB 访问任务。
  * ================================================================ */
 
 static void nvs_lock(fdb_db_t db)
 {
-    UNUSED(db);
-    os_svc_enter_critical();
+    nvs_store_t *store = (nvs_store_t *)db->user_data;
+    if (store && store->mutex) {
+        os_svc_mutex_lock_recursive(store->mutex, OS_WAIT_FOREVER);
+    }
 }
 
 static void nvs_unlock(fdb_db_t db)
 {
-    UNUSED(db);
-    os_svc_exit_critical();
+    nvs_store_t *store = (nvs_store_t *)db->user_data;
+    if (store && store->mutex) {
+        os_svc_mutex_unlock_recursive(store->mutex);
+    }
 }
 
 /* ================================================================
@@ -112,7 +119,8 @@ nvs_store_t *nvs_svc_store_open(const char *db_name, const char *partition)
     fdb_kvdb_control(&store->kvdb, FDB_KVDB_CTRL_SET_LOCK,   (void *)nvs_lock);
     fdb_kvdb_control(&store->kvdb, FDB_KVDB_CTRL_SET_UNLOCK, (void *)nvs_unlock);
 
-    ferr = fdb_kvdb_init(&store->kvdb, db_name, partition, NULL, NULL);
+    /* user_data 指向 store，锁回调据此复用 store->mutex */
+    ferr = fdb_kvdb_init(&store->kvdb, db_name, partition, NULL, store);
     if (ferr != FDB_NO_ERR) {
         LOG_E("nvs_svc_store_open: kvdb init \"%s\" failed (%d)", db_name, (int)ferr);
         os_svc_mutex_delete(store->mutex);

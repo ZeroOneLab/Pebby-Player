@@ -19,15 +19,66 @@
 #include "app_ui_player.h"
 #endif
 
+#if APP_POWER_EN
+#include "app_power.h"
+#endif
+
 #if APP_STORAGE_PARAM_EN
 #include "app_settings_ui.h"
 #endif
 
 /* ================================================================
+ *  顶部电源状态（播放页 / 时钟页共用）
+ * ================================================================ */
+
+#if APP_POWER_EN
+#define APP_UI_BATTERY_SEGMENTS  10u  /**< 电池可用填充格数 */
+#define APP_UI_PERCENT_MAX       100u /**< 百分比上限 */
+
+static const uint8_t s_image_battery[] = {
+    0x00,0xFF,0x81,0x81,0x81,0x81,0x81,0x81,0x81,0x81,0x81,0x81,0x81,0xFF,0x1C,0x00,
+};
+
+static const uint8_t s_image_battery_unknown[] = {
+    0x02,0x01,0x29,0x05,0x02,
+};
+#endif
+
+void app_ui_draw_power(int16_t x, int16_t y, uint8_t percent)
+{
+#if APP_POWER_EN
+    uint8_t width;
+
+    lcd_set_driver_mode(write_1);
+    if (percent == APP_POWER_PERCENT_EXTERNAL) {
+        /* EXT 为 6×12 文本，向上对齐到页面文本基线 */
+        lcd_draw_utf8_string((int16_t)(x - 2), (int16_t)(y - 2), "EXT");
+        return;
+    }
+
+    lcd_draw_bitmap(x, y, 16, 8, s_image_battery);
+    if (percent == APP_POWER_PERCENT_UNKNOWN) {
+        lcd_draw_bitmap((int16_t)(x + 5), (int16_t)(y + 1), 5, 6,
+                        s_image_battery_unknown);
+        return;
+    }
+
+    width = (uint8_t)((percent * APP_UI_BATTERY_SEGMENTS +
+                       APP_UI_PERCENT_MAX - 1u) / APP_UI_PERCENT_MAX);
+    lcd_fill_box((int16_t)(x + 3), (int16_t)(y + 2),
+                 (int16_t)(x + 2 + width), (int16_t)(y + 5));
+#else
+    (void)x;
+    (void)y;
+    (void)percent;
+#endif
+}
+
+/* ================================================================
  *  UI 任务
  * ================================================================ */
 
-#define UI_TASK_STACK_WORDS  384u  /**< UI 任务栈（字） */
+#define UI_TASK_STACK_WORDS  384u /**< UI 任务栈（字） */
 
 static void app_ui_program_key(uint8_t key, Key_return_t ev);
 

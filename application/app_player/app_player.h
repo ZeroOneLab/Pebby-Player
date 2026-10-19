@@ -103,6 +103,13 @@ int app_player_seek(uint32_t track_id, uint32_t position_ms);
 int app_player_set_volume(uint8_t volume);
 
 /**
+ * @brief   读取当前逻辑音量
+ * @param   [out] volume: 音量（0~33）
+ * @retval  ERR_OK 成功；ERR_PARAM 输出参数为空；ERR_NOT_READY 尚未初始化
+ */
+int app_player_get_volume(uint8_t *volume);
+
+/**
  * @brief   复制播放状态，不暴露内部对象
  * @param   [out] snapshot: 状态副本
  * @retval  ERR_OK 成功；ERR_PARAM 输出参数为空；ERR_NOT_READY 尚未初始化

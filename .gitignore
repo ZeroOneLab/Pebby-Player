@@ -4,3 +4,10 @@ build/output/*
 build/listing/*
 !build/output/.gitkeep
 !build/listing/.gitkeep
+
+# Local generated update image
+tools/UPDATE.BIN
+
+# Keil per-user debug/layout files
+bootloader/MDK-ARM/DebugConfig/
+bootloader/MDK-ARM/*.uvguix.*

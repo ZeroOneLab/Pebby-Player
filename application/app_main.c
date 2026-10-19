@@ -17,6 +17,9 @@
 #if APP_POWER_EN
 #include "app_power.h"
 #endif
+#if APP_STORAGE_PARAM_EN
+#include "app_settings_player.h"
+#endif
 
 
 /* 服务层 */
@@ -133,7 +136,8 @@ static es8388_t         s_codec;
 #if BOARD_FLASH_INTERNAL_EN
 #include "flash_internal.h"
 static flash_internal_t s_flash0;
-#define APP_FLASH0_CREATE()  flash_internal_create(&s_flash0, APP_FLASH0_DEV_NAME)
+#define APP_FLASH0_CREATE()  flash_internal_create_region(&s_flash0, APP_FLASH0_DEV_NAME, \
+                                                          APP_FLASH0_KV_BASE, APP_FLASH0_KV_SIZE)
 #endif
 #endif
 
@@ -297,6 +301,9 @@ static void app_main_task(void *arg)
         int rc = audio_svc_init();
         if (rc == ERR_OK) rc = app_player_init(&s_codec.base, APP_SD0_DRIVE);
         if (rc != ERR_OK) LOG_E("[BOOT] player init failed: %d", rc);
+#if APP_STORAGE_PARAM_EN
+        else app_settings_player_init();
+#endif
     }
 #endif
 
@@ -399,7 +406,7 @@ static void app_main_task(void *arg)
         if ((s_tick % APP_SENSOR_VBAT_PERIOD_MS) == 0u) app_power_update();
         if ((s_tick % 10000u) == 0u) {
             uint8_t percent = app_power_get_percent();
-            if (percent == 101u) LOG_I("[POWER] external");
+            if (percent == APP_POWER_PERCENT_EXTERNAL) LOG_I("[POWER] external");
             else if (percent) LOG_I("[POWER] battery=%u%%", (unsigned)percent);
             else LOG_W("[POWER] voltage unavailable or below discharge limit");
         }

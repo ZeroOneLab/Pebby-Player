@@ -26,8 +26,9 @@ extern const struct fal_flash_dev fal_flash0;
 #ifdef FAL_PART_HAS_TABLE_CFG
 
 #if APP_FLASH0_DEV_EN
+/* flash0 设备本身只覆盖 KV 区，因此分区偏移固定为 0 */
 #define FAL_PART_TABLE              { { FAL_PART_MAGIC_WORD, APP_STORAGE_PARAM_PARTITION, APP_FLASH0_DEV_NAME, \
-                                        APP_FLASH0_KV_OFFSET, APP_FLASH0_KV_SIZE, 0 }, }
+                                        0, APP_FLASH0_KV_SIZE, 0 }, }
 #else
 #define FAL_PART_TABLE              { 0 }
 #endif
