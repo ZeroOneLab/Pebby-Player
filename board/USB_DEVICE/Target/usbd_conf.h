@@ -1,0 +1,42 @@
+/**
+ * @file    usbd_conf.h
+ * @brief   ST USB Device v2.11.6 配置；仅启用 FS CDC，沿用现有 HAL 与时基。
+ * @note    上游 Core/Class 保持原样；许可证见组件根目录 LICENSE.md。
+ */
+#ifndef USBD_CONF_H
+#define USBD_CONF_H
+#include <stdint.h>
+#include <string.h>
+#include "stm32f4xx_hal.h"
+
+#define USBD_MAX_NUM_INTERFACES       2U
+#define USBD_MAX_NUM_CONFIGURATION    1U
+#define USBD_MAX_SUPPORTED_CLASS      1U
+#define USBD_MAX_STR_DESC_SIZ         128U
+/* 电池可独立供电；不能据此假定已完成 VBUS 接入合规验证。 */
+#define USBD_SELF_POWERED             1U
+#define USBD_DEBUG_LEVEL              0U
+#define USBD_LPM_ENABLED              0U
+#define USBD_SUPPORT_USER_STRING_DESC 0U
+#define USBD_CLASS_USER_STRING_DESC   0U
+#define USBD_CLASS_BOS_ENABLED        0U
+#define USBD_USER_REGISTER_CALLBACK   0U
+#define USBD_CDC_INTERVAL             2000U
+#define USBD_MAX_POWER                250U
+
+/* CDC 队列容量，单位为字节；须为 2 的幂且至少容纳一个 FS 包。 */
+#define USBD_CDC_TX_BUFFER_SIZE       256U
+#define USBD_CDC_RX_BUFFER_SIZE       256U
+
+/* 单 CDC 类的静态内存池；枚举发生在 ISR，不使用 RTOS/C 堆。 */
+void *usb_device_static_alloc(uint32_t size);
+void usb_device_static_free(void *ptr);
+#define USBD_malloc usb_device_static_alloc
+#define USBD_free   usb_device_static_free
+#define USBD_memset memset
+#define USBD_memcpy memcpy
+#define USBD_Delay  HAL_Delay
+#define USBD_UsrLog(...) ((void)0)
+#define USBD_ErrLog(...) ((void)0)
+#define USBD_DbgLog(...) ((void)0)
+#endif /* USBD_CONF_H */

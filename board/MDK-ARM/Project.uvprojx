@@ -339,7 +339,7 @@
               <MiscControls>--no-multibyte-chars --split_sections -Ospace</MiscControls>
               <Define>USE_HAL_DRIVER,STM32F401xE</Define>
               <Undefine></Undefine>
-              <IncludePath>..\..\application;..\..\application\app_settings;..\..\application\app_ui;..\..\board;..\..\board\bsp;..\stm32f4xx_hal\CMSIS\Device\ST\STM32F4xx\Include;..\stm32f4xx_hal\CMSIS\Include;..\stm32f4xx_hal\STM32F4xx_HAL_Driver\Inc;..\..\framework\include;..\..\framework\drivers\audio;..\..\framework\drivers\audio\es8388;..\..\framework\drivers\hmi\key;..\..\framework\drivers\sensor;..\..\framework\drivers\sensor\adc_voltage;..\..\framework\drivers\storage\flash;..\..\framework\drivers\storage\flash\flash_internal;..\..\framework\drivers\storage\sd;..\..\framework\drivers\storage\sd\sd_sdio;..\..\framework\middleware\EasyLogger\easylogger\inc;..\..\framework\middleware\FATFS;..\..\framework\middleware\FATFS\source;..\..\framework\middleware\FreeRTOS\include;..\..\framework\middleware\FreeRTOS\portable\RVDS\ARM_CM4F;..\..\framework\middleware\FlashDB\inc;..\..\framework\middleware\FlashDB\port\fal\inc;..\..\framework\middleware\FlashDB\port\fal\samples\porting;..\..\framework\middleware\letter-shell\src;..\..\framework\middleware\swi2c;..\..\framework\middleware\WeGui_RGB\Lcd_Driver;..\..\framework\middleware\WeGui_RGB\Lcd_Port;..\..\framework\middleware\WeGui_RGB\Lcd_WeGui;..\..\framework\services\event;..\..\framework\services\fs;..\..\framework\services\log;..\..\framework\services\settings;..\..\framework\services\os;..\..\framework\services\sensor;..\..\framework\services\shell;..\..\framework\services\time;..\..\framework\services\wdt;..\..\application\app_power;..\..\application\app_player;..\..\framework\services\audio;..\..\framework\middleware\helix\pub;..\..\framework\middleware\helix\real</IncludePath>
+              <IncludePath>..\..\application;..\..\application\app_settings;..\..\application\app_ui;..\..\board;..\..\board\bsp;..\stm32f4xx_hal\CMSIS\Device\ST\STM32F4xx\Include;..\stm32f4xx_hal\CMSIS\Include;..\stm32f4xx_hal\STM32F4xx_HAL_Driver\Inc;..\..\framework\include;..\..\framework\drivers\audio;..\..\framework\drivers\audio\es8388;..\..\framework\drivers\hmi\key;..\..\framework\drivers\sensor;..\..\framework\drivers\sensor\adc_voltage;..\..\framework\drivers\storage\flash;..\..\framework\drivers\storage\flash\flash_internal;..\..\framework\drivers\storage\sd;..\..\framework\drivers\storage\sd\sd_sdio;..\..\framework\middleware\EasyLogger\easylogger\inc;..\..\framework\middleware\FATFS;..\..\framework\middleware\FATFS\source;..\..\framework\middleware\FreeRTOS\include;..\..\framework\middleware\FreeRTOS\portable\RVDS\ARM_CM4F;..\..\framework\middleware\FlashDB\inc;..\..\framework\middleware\FlashDB\port\fal\inc;..\..\framework\middleware\FlashDB\port\fal\samples\porting;..\..\framework\middleware\letter-shell\src;..\..\framework\middleware\swi2c;..\..\framework\middleware\WeGui_RGB\Lcd_Driver;..\..\framework\middleware\WeGui_RGB\Lcd_Port;..\..\framework\middleware\WeGui_RGB\Lcd_WeGui;..\..\framework\services\event;..\..\framework\services\fs;..\..\framework\services\log;..\..\framework\services\settings;..\..\framework\services\os;..\..\framework\services\sensor;..\..\framework\services\shell;..\..\framework\services\time;..\..\framework\services\wdt;..\..\application\app_power;..\..\application\app_player;..\..\framework\services\audio;..\..\framework\middleware\helix\pub;..\..\framework\middleware\helix\real;..\..\framework\middleware\STM32_USB_Device\Core\Inc;..\..\framework\middleware\STM32_USB_Device\Class\CDC\Inc;..\USB_DEVICE\App;..\USB_DEVICE\Target</IncludePath>
             </VariousControls>
           </Cads>
           <Aads>
@@ -874,6 +874,11 @@
               <FilePath>..\..\board\bsp\bsp_spi.c</FilePath>
             </File>
             <File>
+              <FileName>bsp_wdg.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\board\bsp\bsp_wdg.c</FilePath>
+            </File>
+            <File>
               <FileName>bsp_system.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\..\board\bsp\bsp_system.c</FilePath>
@@ -897,6 +902,11 @@
               <FileName>bsp_i2s.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\bsp\bsp_i2s.c</FilePath>
+            </File>
+            <File>
+              <FileName>bsp_usb.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\bsp\bsp_usb.c</FilePath>
             </File>
           </Files>
         </Group>
@@ -2489,7 +2499,7 @@
               <RVCTZI>0</RVCTZI>
               <RVCTOtherData>0</RVCTOtherData>
               <ModuleSelection>0</ModuleSelection>
-              <IncludeInBuild>0</IncludeInBuild>
+              <IncludeInBuild>1</IncludeInBuild>
               <AlwaysBuild>2</AlwaysBuild>
               <GenerateAssemblyFile>2</GenerateAssemblyFile>
               <AssembleAssemblyFile>2</AssembleAssemblyFile>
@@ -2561,6 +2571,41 @@
               <FileName>wdt_svc.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\..\framework\services\wdt\wdt_svc.h</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>board/USB_DEVICE/App</GroupName>
+          <Files>
+            <File>
+              <FileName>usb_device.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\USB_DEVICE\App\usb_device.c</FilePath>
+            </File>
+            <File>
+              <FileName>usbd_desc.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\USB_DEVICE\App\usbd_desc.c</FilePath>
+            </File>
+            <File>
+              <FileName>usbd_cdc_if.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\USB_DEVICE\App\usbd_cdc_if.c</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>board/USB_DEVICE/Target</GroupName>
+          <Files>
+            <File>
+              <FileName>usbd_conf.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\USB_DEVICE\Target\usbd_conf.c</FilePath>
+            </File>
+            <File>
+              <FileName>usbd_sources.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\USB_DEVICE\Target\usbd_sources.c</FilePath>
             </File>
           </Files>
         </Group>

@@ -2,7 +2,7 @@
  * @file    usb_msc_svc.h
  * @brief   USB MSC 服务接口（策略层）—— 主机接入自动接管 / 拔出自动归还
  *
- * 功能模块（由应用层按 APP_USB_MSC_EN 组装）：USB 设备常驻上电由 usb_svc 完成，
+ * 功能模块（由应用层按 APP_USB_MSC_EN 组装）：USB 设备常驻上电由 usb_device 完成，
  * 本服务在其上管理 MSC 介质归属——主机枚举（总线复位）后自动让出板端卷、
  * 由 USB 主机独占介质；总线挂起（拔线）后自动归还并恢复板端文件系统挂载。
  * 主机弹出介质（SCSI 弹出）后立即归还，并对该次连接保持“无介质”应答，
@@ -12,7 +12,7 @@
  * 裁剪：本文件属 MSC 功能模块，整体由 APP_USB_MSC_EN 包裹（=0 时编译为空单元）。
  *
  * 使用示例：
- *   usb_msc_svc_init();          // 设备（usb_svc）上电后初始化
+ *   usb_msc_svc_init();          // 设备（usb_device）上电后初始化
  *   usb_msc_svc_start();         // U 盘模式开：允许主机接管介质
  *   usb_msc_svc_stop();          // U 盘模式关：归还介质
  */

@@ -14,14 +14,14 @@
 #include "board_config.h"
 
 /* 固件标识 */
-#define APP_FIRMWARE_VERSION            "0.0.7"
+#define APP_FIRMWARE_VERSION            "0.0.8"
 #define APP_PRODUCT_MODEL               "Pebby-Player"
 
 /* 通用基础功能 */
 #define APP_LOG_EN                      1               /**< 日志运行开关，不等同于编译移除日志调用 */
 #define APP_EVENT_EN                    1
 #define APP_SHELL_EN                    1
-#define APP_WDT_EN                      0               /**< 预留；当前 F401 目标尚未接入看门狗 */
+#define APP_WDT_EN                      1               /**< 独立喂狗任务；业务监督通过注册显式接入 */
 #define APP_IDLE_LOW_POWER_EN           0               /**< 预留；DWT 时基尚无睡眠补偿 */
 
 /* 时间服务 */
@@ -92,18 +92,19 @@
 #define APP_STORAGE_PARAM_STORE_NAME    "param"
 #define APP_STORAGE_PARAM_PARTITION     "kv"
 
-/* USB 功能入口保留；当前 F401 工程尚未接入对应 BSP 和服务。 */
+/* USB 功能 */
 #define APP_USB_EN                      (APP_USB_MSC_EN || APP_USB_VCP_EN)
 #define APP_USB_MSC_EN                  (APP_USB_MSC_SD_EN)
+#define APP_USB_VCP_EN                  (APP_LOG_USB_CDC_EN || APP_SHELL_USB_CDC_EN)
 #define APP_USB_MSC_SD_EN               0
-#define APP_USB_VCP_EN                  0
+#define APP_LOG_USB_CDC_EN              (APP_LOG_EN     && 1)
+#define APP_SHELL_USB_CDC_EN            (APP_SHELL_EN   && 1)
+#define APP_USB_BOOT_WAIT_MS            3000u           /**< 开机 USB 等待日志时间；不可以设置0 */
+#define APP_SHELL_USB_WRITE_TIMEOUT_MS  50u             /**< 单次输出等锁、等队列的总预算 */
 
 /* 当前目标支持边界 */
-#if APP_WDT_EN
-#error "Watchdog BSP and build integration are required before enabling APP_WDT_EN"
-#endif
-#if APP_USB_EN
-#error "USB support is reserved but not integrated in the current F401 target"
+#if APP_USB_MSC_EN
+#error "USB MSC is reserved but not integrated in the current F401 target"
 #endif
 #if APP_IDLE_LOW_POWER_EN
 #error "DWT timekeeping needs sleep compensation before enabling APP_IDLE_LOW_POWER_EN"

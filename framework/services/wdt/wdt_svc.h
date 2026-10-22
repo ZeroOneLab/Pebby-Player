@@ -1,17 +1,10 @@
 /**
  * @file    wdt_svc.h
- * @brief   独立看门狗服务 —— IWDG 硬件初始化 + 监督式喂狗任务
+ * @brief   独立看门狗服务 —— 硬件启动、周期喂狗与可选任务监督
  *
- * 职责：
- *   - 启动 IWDG 硬件（超时后不可软件停止）
- *   - 创建 OS 任务，按 bsp 查询超时的一半间隔喂狗
- *   - 监督式喂狗：注册任务须在各自期限内签到，全部按期才喂狗；
- *     未注册任何任务时保持无条件喂狗
- *
- * 安全设计：
- *   - OS_PRIO_NORMAL，与其他业务任务同级
- *   - 任一注册任务超期 → 停止喂狗 → 硬件复位，复位原因日志可定位任务
- *   - IWDG 一旦启动无法软件停止，超时 → 硬件复位 → Bootloader 接管
+ * 无注册任务时由 OS_PRIO_NORMAL 的喂狗任务自行续期，不检查业务任务进度。
+ * 注册任务后，全部未超期才喂狗；判定任一超期后锁存停喂，直到硬件复位。
+ * 超期任务名仅作复位前尽力日志，不跨复位保存。
  */
 
 #ifndef WDT_SVC_H
@@ -20,32 +13,44 @@
 #include <stdint.h>
 
 /**
- * @brief   初始化看门狗服务：启动 IWDG + 创建喂狗任务
+ * @brief   启动独立看门狗并创建周期喂狗任务
  * @param   无
- * @retval  ERR_OK:      成功
- * @retval  ERR_PARAM:   看门狗超时配置错误
- * @retval  ERR_NO_MEM:  任务创建失败
- * @note    重复调用安全。IWDG 一旦启动无法软件停止，仅应在系统初始化早期调用一次。
+ * @retval  ERR_OK             硬件启动及任务创建成功
+ * @retval  ERR_PARAM          看门狗超时预算不足
+ * @retval  ERR_NO_MEM         喂狗任务创建失败
+ * @retval  ERR_WRONG_CONTEXT  从中断调用
+ * @retval  其他               BSP 返回的错误码
+ * @note    由单一启动任务在调度器运行后调用，不支持并行初始化。
+ *          成功后重复调用安全；硬件启动尝试后失败不再重试，返回原错误。
+ *          失败时 IWDG 可能已经启动且不可停止，调用方须终止正常启动，
+ *          不能忽略错误继续运行。初始化前的引导过程不在保护范围内。
  */
 int wdt_svc_init(void);
 
 /**
- * @brief   注册一个需要监督的任务
- * @param   [in]  name:       任务名（静态字符串，仅引用不复制，用于超期日志）
- * @param   [in]  timeout_ms: 签到期限（任务须在期限内至少调用一次签到）
- * @param   [out] out_id:     注册句柄（供签到使用）
- * @retval  ERR_OK       成功
- * @retval  ERR_PARAM    参数无效（name 为空 / 期限为 0 / 输出指针为空）
- * @retval  ERR_FULL     注册表已满
- * @note    建议在任务创建前（初始化期）注册；注册即开始计时，首个期限自注册时刻起算。
+ * @brief   注册一个需要监督的任务（可选）
+ * @param   [in]  name:       静态任务名，服务仅引用不复制
+ * @param   [in]  timeout_ms: 签到期限（ms，非零）
+ * @param   [out] out_id:     注册句柄，失败时不写入
+ * @retval  ERR_OK             成功
+ * @retval  ERR_PARAM          参数无效
+ * @retval  ERR_FULL           注册表已满
+ * @retval  ERR_NOT_READY      已锁存停喂
+ * @retval  ERR_WRONG_CONTEXT  从中断调用
+ * @note    仅任务上下文；注册即开始计时，首个期限自注册时刻起算。
+ *          可在服务初始化前注册。注册持续到复位，不支持注销；不要注册
+ *          可正常永久阻塞或主动退出的任务，除非调用方已安排完整签到生命周期。
  */
 int wdt_svc_register(const char *name, uint32_t timeout_ms, uint8_t *out_id);
 
 /**
- * @brief   任务签到（在自身期限内周期调用）
+ * @brief   任务签到，刷新自身期限起点
  * @param   [in] id: 注册句柄
- * @retval  ERR_OK       成功
- * @retval  ERR_PARAM    句柄无效
+ * @retval  ERR_OK             成功
+ * @retval  ERR_PARAM          句柄无效
+ * @retval  ERR_NOT_READY      已判定超期并锁存停喂，签到不能解除
+ * @retval  ERR_WRONG_CONTEXT  从中断调用
+ * @note    仅任务上下文；期限由监督任务按喂狗周期检查，不是精确复位时刻。
  */
 int wdt_svc_checkin(uint8_t id);
 

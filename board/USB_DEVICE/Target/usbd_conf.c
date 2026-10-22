@@ -1,0 +1,192 @@
+/**
+ * @file    usbd_conf.c
+ * @brief   ST USB Device 与 STM32F4 HAL PCD 的 LL/中断适配。
+ * @note    不切系统时钟、不进睡眠、不在 ISR 输出日志。FS FIFO 共使用 256 words。
+ */
+#include "app_config.h"
+#if APP_USB_EN
+#include "usb_device.h"
+#include "usbd_cdc_if.h"
+#include "bsp_usb.h"
+
+static PCD_HandleTypeDef s_pcd;
+static uint8_t s_hw_prepared;
+static uint8_t s_pcd_initialized;
+static uint8_t s_pool_used;
+static uint32_t s_class_pool[(sizeof(USBD_CDC_HandleTypeDef) + 3u) / 4u];
+
+void *usb_device_static_alloc(uint32_t size)
+{
+    if (s_pool_used || size > sizeof(s_class_pool)) return NULL;
+    s_pool_used = 1u;
+    return s_class_pool;
+}
+
+void usb_device_static_free(void *ptr)
+{
+    if (ptr == s_class_pool) s_pool_used = 0u;
+}
+
+static USBD_StatusTypeDef usb_ll_result(HAL_StatusTypeDef ret)
+{
+    if (ret == HAL_OK) return USBD_OK;
+    /* 上游若忽略 LL 返回值，服务仍不能把失败报告成可用。复位后再恢复。 */
+    usb_device_record_error();
+    return USBD_FAIL;
+}
+
+USBD_StatusTypeDef USBD_LL_Init(USBD_HandleTypeDef *pdev)
+{
+    int ret;
+    memset(&s_pcd, 0, sizeof(s_pcd));
+    s_pcd.Instance = USB_OTG_FS;
+    s_pcd.Init.dev_endpoints = 4u;
+    s_pcd.Init.speed = PCD_SPEED_FULL;
+    s_pcd.Init.dma_enable = DISABLE;
+    s_pcd.Init.phy_itface = PCD_PHY_EMBEDDED;
+    s_pcd.Init.Sof_enable = DISABLE;
+    s_pcd.Init.low_power_enable = DISABLE;
+    s_pcd.Init.lpm_enable = DISABLE;
+    s_pcd.Init.vbus_sensing_enable = DISABLE;
+    s_pcd.Init.use_dedicated_ep1 = DISABLE;
+    s_pcd.pData = pdev;
+    pdev->pData = &s_pcd;
+
+    ret = bsp_usb_init();
+    if (ret != ERR_OK && ret != ERR_BUSY) return USBD_FAIL;
+    s_hw_prepared = 1u;
+    if (HAL_PCD_Init(&s_pcd) != HAL_OK) return USBD_FAIL;
+    s_pcd_initialized = 1u;
+    /* RX=128、EP0 IN=64、CDC bulk IN=48、notification IN=16。 */
+    if (HAL_PCDEx_SetRxFiFo(&s_pcd, 128u) != HAL_OK ||
+        HAL_PCDEx_SetTxFiFo(&s_pcd, 0u, 64u) != HAL_OK ||
+        HAL_PCDEx_SetTxFiFo(&s_pcd, 1u, 48u) != HAL_OK ||
+        HAL_PCDEx_SetTxFiFo(&s_pcd, 2u, 16u) != HAL_OK)
+        return USBD_FAIL;
+    return USBD_OK;
+}
+
+USBD_StatusTypeDef USBD_LL_DeInit(USBD_HandleTypeDef *pdev)
+{
+    HAL_StatusTypeDef ret = HAL_OK;
+    (void)pdev;
+    if (s_hw_prepared) {
+        HAL_NVIC_DisableIRQ(OTG_FS_IRQn);
+        /* Init 失败也可能留下使能的控制器，不能只释放引脚。 */
+        if (s_pcd.Instance != NULL) ret = HAL_PCD_DeInit(&s_pcd);
+        bsp_usb_deinit();
+    }
+    s_pcd_initialized = 0u;
+    s_hw_prepared = 0u;
+    s_pool_used = 0u;
+    return ret == HAL_OK ? USBD_OK : USBD_FAIL;
+}
+
+USBD_StatusTypeDef USBD_LL_Start(USBD_HandleTypeDef *pdev)
+{
+    (void)pdev;
+    return usb_ll_result(HAL_PCD_Start(&s_pcd));
+}
+USBD_StatusTypeDef USBD_LL_Stop(USBD_HandleTypeDef *pdev)
+{
+    (void)pdev;
+    return s_pcd_initialized ? usb_ll_result(HAL_PCD_Stop(&s_pcd)) : USBD_OK;
+}
+USBD_StatusTypeDef USBD_LL_OpenEP(USBD_HandleTypeDef *pdev, uint8_t addr, uint8_t type, uint16_t mps)
+{
+    (void)pdev;
+    return usb_ll_result(HAL_PCD_EP_Open(&s_pcd, addr, mps, type));
+}
+USBD_StatusTypeDef USBD_LL_CloseEP(USBD_HandleTypeDef *pdev, uint8_t addr)
+{
+    (void)pdev;
+    return s_pcd_initialized ? usb_ll_result(HAL_PCD_EP_Close(&s_pcd, addr)) : USBD_OK;
+}
+USBD_StatusTypeDef USBD_LL_FlushEP(USBD_HandleTypeDef *pdev, uint8_t addr)
+{
+    (void)pdev;
+    return usb_ll_result(HAL_PCD_EP_Flush(&s_pcd, addr));
+}
+USBD_StatusTypeDef USBD_LL_StallEP(USBD_HandleTypeDef *pdev, uint8_t addr)
+{
+    (void)pdev;
+    return usb_ll_result(HAL_PCD_EP_SetStall(&s_pcd, addr));
+}
+USBD_StatusTypeDef USBD_LL_ClearStallEP(USBD_HandleTypeDef *pdev, uint8_t addr)
+{
+    (void)pdev;
+    return usb_ll_result(HAL_PCD_EP_ClrStall(&s_pcd, addr));
+}
+uint8_t USBD_LL_IsStallEP(USBD_HandleTypeDef *pdev, uint8_t addr)
+{
+    (void)pdev;
+    return (addr & 0x80u) ? s_pcd.IN_ep[addr & 0x7fu].is_stall :
+                            s_pcd.OUT_ep[addr & 0x7fu].is_stall;
+}
+USBD_StatusTypeDef USBD_LL_SetUSBAddress(USBD_HandleTypeDef *pdev, uint8_t addr)
+{
+    (void)pdev;
+    return usb_ll_result(HAL_PCD_SetAddress(&s_pcd, addr));
+}
+USBD_StatusTypeDef USBD_LL_Transmit(USBD_HandleTypeDef *pdev, uint8_t addr, uint8_t *buf, uint32_t size)
+{
+    (void)pdev;
+    return usb_ll_result(HAL_PCD_EP_Transmit(&s_pcd, addr, buf, size));
+}
+USBD_StatusTypeDef USBD_LL_PrepareReceive(USBD_HandleTypeDef *pdev, uint8_t addr, uint8_t *buf, uint32_t size)
+{
+    (void)pdev;
+    return usb_ll_result(HAL_PCD_EP_Receive(&s_pcd, addr, buf, size));
+}
+uint32_t USBD_LL_GetRxDataSize(USBD_HandleTypeDef *pdev, uint8_t addr)
+{
+    (void)pdev;
+    return HAL_PCD_EP_GetRxCount(&s_pcd, addr);
+}
+void USBD_LL_Delay(uint32_t ms)
+{
+    HAL_Delay(ms);
+}
+
+void OTG_FS_IRQHandler(void)
+{
+    HAL_PCD_IRQHandler(&s_pcd);
+}
+void HAL_PCD_SetupStageCallback(PCD_HandleTypeDef *hpcd)
+{
+    (void)USBD_LL_SetupStage(hpcd->pData, (uint8_t *)hpcd->Setup);
+}
+void HAL_PCD_DataOutStageCallback(PCD_HandleTypeDef *hpcd, uint8_t epnum)
+{
+    (void)USBD_LL_DataOutStage(hpcd->pData, epnum, hpcd->OUT_ep[epnum].xfer_buff);
+}
+void HAL_PCD_DataInStageCallback(PCD_HandleTypeDef *hpcd, uint8_t epnum)
+{
+    (void)USBD_LL_DataInStage(hpcd->pData, epnum, hpcd->IN_ep[epnum].xfer_buff);
+}
+void HAL_PCD_ResetCallback(PCD_HandleTypeDef *hpcd)
+{
+    usb_device_bus_reset();
+    (void)USBD_LL_SetSpeed(hpcd->pData, USBD_SPEED_FULL);
+    (void)USBD_LL_Reset(hpcd->pData);
+}
+void HAL_PCD_SuspendCallback(PCD_HandleTypeDef *hpcd)
+{
+    /* 挂起不是拔线：保留配置/传输状态，不切系统时钟或启用低功耗。 */
+    (void)USBD_LL_Suspend(hpcd->pData);
+}
+void HAL_PCD_ResumeCallback(PCD_HandleTypeDef *hpcd)
+{
+    (void)USBD_LL_Resume(hpcd->pData);
+    usb_cdc_if_bus_resume();
+}
+void HAL_PCD_ConnectCallback(PCD_HandleTypeDef *hpcd)
+{
+    (void)USBD_LL_DevConnected(hpcd->pData);
+}
+void HAL_PCD_DisconnectCallback(PCD_HandleTypeDef *hpcd)
+{
+    usb_device_disconnected();
+    (void)USBD_LL_DevDisconnected(hpcd->pData);
+}
+#endif /* APP_USB_EN */

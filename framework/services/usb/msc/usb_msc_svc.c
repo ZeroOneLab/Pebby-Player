@@ -13,7 +13,7 @@
  *
  * 分层约定：
  *  - 本文件不引用产品/板级宏与介质驱动类型（换介质 / 加 LUN / 换板零改动）
- *  - 设备级（上电 / 枚举状态）在 usb_svc；介质绑定与 MSC 库契约在 usb_msc_if.c
+ *  - 设备级（上电 / 枚举状态）在 usb_device；介质绑定与 MSC 库契约在 usb_msc_if.c
  *  - 裁剪：整体由 APP_USB_MSC_EN 包裹（=0 时编译为空单元）
  */
 
@@ -30,7 +30,7 @@
 #include "log_svc.h"
 #include "os_svc.h"
 
-#include "bsp_usb.h"
+#include "usb_device.h"
 #include "fs_vol_svc.h"
 #include "usb_msc_if.h"
 
@@ -127,7 +127,7 @@ static void usb_msc_svc_poll(void)
 
     if (!s_auto) return;
 
-    if (bsp_usb_host_on_bus() == ERR_OK) {
+    if (usb_device_host_on_bus() == ERR_OK) {
         if (usb_msc_if_is_ejected()) {
             /* 主机已弹出介质：立即归还；拔出线缆前保持“无介质” */
             if (s_active) usb_msc_svc_release("ejected");

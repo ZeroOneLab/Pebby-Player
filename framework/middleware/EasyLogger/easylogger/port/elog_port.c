@@ -36,8 +36,8 @@
 #include "os_svc.h"
 #include "error_code.h"
 
-#if APP_USB_VCP_EN
-#include "usb_cdc_if.h"
+#if APP_LOG_USB_CDC_EN
+#include "usbd_cdc_if.h"
 #endif
 
 static os_mutex_handle_t s_elog_mutex;
@@ -76,7 +76,7 @@ void elog_port_output(const char *log, size_t size) {
 
     /* 调试串口恒发 */
     bsp_uart_send(BOARD_LOG_0_UART_IDX, (const uint8_t *)log, size, 0x1FFF);
-#if APP_USB_VCP_EN
+#if APP_LOG_USB_CDC_EN
     /* USB 虚拟串口同发（未就绪自动丢弃） */
     (void)usb_cdc_if_write((const uint8_t *)log, (uint32_t)size);
 #endif

@@ -119,10 +119,10 @@ Code 133484 + RO Data 301084 + RW init 1268 = 435836 bytes
 以下 F1/未使用实现已从产品仓移除：
 
 - `dout_*`：当前无引用，F4 PWM BSP 尚未接入；
-- `bsp_wdg.c`（F1 SPL）：已移除；`wdt_svc.c` 与 `bsp_wdg.h` 作为接口保留，F4 需重写 BSP；
-- `bsp_usb.c`、`STM32_USB-FS-Device`、F1 USB port `.c`：已移除；`usb_svc`、`usb_msc_svc` 及 port 头文件保留，F4 需重写 BSP/port。
+- 原 F1 SPL `bsp_wdg.c` 已移除；当前使用 F401 HAL 实现，沿用 `wdt_svc.c` 与 `bsp_wdg.h` 接口；
+- 原 F1 `bsp_usb.c`、`STM32_USB-FS-Device`、F1 USB port `.c` 已移除；当前 F401 CDC 使用新的 `bsp_usb` 和 `board/USB_DEVICE`，设备生命周期统一由 `usb_device` 管理，MSC 服务与接口仍保留待接入。
 
-USB MSC/CDC 与 WDT 的预留功能宏**继续保留**，默认关闭；启用前需补齐 F4 BSP/服务适配并同步 Keil 源文件及资源预算，不能只改宏。PWM 同理，历史实现存在不代表当前板卡已支持。
+USB CDC 默认开启，功能选择、描述符入口和验证边界见主 README 的 USB 章节；MSC 默认关闭，启用前仍需补齐适配并同步 Keil 源文件及资源预算，不能只改宏。WDT 默认启用独立喂狗任务，要求 Option Bytes 使用软件启动模式，当前不注册业务监督任务；Boot 不负责启动或续期 IWDG，复位恢复路径仍需实板验证。PWM 的历史实现存在不代表当前板卡已支持。
 
 ## 移植边界
 

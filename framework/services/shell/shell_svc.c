@@ -12,15 +12,15 @@
 #include "error_code.h"
 #include "common.h"
 
-#if APP_USB_VCP_EN
-#include "usb_cdc_if.h"
+#if APP_SHELL_USB_CDC_EN
+#include "usbd_cdc_if.h"
 #endif
 
 /* ================================================================
  *  可调参数
  * ================================================================ */
 
-#if APP_USB_VCP_EN
+#if APP_SHELL_USB_CDC_EN
 #define SHELL_READ_POLL_MS  5u          /**< 双源读取轮询间隔（ms） */
 #endif
 
@@ -41,8 +41,9 @@ static os_queue_handle_t s_rx_queue;        /**< 串口中断 → shell 任务�
 static short shell_write(char *data, unsigned short len)
 {
     bsp_uart_send(BOARD_SHELL_0_UART_IDX, (const uint8_t *)data, len, 0x1FFF);
-#if APP_USB_VCP_EN
-    (void)usb_cdc_if_write((const uint8_t *)data, (uint32_t)len);
+#if APP_SHELL_USB_CDC_EN
+    (void)usb_cdc_if_write_timeout((const uint8_t *)data, (uint32_t)len,
+                                   APP_SHELL_USB_WRITE_TIMEOUT_MS);
 #endif
     return len;
 }
@@ -61,7 +62,7 @@ static void shell_rx_hook(void *arg, const uint8_t *data, uint16_t len)
    VCP 未启用时为纯 UART 阻塞读 */
 static short shell_read(char *data, unsigned short len)
 {
-#if APP_USB_VCP_EN
+#if APP_SHELL_USB_CDC_EN
     unsigned short got = 0;
 
     while (got < len) {

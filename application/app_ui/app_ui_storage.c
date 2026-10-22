@@ -67,7 +67,7 @@ void app_storage_set_usb_mode(void)
 #endif
 }
 
-/* U 盘模式状态同步：从服务读取实际状态（shell 命令也可改变） */
+/* U 盘模式状态同步：从服务读取实际状态 */
 void app_storage_usb_sync(void)
 {
 #if APP_USB_MSC_EN

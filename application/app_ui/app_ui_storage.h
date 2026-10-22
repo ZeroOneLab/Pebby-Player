@@ -49,7 +49,7 @@ extern uint8_t g_app_storage_usb_on;   /**< U 盘模式开关：0=关（默认�
 void app_storage_set_usb_mode(void);
 
 /**
- * @brief   U 盘模式状态同步——从 usb_svc 读取实际状态（shell 命令亦可改变）
+ * @brief   U 盘模式状态同步——从 MSC 服务读取实际状态
  * @param   无
  * @retval  无
  */

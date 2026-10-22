@@ -35,13 +35,13 @@
 #include "fs_vol_svc.h"
 #endif
 #if APP_USB_EN
-#include "usb_svc.h"
+#include "usb_device.h"
 #endif
 #if APP_USB_MSC_EN
 #include "usb_msc_svc.h"
 #endif
 #if APP_USB_VCP_EN
-#include "usb_cdc_if.h"
+#include "usbd_cdc_if.h"
 #endif
 #if APP_SENSOR_SERVICE_EN
 #include "sensor_svc.h"
@@ -190,6 +190,15 @@ static void app_main_task(void *arg)
 {
     UNUSED(arg);
 
+#if APP_USB_EN
+    int usb_ret = usb_device_init();
+#if APP_LOG_USB_CDC_EN
+    int usb_wait_ret = ERR_NOT_READY;
+    if (usb_ret == ERR_OK)
+        usb_wait_ret = usb_cdc_if_wait_open(APP_USB_BOOT_WAIT_MS);
+#endif
+#endif
+
 #if APP_LOG_EN
     if (log_svc_init() != ERR_OK) {
         static const char message[] = "\r\n[BOOT] log init failed\r\n";
@@ -200,15 +209,20 @@ static void app_main_task(void *arg)
 #endif
 
 #if APP_USB_EN
-    if (app_boot_result("USB init", usb_svc_init()) == ERR_OK) {
+    /* USB 在日志之前启动；初始化过程不输出普通日志，结果在此统一报告。 */
+    app_boot_result("USB init", usb_ret);
 #if APP_USB_MSC_EN
+    if (usb_ret == ERR_OK)
         app_boot_result("USB MSC init", usb_msc_svc_init());
 #endif
-#if APP_USB_VCP_EN
-        if (app_boot_result("USB CDC init", usb_cdc_if_init()) == ERR_OK)
-            (void)usb_svc_wait_ready(1000u);
-#endif
+#if APP_LOG_USB_CDC_EN
+    if (usb_ret == ERR_OK) {
+        if (usb_wait_ret == ERR_TIMEOUT)
+            LOG_I("[BOOT] USB console wait expired; continue without replay");
+        else if (usb_wait_ret != ERR_OK)
+            app_boot_result("USB console wait", usb_wait_ret);
     }
+#endif
 #endif
 
 #if APP_SHELL_EN
