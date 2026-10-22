@@ -8,7 +8,7 @@
 
 #include <stdint.h>
 
-#include "partition_map.h"
+#include "boot_board.h"
 #include "fw_meta.h"
 
 /* 升级文件：根目录固定 8.3 名称，不依赖 LFN */

@@ -9,14 +9,14 @@
  * pin_voltage 由 bsp 层 ADC 读取提供（已完成量程换算）
  *
  * 使用示例：
- *   adc_voltage_t vbat;
- *   adc_voltage_create(&vbat, "vbat", 0, 10.0f, 10.0f);
- *   sensor_dev_init(&vbat.base);
- *   sensor_dev_read(&vbat.base);
+ *   adc_voltage_t voltage;
+ *   adc_voltage_create(&voltage, "voltage0", adc_idx, r1_kohm, r2_kohm);
+ *   sensor_dev_init(&voltage.base);
+ *   sensor_dev_read(&voltage.base);
  *
  *   float v;
- *   sensor_dev_channel_get(&vbat.base, SENSOR_DEV_CHAN_VOLTAGE, &v);
- *   LOG_I("vbat=%.2fV", v);
+ *   sensor_dev_channel_get(&voltage.base, SENSOR_DEV_CHAN_VOLTAGE, &v);
+ *   LOG_I("voltage=%.2fV", v);
  */
 
 #ifndef ADC_VOLTAGE_H

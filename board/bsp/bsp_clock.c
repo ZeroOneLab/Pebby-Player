@@ -1,21 +1,9 @@
 /**
  * @file    bsp_clock.c
- * @brief   BSP 层系统时钟实现（STM32F401RE / HAL）—— 寄存器填值表驱动
+ * @brief   BSP 层系统时钟实现（STM32F401RE / HAL）
  *
- * 表 s_osc / s_clk 就是「要写进 RCC 寄存器的数值」：换板或换主频只改这两张表，
- * 本文件不推导分频系数、不做自动回落，避免时钟变成"算出来的不确定值"。
- *
- * 当前配置（HSE 8MHz）：
- *   HSE 8MHz ──/PLLM=8──► 1MHz(VCO 输入) ──×PLLN=336──► 336MHz(VCO)
- *            ──/PLLP=4──► SYSCLK 84MHz
- *   AHB  /1  ► HCLK  84MHz
- *   APB1 /2  ► PCLK1 42MHz（定时器时钟 = PCLK1×2 = 84MHz）
- *   APB2 /1  ► PCLK2 84MHz
- *   PLLQ = 7 ► 48MHz（USB OTG FS / SDIO）
- *   Flash 等待周期 2WS（84MHz @ VDD 2.7~3.6V）
- *
- * 注意：stm32f4xx_hal_conf.h 的 HSE_VALUE 必须与板上晶振一致（8MHz）——
- *       HAL 用它计算 PLL 输入频率，不一致时 bsp_clock_get_freq() 报出的值是错的。
+ * 时钟源与分频参数由配置表提供，不自动推导配置或回落至其他时钟源。
+ * 晶振频率声明须与实际硬件一致，否则通过 HAL 查询得到的频率不可靠。
  */
 
 #include "bsp_clock.h"
@@ -61,13 +49,12 @@ static RCC_ClkInitTypeDef s_clk = {
 
 int bsp_clock_init(void)
 {
-    if (HAL_RCC_OscConfig(&s_osc) != HAL_OK)
-        return ERR_FAIL;
+    HAL_StatusTypeDef ret = HAL_RCC_OscConfig(&s_osc);
 
-    /* 内部会刷新 SystemCoreClock（FreeRTOS 的 configCPU_CLOCK_HZ 取自它） */
-    if (HAL_RCC_ClockConfig(&s_clk, BSP_CLOCK_FLASH_LATENCY) != HAL_OK)
-        return ERR_FAIL;
+    if (ret != HAL_OK) return ret == HAL_TIMEOUT ? ERR_TIMEOUT : ERR_HW;
 
+    ret = HAL_RCC_ClockConfig(&s_clk, BSP_CLOCK_FLASH_LATENCY);
+    if (ret != HAL_OK) return ret == HAL_TIMEOUT ? ERR_TIMEOUT : ERR_FAIL;
     return ERR_OK;
 }
 

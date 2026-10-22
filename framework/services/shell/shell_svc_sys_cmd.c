@@ -18,108 +18,105 @@
  *  ps —— 任务列表
  * ================================================================ */
 
+/* 返回千分比；超长统计区间先缩放分母，避免乘法溢出。 */
+static uint32_t cpu_permille(uint64_t run, uint64_t total)
+{
+    if (total == 0u) return 0u;
+    if (run >= total) return 1000u;
+    if (total > UINT64_MAX / 1000u)
+        return (uint32_t)(run / (total / 1000u));
+    return (uint32_t)(run * 1000u / total);
+}
+
 static void cmd_ps(int argc, char *argv[])
 {
     (void)argc;
     (void)argv;
 
-    /* ---- 差分快照（局部静态变量，跨 ps 调用保持） ----
-     * 首次调用时快照全零，差分 = 累计值；后续调用 = 两次间的差值 */
-    #define PS_SNAP_MAX  16          /**< 快照任务数上限 */
-    #define PS_NAME_LEN  16          /**< 任务名缓冲长度 */
+    #define PS_SNAP_MAX  16
+    #define PS_NAME_LEN  16
 
     typedef struct {
-        char     name[PS_NAME_LEN];  /**< 任务名       */
-        uint32_t rt;                 /**< 累计运行计数 */
+        char name[PS_NAME_LEN];
+        uint64_t rt;
     } ps_snap_t;
 
-    static uint32_t  s_snap_cnt   = 0;
-    static uint32_t  s_snap_total = 0;
+    static uint32_t s_snap_cnt;
+    static uint64_t s_snap_total;
     static ps_snap_t s_snap[PS_SNAP_MAX];
-
-    /* ---- 获取当前任务列表 ---- */
     uint32_t task_count = os_svc_get_task_count();
-    if (task_count == 0) {
+    uint64_t total = 0u;
+    uint64_t d_total;
+    uint32_t actual;
+    os_task_info_t *info;
+
+    if (task_count == 0u) {
         shellWriteString(shellGetCurrent(), "ps: no tasks\r\n");
         return;
     }
-
-    os_task_info_t *info =
-        (os_task_info_t *)os_svc_malloc(task_count * sizeof(os_task_info_t));
+    info = (os_task_info_t *)os_svc_malloc(task_count * sizeof(*info));
     if (!info) {
-        shellPrint(shellGetCurrent(),
-                   "ps: malloc %lu failed\r\n",
-                   (unsigned long)(task_count * sizeof(os_task_info_t)));
+        shellWriteString(shellGetCurrent(), "ps: snapshot allocation failed\r\n");
         return;
     }
+    actual = os_svc_get_task_info_array(info, task_count, &total);
+    if (actual == 0u) {
+        shellWriteString(shellGetCurrent(), "ps: snapshot unavailable\r\n");
+        os_svc_free(info);
+        return;
+    }
+    d_total = total - s_snap_total;
 
-    uint32_t total = 0;
-    uint32_t actual = os_svc_get_task_info_array(info, task_count, &total);
-
-    /* 差分总量：首次调用 s_snap_total==0，d_total==total（=累计） */
-    uint32_t d_total = total - s_snap_total;
-
-    /* ---- 表头 ---- */
     shellWriteString(shellGetCurrent(),
         "task             state   prio    stack     cpu%\r\n"
         "---------------- -----  ----   -----   ------\r\n"
         "X=running  R=ready  B=blocked  S=suspended  D=deleted\r\n\r\n");
 
-    for (uint32_t i = 0; i < actual; i++) {
+    for (uint32_t i = 0u; i < actual; i++) {
         const char *ss;
+        char cpu_str[8];
+        uint64_t prev = 0u;
+
         switch (info[i].state) {
         case OS_TASK_STATE_RUNNING:   ss = "X"; break;
         case OS_TASK_STATE_READY:     ss = "R"; break;
         case OS_TASK_STATE_BLOCKED:   ss = "B"; break;
         case OS_TASK_STATE_SUSPENDED: ss = "S"; break;
         case OS_TASK_STATE_DELETED:   ss = "D"; break;
-        default:                      ss = "?"; break;
+        default:                     ss = "?"; break;
         }
-
-        /* ---- CPU%（差分）：首次=累计，后续=两次 ps 间差值 ---- */
-        char cpu_str[8];
-        if (d_total == 0) {
+        if (d_total == 0u) {
             snprintf(cpu_str, sizeof(cpu_str), "-");
         } else {
-            /* 在快照中按名称查找上次的运行时间 */
-            uint32_t prev = 0;
-            for (uint32_t j = 0; j < s_snap_cnt; j++) {
+            for (uint32_t j = 0u; j < s_snap_cnt; j++) {
                 if (strncmp(info[i].name, s_snap[j].name, PS_NAME_LEN) == 0) {
                     prev = s_snap[j].rt;
                     break;
                 }
             }
-            /* 未找到（新任务或首次调用）→ prev==0，差分=累计 */
+            /* 同名任务重建后，累计计数可能小于上次快照。 */
+            if (info[i].run_time_counter < prev) prev = 0u;
+            uint64_t dt = info[i].run_time_counter - prev;
+            uint32_t dp = cpu_permille(dt, d_total);
 
-            uint32_t dt = info[i].run_time_counter - prev;
-            uint32_t dp = (uint32_t)(((uint64_t)dt * 1000u) / d_total);
-
-            if (dt > 0 && dp == 0) {
+            if (dt > 0u && dp == 0u)
                 snprintf(cpu_str, sizeof(cpu_str), "<0.1%%");
-            } else {
-                if (dp > 1000u) dp = 1000u;
+            else
                 snprintf(cpu_str, sizeof(cpu_str), "%lu.%lu%%",
                          (unsigned long)(dp / 10u), (unsigned long)(dp % 10u));
-            }
         }
-
-        shellPrint(shellGetCurrent(),
-                   "%-16s %-5s  %4lu   %5lu   %6s\r\n",
-                   info[i].name, ss,
-                   (unsigned long)info[i].priority,
-                   (unsigned long)info[i].stack_hwm,
-                   cpu_str);
+        shellPrint(shellGetCurrent(), "%-16s %-5s  %4lu   %5lu   %6s\r\n",
+                   info[i].name, ss, (unsigned long)info[i].priority,
+                   (unsigned long)info[i].stack_hwm, cpu_str);
     }
 
-    /* ---- 保存快照供下次差分 ---- */
     s_snap_total = total;
-    s_snap_cnt   = (actual > PS_SNAP_MAX) ? PS_SNAP_MAX : actual;
-    for (uint32_t i = 0; i < s_snap_cnt; i++) {
+    s_snap_cnt = actual > PS_SNAP_MAX ? PS_SNAP_MAX : actual;
+    for (uint32_t i = 0u; i < s_snap_cnt; i++) {
         strncpy(s_snap[i].name, info[i].name, PS_NAME_LEN - 1);
         s_snap[i].name[PS_NAME_LEN - 1] = '\0';
         s_snap[i].rt = info[i].run_time_counter;
     }
-
     os_svc_free(info);
 }
 

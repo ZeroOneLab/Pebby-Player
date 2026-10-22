@@ -1,23 +1,9 @@
 /**
  * @file    flash_dev.h
- * @brief   Flash 设备驱动抽象层 —— 核心虚表 + 设备信息
+ * @brief   Flash 设备驱动抽象层 —— 核心虚表、设备信息与注册表
  *
- * 设计原则：
- *   - 所有 Flash 设备（内部 Flash / 外部 SPI NOR / NAND）继承 flash_dev_t
- *   - flash_dev_ops_t 为核心虚表，所有设备必须实现
- *   - 应用层通过 flash_dev_t* 操作，不依赖具体芯片型号
- *   - 更换 Flash 芯片只需新建驱动文件，实现 flash_dev_ops_t
- *
- * 架构对照：
- *   net_dev_base_t    → flash_dev_t
- *   net_dev_ops_t     → flash_dev_ops_t
- *   sensor_dev_base_t → flash_dev_t
- *
- * 使用示例（ops 地址一律为"设备内偏移"）：
- *   flash_internal_t flash0;
- *   flash_internal_create(&flash0, "flash0");
- *   flash_dev_erase(&flash0.base, 0, 64*1024);
- *   flash_dev_write(&flash0.base, 0, data, len);
+ * 设备通过 flash_dev_ops_t 实现读写、擦除与几何信息查询。
+ * 读写和擦除地址均为设备内偏移，范围由设备暴露的区域决定。
  */
 
 #ifndef FLASH_DEV_H
@@ -166,19 +152,6 @@ int flash_dev_write(flash_dev_t *dev, uint32_t addr, const uint8_t *data, uint32
  * @retval  1=已擦除, 0=未擦除, <0=参数非法
  */
 int flash_dev_is_erased(flash_dev_t *dev, uint32_t addr, uint32_t size);
-
-/**
- * @brief   读回 Flash 数据并校验 MD5（设备感知版本）
- * @param   dev:          Flash 设备指针
- * @param   addr:         起始地址（字节）
- * @param   size:         数据长度（字节）
- * @param   expected_md5: 期望的 MD5 十六进制字符串（32 字符 + '\0'）
- * @retval  0:        校验通过
- * @retval  ERR_CRC:  MD5 不匹配
- * @retval  其他:     读取错误
- */
-int flash_dev_md5_verify(flash_dev_t *dev, uint32_t addr, uint32_t size,
-                         const char *expected_md5);
 
 /* ================================================================
  *  设备注册表（增/删/查）

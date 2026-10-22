@@ -1,178 +1,176 @@
 /**
  * @file    app_config.h
- * @brief   产品功能宏开关 —— 按产品型号裁剪固件功能
+ * @brief   F401 播放器功能选择、资源预算与产品默认值
  *
- * 命名规则：APP_<功能>_<属性>
- *  - 功能宏（无 _DEV）：声明功能是否启用，framework/服务/命令只引用此层；
- *    多实例功能自动聚合（禁止手动修改），无实例功能为手动开关
- *  - 设备实例宏：_DEV_EN 实例使能（显式 0/1） + _DEV_NAME 注册名，仅产品创建实例时使用
- *  - 实例序号从 0 开始、统一编号（led0 / net0 / sd0 ...），新增实例只增不改
- *  - 周期宏以 _PERIOD_MS 结尾
- *
- * 结构约定：
- *  - 大类以「功能」命名（如：人机交互功能 / 网络功能）
- *  - 大类内部以「── 聚合 ──」（自动派生）开头，随后为各实例小节
- *  - 多实例类别：功能宏 = 自动聚合（只读）；实例宏 = 手动开关 + 参数
- *  - 设备注册名（_DEV_NAME）归应用层定义：随产品语义走，与硬件选型解耦
- *  - 顺序：通用基础在最前，基础设施与预留区在最后
- *
- * 判断开关一律使用 #if（派生宏恒定有定义），禁止使用 #ifdef。
- * 换硬件只需改宏的值，宏名不变，所有引用处自动跟随。
- * 禁止在其他位置（Keil Preprocessor Definitions / 代码中）重复定义这些宏。
+ * APP_*_EN 使用 0/1，派生开关由设备或功能选择聚合，判断使用 #if。
+ * 实例注册名用 *_DEV_NAME，周期用 *_PERIOD_MS；设备/功能开关与实例配置分块。
+ * 预留功能保留入口；当前目标尚未接入的组合在配置检查区明确拒绝启用。
+ * 板级接线与芯片容量见 board_config.h，硬件移植还需核对 BSP 和工程项。
  */
 
 #ifndef APP_CONFIG_H
 #define APP_CONFIG_H
 
-#include "partition_map.h"
+#include "board_config.h"
 
-#ifdef __cplusplus
-extern "C" {
+/* 固件标识 */
+#define APP_FIRMWARE_VERSION            "0.0.7"
+#define APP_PRODUCT_MODEL               "Pebby-Player"
+
+/* 通用基础功能 */
+#define APP_LOG_EN                      1               /**< 日志运行开关，不等同于编译移除日志调用 */
+#define APP_EVENT_EN                    1
+#define APP_SHELL_EN                    1
+#define APP_WDT_EN                      0               /**< 预留；当前 F401 目标尚未接入看门狗 */
+#define APP_IDLE_LOW_POWER_EN           0               /**< 预留；DWT 时基尚无睡眠补偿 */
+
+/* 时间服务 */
+#define APP_TIME_EN                     1
+#define APP_TIME_DEFAULT_EPOCH          1767225600ul     /**< 2026-01-01 00:00:00 */
+
+/* OS 资源与总线 */
+#define APP_OS_TICK_HZ                  1000u
+#define APP_OS_HEAP_BYTES               (64u * 1024u)
+#define APP_I2C_EN                      (APP_AUDIO0_DEV_EN)
+
+/* 屏幕 UI */
+#define APP_UI_EN                       1
+#define APP_UI_LANGUAGE_EN_US           0u
+#define APP_UI_LANGUAGE_ZH_CN           1u
+#define APP_UI_LANGUAGE_DEFAULT         APP_UI_LANGUAGE_ZH_CN
+#define APP_UI_BRIGHTNESS_DEFAULT       0xCFu           /**< 0~255 */
+#define APP_UI_SCREEN_FPS_DEFAULT       60u
+#define APP_UI_FPS_DEFAULT              60u
+
+/* 按键设备注册名 */
+#define APP_KEY_EN                      1
+#define APP_KEY0_DEV_NAME               "key0"
+#define APP_KEY1_DEV_NAME               "key1"
+#define APP_KEY2_DEV_NAME               "key2"
+#define APP_KEY3_DEV_NAME               "key3"
+#define APP_KEY4_DEV_NAME               "key4"
+
+/* 电压采集与电源显示 */
+#define APP_SENSOR_EN                   (APP_SENSOR_VBAT_EN)
+#define APP_SENSOR_SERVICE_EN           (APP_SENSOR_EN)
+#define APP_SENSOR_VBAT_EN              1
+#define APP_SENSOR_VBAT_DEV_NAME        "vbat"          /**< SYS 分压电压设备 */
+#define APP_SENSOR_VBAT_PERIOD_MS       1000u
+#define APP_POWER_EN                    (APP_SENSOR_SERVICE_EN && APP_SENSOR_VBAT_EN)
+#define APP_POWER_EXTERNAL_MV           4300u           /**< SYS 外供判定阈值，需结合实物校准 */
+
+/* 音频与播放器 */
+#define APP_AUDIO_EN                    (APP_AUDIO0_DEV_EN)
+#define APP_AUDIO0_DEV_EN               1
+#define APP_AUDIO0_DEV_NAME             "es8388"
+#define APP_PLAYER_EN                   1
+#define APP_PLAYER_VOLUME_DEFAULT       10u             /**< 逻辑音量 0~33 */
+
+/* 存储服务聚合入口；仅 MSC 将 USB 作为存储。 */
+#define APP_STORAGE_EN                  (APP_FLASH0_DEV_EN || APP_SD0_DEV_EN || APP_USB_MSC_EN || APP_STORAGE_PARAM_EN)
+#define APP_FS_EN                       (APP_SD0_DEV_EN)
+
+/* Boot/KV/App 分区；变更后同步 Boot 布局和 Keil 区域，打包上限从 Keil 读取。 */
+#define APP_FLASH0_DEV_EN               1
+#define APP_FLASH0_DEV_NAME             "flash0"
+#define APP_FLASH_BOOT_SIZE             (32u * 1024u)
+#define APP_FLASH0_KV_BASE              (BOARD_CHIP_FLASH_BASE_ADDR + APP_FLASH_BOOT_SIZE)
+#define APP_FLASH0_KV_SIZE              (32u * 1024u)
+#define APP_FLASH_APP_BASE              (APP_FLASH0_KV_BASE + APP_FLASH0_KV_SIZE)
+#define APP_FLASH_APP_SIZE              (448u * 1024u)
+#define APP_FLASH_APP_TRAILER_SIZE      16u             /**< 升级协议尾部，与 Boot 格式一致 */
+#define APP_FLASH_APP_IROM_SIZE         (APP_FLASH_APP_SIZE - APP_FLASH_APP_TRAILER_SIZE)
+
+/* SD 卡与文件系统 */
+#define APP_SD0_DEV_EN                  1
+#define APP_SD0_DEV_NAME                "sd0"
+#define APP_SD0_DRIVE                   "0:"            /**< FatFs 卷号，与设备实例序号无关 */
+#define APP_SD0_HOTPLUG_EN              1
+
+/* KV 参数持久化 */
+#define APP_STORAGE_PARAM_EN            1
+#define APP_STORAGE_PARAM_STORE_NAME    "param"
+#define APP_STORAGE_PARAM_PARTITION     "kv"
+
+/* USB 功能入口保留；当前 F401 工程尚未接入对应 BSP 和服务。 */
+#define APP_USB_EN                      (APP_USB_MSC_EN || APP_USB_VCP_EN)
+#define APP_USB_MSC_EN                  (APP_USB_MSC_SD_EN)
+#define APP_USB_MSC_SD_EN               0
+#define APP_USB_VCP_EN                  0
+
+/* 当前目标支持边界 */
+#if APP_WDT_EN
+#error "Watchdog BSP and build integration are required before enabling APP_WDT_EN"
+#endif
+#if APP_USB_EN
+#error "USB support is reserved but not integrated in the current F401 target"
+#endif
+#if APP_IDLE_LOW_POWER_EN
+#error "DWT timekeeping needs sleep compensation before enabling APP_IDLE_LOW_POWER_EN"
 #endif
 
-/* ================================================================
- *  固件标识
- * ================================================================ */
+/* 分区必须符合真实擦除几何；变更时同步核对独立 Boot 布局与 Keil 链接区域。 */
+#if APP_FLASH_BOOT_SIZE == 0 || (APP_FLASH_BOOT_SIZE % BOARD_CHIP_FLASH_ERASE_GRAN) != 0
+#error "Boot reservation must contain complete flash sectors"
+#endif
+#if APP_FLASH0_KV_SIZE < (2u * BOARD_FLASH_ERASE_GRAN) || (APP_FLASH0_KV_SIZE % BOARD_FLASH_ERASE_GRAN) != 0
+#error "KV storage requires at least two complete erase blocks"
+#endif
+#if (APP_FLASH_BOOT_SIZE + APP_FLASH0_KV_SIZE) > BOARD_CHIP_FLASH_SMALL_AREA_SIZE
+#error "KV must stay within the uniform small-sector area"
+#endif
+#if APP_FLASH_APP_SIZE <= APP_FLASH_APP_TRAILER_SIZE || \
+    (APP_FLASH_APP_BASE + APP_FLASH_APP_SIZE) != (BOARD_CHIP_FLASH_BASE_ADDR + BOARD_CHIP_FLASH_TOTAL_SIZE)
+#error "App capacity and physical Flash end must agree, with room for the trailer"
+#endif
 
-#define APP_FIRMWARE_VERSION            "0.0.6"     	/**< @brief 当前固件版本号 */
-#define APP_PRODUCT_MODEL               "Pebby-Player" 	/**< @brief 产品型号 */
-
-/* ================================================================
- *  通用基础功能
- * ================================================================ */
-#define APP_LOG_EN                      1               /**< @brief 日志服务使能 */
-#define APP_EVENT_EN                    1               /**< @brief 事件服务使能 */
-#define APP_SHELL_EN                    1               /**< @brief 调试终端使能 */
-#define APP_WDT_EN                      0               /**< @brief 看门狗服务使能 */
-#define APP_IDLE_LOW_POWER_EN           0               /**< @brief 空闲低功耗使能 */
-
-
-/* ================================================================
- *  时间服务
- * ================================================================ */
-#define APP_TIME_EN                     1               /**< @brief 时间服务使能 */
-#define APP_TIME_DEFAULT_EPOCH          1767225600ul    /**< @brief 首次上电默认时间戳（2026-01-01 00:00:00） */
-
-
-/* ================================================================
- *  屏幕 UI
- * ================================================================ */
-#define APP_UI_EN                       1               /**< @brief 屏幕 UI 使能 */
-
-
-/* ================================================================
- *  人机交互功能
- * ================================================================ */
-/* ── 按键 ── */
-#define APP_KEY_EN                      1               /**< @brief 按键功能使能 */
-#define APP_KEY0_DEV_NAME               "key0"          /**< @brief 按键0 设备注册名称 */
-#define APP_KEY1_DEV_NAME               "key1"          /**< @brief 按键1 设备注册名称 */
-#define APP_KEY2_DEV_NAME               "key2"          /**< @brief 按键2 设备注册名称 */
-#define APP_KEY3_DEV_NAME               "key3"          /**< @brief 按键3 设备注册名称 */
-#define APP_KEY4_DEV_NAME               "key4"          /**< @brief 按键4 设备注册名称 */
-
-
-/* ================================================================
- *  传感器功能
- * ================================================================ */
-/* ── 聚合 ── */
-#define APP_SENSOR_EN                   (APP_SENSOR_VBAT_EN)   /**< @brief 传感器使能（自动聚合） */
-#define APP_SENSOR_SERVICE_EN           (APP_SENSOR_EN)        /**< @brief 传感器统一服务使能（随设备自动使能） */
-
-/* ── SYS 电压采集（PA6 分压，沿用 vbat 设备注册名） ── */
-#define APP_SENSOR_VBAT_EN              1               /**< @brief 电压采集使能 */
-#define APP_SENSOR_VBAT_DEV_NAME        "vbat"          /**< @brief 电压采集设备注册名称 */
-#define APP_SENSOR_VBAT_PERIOD_MS       1000u           /**< @brief 电压采集周期（ms） */
-
-
-/* ── 电源显示：SYS 只能推断供电来源，不能报告充电/充满 ── */
-#define APP_POWER_EN                    (APP_SENSOR_SERVICE_EN && APP_SENSOR_VBAT_EN) /**< @brief 电源状态使能 */
-#define APP_POWER_EXTERNAL_MV           4300u           /**< @brief SYS 外部供电判定电压，需实测校准 */
-
-
-/* ================================================================
- *  音频功能
- * ================================================================ */
-/* ── 聚合 ── */
-#define APP_AUDIO_EN                    1               /**< @brief 音频功能使能（编解码器控制通路） */
-
-/* ── 音频编解码器 ── */
-#define APP_AUDIO0_DEV_EN               1               /**< @brief 音频编解码器使能 */
-#define APP_AUDIO0_DEV_NAME             "es8388"        /**< @brief 音频编解码器注册名称 */
-
-#define APP_PLAYER_EN                   1               /**< @brief SD 卡音乐播放器使能 */
-#define APP_PLAYER_VOLUME_DEFAULT       16u             /**< @brief 播放器默认音量（0~33） */
-
-
-
-/* ================================================================
- *  存储功能
- * ================================================================ */
-/* ── 聚合 ── */
-#define APP_STORAGE_EN                  (APP_FLASH0_DEV_EN || APP_SD0_DEV_EN || APP_USB_EN || APP_STORAGE_PARAM_EN)  /**< @brief 存储使能（自动聚合） */
-#define APP_FS_EN                       (APP_SD0_DEV_EN)   /**< @brief 文件系统服务使能（随承载介质自动派生） */
-
-/* ── Flash 存储 ── */
-#define APP_FLASH0_DEV_EN               1               /**< @brief Flash 存储使能 */
-#define APP_FLASH0_DEV_NAME             "flash0"        /**< @brief Flash 设备注册名 */
-#define APP_FLASH0_KV_OFFSET            FLASH_KV_OFFSET /**< @brief KV 分区偏移（字节） */
-#define APP_FLASH0_KV_BASE              (FLASH_BASE_ADDR + APP_FLASH0_KV_OFFSET) /**< @brief KV 分区绝对地址 */
-#define APP_FLASH0_KV_SIZE              FLASH_KV_SIZE   /**< @brief KV 分区大小（字节） */
-
-/* ── SD 卡 ── */
-#define APP_SD0_DEV_EN                  1               /**< @brief SD 卡 + FATFS 文件系统使能 */
-#define APP_SD0_DEV_NAME                "sd0"           /**< @brief SD 卡设备注册名称 */
-#define APP_SD0_DRIVE                   "0:"            /**< @brief SD 卡文件系统盘符（FatFs 卷号，与实例序号无关） */
-#define APP_SD0_HOTPLUG_EN              1               /**< @brief SD 卡热插拔检测使能 */
-
-/* ── KV 参数库服务 ── */
-#define APP_STORAGE_PARAM_EN            1               /**< @brief 参数持久化使能 */
-#define APP_STORAGE_PARAM_STORE_NAME    "param"         /**< @brief 参数库逻辑名 */
-#define APP_STORAGE_PARAM_PARTITION     "kv"            /**< @brief 参数库存储分区名 */
-
-/* 依赖校验：KV 参数库建在 flash0 的 kv 分区上 */
+/* 功能依赖 */
 #if APP_STORAGE_PARAM_EN && !APP_FLASH0_DEV_EN
-#error "APP_STORAGE_PARAM_EN 依赖 APP_FLASH0_DEV_EN"
+#error "Parameter persistence requires APP_FLASH0_DEV_EN"
 #endif
-
-
-/* ================================================================
- *  USB 功能
- * ================================================================ */
-/* ── 聚合 ── */
-#define APP_USB_EN                      (APP_USB_MSC_EN || APP_USB_VCP_EN)               /**< @brief USB 功能使能（自动聚合） */
-
-/* ── U 盘（MSC 大容量存储） ── */
-#define APP_USB_MSC_EN                  (APP_USB_MSC_SD_EN)     /**< @brief U 盘（MSC）功能使能（自动聚合） */
-#define APP_USB_MSC_SD_EN               0               /**< @brief SD 卡 U 盘使能 */
-
-/* ── 虚拟串口（CDC） ── */
-#define APP_USB_VCP_EN                  0               /**< @brief USB 虚拟串口使能 */
-
-/* 依赖校验：U 盘介质须存在 */
-#if APP_PLAYER_EN && (!APP_AUDIO_EN || !APP_AUDIO0_DEV_EN || !APP_SD0_DEV_EN || !APP_EVENT_EN)
+#if APP_PLAYER_EN && (!APP_AUDIO0_DEV_EN || !APP_SD0_DEV_EN || !APP_EVENT_EN)
 #error "APP_PLAYER_EN requires audio, SD and event services"
 #endif
-
 #if APP_USB_MSC_SD_EN && !APP_SD0_DEV_EN
-#error "APP_USB_MSC_SD_EN 依赖 APP_SD0_DEV_EN"
+#error "APP_USB_MSC_SD_EN requires APP_SD0_DEV_EN"
+#endif
+#if APP_UI_EN && (!APP_KEY_EN || !APP_TIME_EN)
+#error "UI requires key and time services"
+#endif
+#if APP_KEY_EN && !BOARD_KEY_GPIO_EN
+#error "Keys require the board GPIO key implementation"
+#endif
+#if APP_SENSOR_VBAT_EN && !BOARD_VOLTAGE_0_ADC_EN
+#error "Voltage sensing requires the board ADC device"
+#endif
+#if APP_AUDIO0_DEV_EN && !BOARD_AUDIO_CODEC_0_I2C_EN
+#error "Audio device requires the board codec"
+#endif
+#if APP_FLASH0_DEV_EN && !BOARD_FLASH_INTERNAL_EN
+#error "Flash device requires internal flash support"
 #endif
 
-/* ================================================================
- *  基础设施
- * ================================================================ */
-/* ── I2C 总线 ── */
-#define APP_I2C_EN                      (1)   /**< @brief I2C 总线使能 */
-
-
-/* ================================================================
- *  应用层功能
- * ================================================================ */
-
-
-#ifdef __cplusplus
-}
+/* 资源预算、周期与默认值 */
+/* 当前周期接口保存 32 位毫秒相位，要求与 32 位 OS tick 同步回绕。 */
+#if APP_OS_TICK_HZ != 1000u
+#error "The current F401 product requires 1000Hz for millisecond-based periodic scheduling"
+#endif
+#if APP_OS_HEAP_BYTES == 0 || APP_OS_HEAP_BYTES >= BOARD_RAM_SIZE
+#error "OS heap budget must leave RAM for static data and the main/interrupt stack"
+#endif
+#if APP_SENSOR_VBAT_EN && (APP_SENSOR_VBAT_PERIOD_MS == 0 || (APP_SENSOR_VBAT_PERIOD_MS % 10u) != 0)
+#error "Voltage sampling period must be a positive multiple of 10ms"
+#endif
+#if APP_UI_EN && APP_UI_LANGUAGE_DEFAULT != APP_UI_LANGUAGE_EN_US && APP_UI_LANGUAGE_DEFAULT != APP_UI_LANGUAGE_ZH_CN
+#error "Unsupported default UI language"
+#endif
+#if APP_UI_EN && (APP_UI_BRIGHTNESS_DEFAULT > 255u || \
+    APP_UI_SCREEN_FPS_DEFAULT < 30u || APP_UI_SCREEN_FPS_DEFAULT > 120u || \
+    APP_UI_FPS_DEFAULT < 30u || APP_UI_FPS_DEFAULT > 120u)
+#error "Default UI settings are outside the supported range"
+#endif
+#if APP_PLAYER_EN && APP_PLAYER_VOLUME_DEFAULT > 33u
+#error "Default player volume must be in 0..33"
 #endif
 
 #endif /* APP_CONFIG_H */
-

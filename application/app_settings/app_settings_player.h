@@ -10,10 +10,15 @@
 #define APP_SETTINGS_PLAYER_H
 
 /**
- * @brief   注册并加载播放器参数组
- * @note    必须在 app_player_init() 之后调用；存储未就绪时降级为默认值。
+ * @brief   绑定并加载播放器参数组
+ * @param   无
+ * @retval  ERR_OK 参数已生效且存储可用
+ * @retval  ERR_NOT_READY 默认值已生效，但存储未就绪
+ * @retval  ERR_NOT_SUPPORT 功能未启用
+ * @retval  其他 参数表或加载错误
+ * @note    必须在 app_player_init() 之后调用。
  */
-void app_settings_player_init(void);
+int app_settings_player_init(void);
 
 /**
  * @brief   读取当前播放器音量并保存

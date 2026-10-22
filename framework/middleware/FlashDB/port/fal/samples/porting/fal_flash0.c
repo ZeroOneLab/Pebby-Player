@@ -3,7 +3,7 @@
  * @brief   FAL 单 Flash 适配器 —— 委托 flash_dev 注册表（硬件无关）
  *
  * 框架约定：一个产品只有一个 Flash 语义。芯片是片内 Flash 还是 SPI NOR
- * 由 board_config.h 选型决定，本文件不区分、不感知（同 aht30/sht30 之于 env）。
+ * 由 board_config.h 选型决定，本文件不区分、不感知（同 env 适配器）。
  * 使能：APP_FLASH0_DEV_EN=1（fal_cfg.h 的 FAL_FLASH_DEV_TABLE 按宏挂载）。
  * 依赖：对应的 flash_xxx_create() 必须先于 fal_init() 调用，
  *       确保 flash_dev_registry 中存在对应设备（APP_FLASH0_DEV_NAME）。
@@ -54,8 +54,8 @@ static int erase(long offset, size_t size)
 
 const struct fal_flash_dev fal_flash0 = {
     .name       = APP_FLASH0_DEV_NAME,
-    .addr       = FLASH_KV_START,       /* 设备只暴露 KV 区，防止误擦 Boot/App */
-    .len        = FLASH_KV_SIZE,
+    .addr       = APP_FLASH0_KV_BASE,   /* 设备只暴露 KV 区，防止误擦 Boot/App */
+    .len        = APP_FLASH0_KV_SIZE,
     .blk_size   = BOARD_FLASH_ERASE_GRAN,
     .ops        = { init, read, write, erase },
     .write_gran = BOARD_FLASH_WRITE_GRAN,

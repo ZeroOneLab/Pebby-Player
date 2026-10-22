@@ -4,7 +4,6 @@
  *
  * 通道配置表 s_ch[] 是本文件核心：将逻辑通道号绑定到具体 USART / 引脚 / 波特率。
  * 上层只感知逻辑通道号（如 BOARD_LOG_0_UART_IDX），不感知硬件细节。
- * 当前仅登记通道 0（USART1，日志 / SHELL 共用），其余通道随驱动移植再登记。
  *
  * 接收模型：默认轮询（bsp_uart_recv 阻塞等 RXNE）；需要中断逐字节消费的通道
  * 经 bsp_uart_set_rx_hook() 注册回调，BSP 仅在注册回调后使能该通道 RXNE 中断。
@@ -15,12 +14,13 @@
 
 #include "board_config.h"
 #include "error_code.h"
+#include "os_svc.h"
 
 #include "stm32f4xx_hal.h"
 
 /* ================================================================
  *  通道配置表（逻辑通道 → 硬件 USART / 引脚 / 复用号 / 波特率）
- *  硬件绑定与通道级配置集中在本表：改配置只改本表，再重新调用 bsp_uart_init()。
+ *  本表定义硬件绑定与通道级配置，初始化时应用配置。
  *  时钟使能 / 中断号属死的硬件事实，由文件内 helper 按外设穷举，不入表；
  *  表含运行时状态（HAL 句柄 / 接收回调），存放于 RAM。
  * ================================================================ */
@@ -35,6 +35,7 @@ typedef struct {
     uint16_t            rx_pin;   /**< RX 引脚                          */
     uint8_t             rx_af;    /**< RX 复用功能号                    */
     uint32_t            baud;     /**< 波特率                           */
+    os_mutex_handle_t   tx_lock;  /**< 任务阶段共享的发送互斥锁         */
     /* ── 运行时状态（回调/参数与 ISR 共享，声明 volatile） ── */
     bsp_uart_rx_hook_t volatile rx_hook;  /**< 接收回调（NULL=轮询消费）    */
     void *volatile               rx_arg;  /**< 接收回调参数                 */
@@ -86,11 +87,13 @@ static IRQn_Type bsp_uart_irqn(USART_TypeDef *usart)
  *  公开 API
  * ================================================================ */
 
-/* 初始化指定逻辑通道的硬件串口（时钟 / GPIO / USART / NVIC） */
+/* 初始化指定逻辑通道的硬件串口，并创建任务阶段共享发送锁 */
 int bsp_uart_init(uint8_t idx)
 {
     if (idx >= UART_CH_MAX || s_ch[idx].baud == 0 || s_ch[idx].usart == NULL)
         return ERR_PARAM;
+
+    s_ch[idx].inited = 0u;
 
     /* ── 时钟：GPIO 端口 + USART 外设（按端口/外设穷举）── */
     bsp_uart_gpio_clock_enable(s_ch[idx].tx_port);
@@ -131,8 +134,12 @@ int bsp_uart_init(uint8_t idx)
     if (s_ch[idx].rx_hook)
         __HAL_UART_ENABLE_IT(&s_ch[idx].hdl, UART_IT_RXNE);
 
-    s_ch[idx].inited = 1;
-    return ERR_OK;
+    /* 普通发送的任务级串行化；锁创建失败不阻止 raw 故障输出。 */
+    if (!s_ch[idx].tx_lock)
+        s_ch[idx].tx_lock = os_svc_mutex_create();
+
+    s_ch[idx].inited = 1u;
+    return s_ch[idx].tx_lock ? ERR_OK : ERR_NO_MEM;
 }
 
 /* 注册 / 注销通道接收回调（仅中断消费通道需要；未注册的通道走轮询接收） */
@@ -140,6 +147,9 @@ int bsp_uart_set_rx_hook(uint8_t idx, bsp_uart_rx_hook_t hook, void *arg)
 {
     if (idx >= UART_CH_MAX || s_ch[idx].usart == NULL) return ERR_PARAM;
 
+    /* hook/arg 成对更新，避免 ISR 看到“新 hook + 旧 arg”。 */
+    uint32_t saved = __get_PRIMASK();
+    __disable_irq();
     s_ch[idx].rx_hook = hook;
     s_ch[idx].rx_arg  = arg;
 
@@ -150,6 +160,7 @@ int bsp_uart_set_rx_hook(uint8_t idx, bsp_uart_rx_hook_t hook, void *arg)
         else
             __HAL_UART_DISABLE_IT(&s_ch[idx].hdl, UART_IT_RXNE);
     }
+    __set_PRIMASK(saved);
     return ERR_OK;
 }
 
@@ -165,28 +176,87 @@ int bsp_uart_get_baud(uint8_t idx, uint32_t *out_baud)
 int bsp_uart_send(uint8_t idx, const uint8_t *data, uint16_t size,
                   uint32_t timeout_ms)
 {
-    if (idx >= UART_CH_MAX || s_ch[idx].usart == NULL) return ERR_PARAM;
-    if (data == NULL) return ERR_PARAM;
-    if (size == 0U) return ERR_OK;
+    uint32_t start;
+    uint32_t elapsed;
+    HAL_StatusTypeDef status;
 
-    /* 阻塞发送；超时来源 = HAL_GetTick()（bsp_system 接管的 DWT 毫秒 tick） */
-    if (HAL_UART_Transmit(&s_ch[idx].hdl, (uint8_t *)data, size, timeout_ms) != HAL_OK)
+    if (idx >= UART_CH_MAX || !s_ch[idx].usart || !data) return ERR_PARAM;
+    if (size == 0u) return ERR_OK;
+    if (!s_ch[idx].inited) return ERR_NOT_READY;
+    if (!s_ch[idx].tx_lock) return ERR_NO_MEM;
+    if (__get_IPSR() != 0u) return ERR_WRONG_CONTEXT;
+
+    start = HAL_GetTick();
+    if (os_svc_mutex_lock(s_ch[idx].tx_lock,
+                          timeout_ms == HAL_MAX_DELAY ? OS_WAIT_FOREVER : timeout_ms) != ERR_OK)
         return ERR_TIMEOUT;
 
-    return ERR_OK;
+    elapsed = HAL_GetTick() - start;
+    if (timeout_ms != HAL_MAX_DELAY) {
+        if (elapsed > timeout_ms || (timeout_ms != 0u && elapsed == timeout_ms)) {
+            (void)os_svc_mutex_unlock(s_ch[idx].tx_lock);
+            return ERR_TIMEOUT;
+        }
+        timeout_ms -= elapsed;
+    }
+
+    status = HAL_UART_Transmit(&s_ch[idx].hdl, (uint8_t *)data, size, timeout_ms);
+    (void)os_svc_mutex_unlock(s_ch[idx].tx_lock);
+
+    switch (status) {
+    case HAL_OK:      return ERR_OK;
+    case HAL_TIMEOUT: return ERR_TIMEOUT;
+    case HAL_BUSY:    return ERR_BUSY;
+    default:          return ERR_IO;
+    }
 }
 
 int bsp_uart_recv(uint8_t idx, uint8_t *data, uint16_t size,
                   uint32_t timeout_ms)
 {
-    if (idx >= UART_CH_MAX || s_ch[idx].usart == NULL) return ERR_PARAM;
+    HAL_StatusTypeDef status;
+
+    if (idx >= UART_CH_MAX || !s_ch[idx].usart) return ERR_PARAM;
     if (data == NULL) return ERR_PARAM;
-    if (size == 0U) return ERR_OK;
+    if (size == 0u) return ERR_OK;
+    if (!s_ch[idx].inited) return ERR_NOT_READY;
+    if (__get_IPSR() != 0u) return ERR_WRONG_CONTEXT;
+    if (s_ch[idx].rx_hook) return ERR_BUSY;
 
     /* 阻塞接收；超时来源 = HAL_GetTick()（bsp_system 接管的 DWT 毫秒 tick） */
-    if (HAL_UART_Receive(&s_ch[idx].hdl, data, size, timeout_ms) != HAL_OK)
-        return ERR_TIMEOUT;
+    status = HAL_UART_Receive(&s_ch[idx].hdl, data, size, timeout_ms);
+    switch (status) {
+    case HAL_OK:      return ERR_OK;
+    case HAL_TIMEOUT: return ERR_TIMEOUT;
+    case HAL_BUSY:    return ERR_BUSY;
+    default:          return ERR_IO;
+    }
+}
 
+/* 无 os_svc/HAL 锁和中断时基依赖；每次硬件标志等待有固定次数上限。 */
+int bsp_uart_send_raw(uint8_t idx, const uint8_t *data, uint16_t size)
+{
+    USART_TypeDef *uart;
+    uint32_t polls;
+    uint16_t i;
+
+    if (idx >= UART_CH_MAX || !s_ch[idx].usart || !data) return ERR_PARAM;
+    if (size == 0u) return ERR_OK;
+    uart = s_ch[idx].usart;
+    if ((uart->CR1 & (USART_CR1_UE | USART_CR1_TE)) != (USART_CR1_UE | USART_CR1_TE))
+        return ERR_NOT_READY;
+
+    for (i = 0u; i < size; i++) {
+        polls = 100000u;
+        while ((uart->SR & USART_SR_TXE) == 0u) {
+            if (--polls == 0u) return ERR_TIMEOUT;
+        }
+        uart->DR = data[i];
+    }
+    polls = 100000u;
+    while ((uart->SR & USART_SR_TC) == 0u) {
+        if (--polls == 0u) return ERR_TIMEOUT;
+    }
     return ERR_OK;
 }
 
@@ -197,27 +267,28 @@ int bsp_uart_recv(uint8_t idx, uint8_t *data, uint16_t size,
 /* 中断内分发：把收到的一段字节交给通道已注册的回调 */
 static void uart_rx_dispatch(uint8_t idx, const uint8_t *data, uint16_t len)
 {
-    if (s_ch[idx].rx_hook) {
-        s_ch[idx].rx_hook(s_ch[idx].rx_arg, data, len);
+    bsp_uart_rx_hook_t hook = s_ch[idx].rx_hook;
+    void *arg = s_ch[idx].rx_arg;
+
+    if (hook) {
+        hook(arg, data, len);
     }
 }
 
 void USART1_IRQHandler(void)
 {
-    UART_HandleTypeDef *hdl = &s_ch[BOARD_LOG_0_UART_IDX].hdl;
+    USART_TypeDef *uart = s_ch[BOARD_LOG_0_UART_IDX].usart;
+    uint32_t status = uart->SR;
 
-    /* HAL 只负责已知收发流程：本工程走自定义回调，无 pending 接收时它什么都不做 */
-    HAL_UART_IRQHandler(hdl);
+    /* 本通道使用自定义 RXNE 模型；SR 后读 DR 同时清除接收和错误标志。 */
+    if ((status & (USART_SR_RXNE | USART_SR_ORE | USART_SR_FE |
+                   USART_SR_NE | USART_SR_PE)) != 0u) {
+        uint8_t byte = (uint8_t)(uart->DR & 0xFFu);
 
-    /* 自行取走 RXNE 字节（读 DR 即清 RXNE；F4 未开 FIFO，一次中断对应一字节） */
-    if ((hdl->Instance->SR & USART_SR_RXNE) != 0u) {
-        uint8_t byte = (uint8_t)(hdl->Instance->DR & 0xFFu);
-        uart_rx_dispatch(BOARD_LOG_0_UART_IDX, &byte, 1u);
-    }
-
-    /* ORE 清除：读 SR 再读 DR（兜住"溢出但无 RXNE"的情形，避免中断反复触发） */
-    if ((hdl->Instance->SR & USART_SR_ORE) != 0u) {
-        (void)hdl->Instance->SR;
-        (void)hdl->Instance->DR;
+        /* 帧错/噪声/校验错的字节不交给协议；ORE 只清标志，不交付数据。 */
+        if ((status & USART_SR_RXNE) != 0u &&
+            (status & (USART_SR_ORE | USART_SR_FE | USART_SR_NE | USART_SR_PE)) == 0u &&
+            (uart->CR1 & USART_CR1_RXNEIE) != 0u)
+            uart_rx_dispatch(BOARD_LOG_0_UART_IDX, &byte, 1u);
     }
 }

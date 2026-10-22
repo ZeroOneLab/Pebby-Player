@@ -1,10 +1,8 @@
 /**
  * @file    bsp_clock.h
- * @brief   BSP 层系统时钟接口 —— 时钟树配置与频率查询
+ * @brief   BSP 层系统时钟接口 —— 时钟树初始化与实际频率查询
  *
- * 要写进 RCC 寄存器的数值集中在 bsp_clock.c 的配置表（换板 / 换主频只改表），
- * 对外只暴露两个语义接口：初始化时钟树、查询实际频率。
- * 频率查询基本必成功且无副作用，直接返回值返回快照，不走 int + 输出参数。
+ * 时钟配置由实现管理；频率查询返回无副作用的实际时钟快照，单位为 Hz。
  */
 
 #ifndef BSP_CLOCK_H
@@ -24,11 +22,13 @@ typedef struct {
  * @brief   初始化系统时钟树（HSE / PLL / AHB-APB 分频 / Flash 等待周期）
  * @param   无
  * @retval  ERR_OK    时钟已按配置表生效
- * @retval  ERR_FAIL  HSE 起振或 PLL 锁定失败（停在 HSI 16MHz，不改配置、不自动回落）
+ * @retval  ERR_TIMEOUT HAL 时钟等待超时
+ * @retval  ERR_HW 振荡器或 PLL 配置失败；ERR_FAIL 总线时钟或 Flash 等待周期配置失败
  * @note    寄存器填值取自 bsp_clock.c 的 s_osc / s_clk 配置表；
  *          须在 bsp_system_init()（HAL 引导 + 毫秒时基）之后、
  *          且在 os_svc_start_scheduler() 之前调用
  *          （FreeRTOS 的 SysTick 重载值按启动时的 SystemCoreClock 算定）。
+ *          失败后不保证仍处于 HSI 或完整配置状态，调用方不得启动正常业务。
  */
 int bsp_clock_init(void);
 

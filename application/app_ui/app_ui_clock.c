@@ -1,6 +1,7 @@
 #include "lcd_driver.h"
 #include "lcd_wegui_config.h"
 #include "lcd_wegui_driver.h"
+#include "lcd_wegui_tip.h"
 
 #include "app_config.h"
 #include "app_ui.h"
@@ -11,6 +12,7 @@
 #include "app_power.h"
 #endif
 
+#include "error_code.h"
 #include "os_svc.h"
 #include "time_svc.h"
 
@@ -59,46 +61,97 @@ static const uint8_t image_clock_time[11][100] = {
     {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x07,
      0x07, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0xC0, 0xC0, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x03, 0x03, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, /*":",10*/
 };
+
+/* 设置失败后尝试回读；回读失败则保留最近的缓存，并明确提示。 */
+static void app_clock_set_failed(void)
+{
+    uint16_t year;
+    uint8_t month, day, weekday, hour, minute, second;
+    int ret = time_svc_get_time(&hour, &minute, &second);
+
+    if (ret == ERR_OK)
+        ret = time_svc_get_date(&year, &month, &day, &weekday);
+    if (ret == ERR_OK) {
+        sYear = year;
+        sMonth = month;
+        sDay = day;
+        sWeekday = weekday;
+        sHour = hour;
+        sMinute = minute;
+        sSecond = second;
+    }
+
+    g_app_clock_year   = sYear;
+    g_app_clock_month  = sMonth;
+    g_app_clock_day    = sDay;
+    g_app_clock_hour   = sHour;
+    g_app_clock_minute = sMinute;
+    g_app_clock_second = sSecond;
+
+    char *message = ret == ERR_OK ?
+        (wegui.setting.language == zh_CN ? "时间设置失败" : "Time set failed") :
+        (wegui.setting.language == zh_CN ? "设置失败，回读失败" : "Set/read failed");
+    wegui_push_message_tip(0, message, 1500u);
+}
+
 /** @brief 将年份写入 RTC */
 void app_clock_set_year(void)
 {
-    sYear = g_app_clock_year;
-    time_svc_set_date(sYear, sMonth, sDay);
+    uint16_t year = (uint16_t)g_app_clock_year;
+    if (time_svc_set_date(year, sMonth, sDay) != ERR_OK)
+        app_clock_set_failed();
+    else
+        sYear = year;
 }
 
 /** @brief 将月份写入 RTC */
 void app_clock_set_month(void)
 {
-    sMonth = g_app_clock_month;
-    time_svc_set_date(sYear, sMonth, sDay);
+    uint8_t month = (uint8_t)g_app_clock_month;
+    if (time_svc_set_date(sYear, month, sDay) != ERR_OK)
+        app_clock_set_failed();
+    else
+        sMonth = month;
 }
 
 /** @brief 将日期写入 RTC */
 void app_clock_set_day(void)
 {
-    sDay = g_app_clock_day;
-    time_svc_set_date(sYear, sMonth, sDay);
+    uint8_t day = (uint8_t)g_app_clock_day;
+    if (time_svc_set_date(sYear, sMonth, day) != ERR_OK)
+        app_clock_set_failed();
+    else
+        sDay = day;
 }
 
 /** @brief 将小时写入 RTC */
 void app_clock_set_hour(void)
 {
-    sHour = g_app_clock_hour;
-    time_svc_set_time(sHour, sMinute, sSecond);
+    uint8_t hour = (uint8_t)g_app_clock_hour;
+    if (time_svc_set_time(hour, sMinute, sSecond) != ERR_OK)
+        app_clock_set_failed();
+    else
+        sHour = hour;
 }
 
 /** @brief 将分钟写入 RTC */
 void app_clock_set_minute(void)
 {
-    sMinute = g_app_clock_minute;
-    time_svc_set_time(sHour, sMinute, sSecond);
+    uint8_t minute = (uint8_t)g_app_clock_minute;
+    if (time_svc_set_time(sHour, minute, sSecond) != ERR_OK)
+        app_clock_set_failed();
+    else
+        sMinute = minute;
 }
 
 /** @brief 将秒写入 RTC */
 void app_clock_set_second(void)
 {
-    sSecond = g_app_clock_second;
-    time_svc_set_time(sHour, sMinute, sSecond);
+    uint8_t second = (uint8_t)g_app_clock_second;
+    if (time_svc_set_time(sHour, sMinute, second) != ERR_OK)
+        app_clock_set_failed();
+    else
+        sSecond = second;
 }
 
 /** @brief 进入时钟界面：清屏并同步 RTC 时间 */
@@ -177,36 +230,19 @@ uint8_t app_clock_refresh(uint8_t ui_farmes, uint16_t time_count)
              (unsigned)sYear, (unsigned)sMonth, (unsigned)sDay);
     lcd_draw_utf8_string(0, 0, rtc_time_str);
 #if APP_POWER_EN
-    app_ui_draw_power(APP_UI_POWER_X, APP_UI_POWER_Y, app_power_get_percent());
+    app_power_status_t power;
+    int power_rc = app_power_get_status(&power);
+
+    app_ui_draw_power(APP_UI_POWER_X, APP_UI_POWER_Y, power_rc == ERR_OK ? &power : NULL);
 #endif
 
-    switch (sWeekday)
     {
-    case 1:
-        lcd_draw_utf8_string(64 - 18, 64 - 12, "星期一");
-        break;
-    case 2:
-        lcd_draw_utf8_string(64 - 18, 64 - 12, "星期二");
-        break;
-    case 3:
-        lcd_draw_utf8_string(64 - 18, 64 - 12, "星期三");
-        break;
-    case 4:
-        lcd_draw_utf8_string(64 - 18, 64 - 12, "星期四");
-        break;
-    case 5:
-        lcd_draw_utf8_string(64 - 18, 64 - 12, "星期五");
-        break;
-    case 6:
-        lcd_draw_utf8_string(64 - 18, 64 - 12, "星期六");
-        break;
-    case 7:
-        lcd_draw_utf8_string(64 - 18, 64 - 12, "星期日");
-        break;
-    default:
-        /* 全角"？"不在 12X12 字库内，用 ASCII '?'（走 ASCII 字库）兜底 */
-        lcd_draw_utf8_string(64 - 18, 64 - 12, "星期?");
-        break;
+        static const char *const weekdays[] = {
+            "星期?", "星期一", "星期二", "星期三",
+            "星期四", "星期五", "星期六", "星期日"
+        };
+        uint8_t index = sWeekday < sizeof(weekdays) / sizeof(weekdays[0]) ? sWeekday : 0u;
+        lcd_draw_utf8_string(64 - 18, 64 - 12, (char *)weekdays[index]);
     }
 
     // 绘制"设置"按钮，当s_user_index==0时反色

@@ -3,8 +3,7 @@
  * @brief   USB CDC（虚拟串口）适配层接口
  *
  * 职责：
- *   - 对 USB 库（中断上下文）：实现端点数据处理契约（USB_CDC_Data_Out /
- *     USB_CDC_Data_In，原型见 hw_config.h，由 usb_endp.c 调用）
+ *   - 对 USB port（中断上下文）：实现端点数据处理契约（具体回调原型由 F4 port 定义）
  *   - 对服务（任务上下文）：提供非阻塞收发接口（shell 控制台 / 日志输出共用）
  *
  * 约定：

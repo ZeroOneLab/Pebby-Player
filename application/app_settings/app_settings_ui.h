@@ -33,11 +33,13 @@ typedef enum {
 /**
  * @brief   注册并加载 UI 参数组（应用默认值或存储值）
  * @param   无
- * @retval  无
+ * @retval  ERR_OK 默认值或存储值已生效
+ * @retval  ERR_NOT_READY 默认值已生效，但启用的持久化存储未就绪
+ * @retval  其他 参数表无效
  * @note    需在 lcd_wegui_init() 之后调用（语言 / 帧率直接写入 wegui.setting，
  *          亮度写入屏幕对比度）；存储未就绪时降级为默认值
  */
-void app_settings_ui_init(void);
+int app_settings_ui_init(void);
 
 /**
  * @brief   保存单个 UI 参数（用户确认修改后调用）

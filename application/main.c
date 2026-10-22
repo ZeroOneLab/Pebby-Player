@@ -1,12 +1,12 @@
 #include "app_main.h"
 
 #include "stm32f4xx.h"
-#include "partition_map.h"
+#include "app_config.h"
 
 int main(void)
 {
     /* App 可能由 Bootloader 跳转或调试器直接启动，入口统一按链接地址设置 VTOR */
-    SCB->VTOR = FLASH_APP_START;
+    SCB->VTOR = APP_FLASH_APP_BASE;
     __DSB();
     __ISB();
 

@@ -4,19 +4,12 @@
  *
  * 通道配置表 s_ch[] 是本文件核心：将逻辑通道号绑定到具体 I2S 外设 / 引脚 / DMA 流。
  * 上层只感知逻辑通道号（如 BOARD_I2S_0_IDX），不感知硬件细节。
- * 当前仅登记通道 0（I2S3 主发送）；新增通道只需追加表项 + 补一个中断入口。
  *
  * 时钟模型：PLLI2S 输出（I2SxCLK）经 I2SPR 线性分频得到音频帧率，
- *   MCLK 由 I2S 外设输出（MCKOE=1，= I2SxCLK/2 = 256×Fs）。
- *   采样率精度依赖「预计算分频表」：表内存目标采样率与寄存器值，
- *   不做自动回落，避免时钟变成算出来的不确定值。
+ *   启用 MCLK 输出，时钟关系见采样率分频表。
+ *   支持的采样率由预计算分频表定义，不支持表外采样率。
  *
- * 平台差异（F1）：F1 无 PLLI2S，I2S 时钟固定由 PLL3 提供；F4 需显式配置 PLLI2S。
- *   本芯片（F401）的 HAL_RCCEx_PeriphCLKConfig() 对 RCC_PERIPHCLK_I2S 不写
- *   PLLI2SCFGR（PLLI2SM/P/Q 字段仅 F446 系列存在），故 PLLI2S 由本文件直接写
- *   寄存器，确保表内分频参数真正生效。
- *
- * 引脚复用功能号为 SPI3/I2S3 = AF6（SPI2/I2S2 为 AF5），随表项各自登记。
+ * 当前 HAL 的 F401 分支不配置 PLLI2S 的 N/R 参数，本实现直接设置对应寄存器。
  */
 
 #include "bsp_i2s.h"
@@ -34,8 +27,8 @@
 
 /* ================================================================
  *  通道配置表（逻辑通道 → 硬件 I2S / 引脚 / DMA 流）
- *  硬件绑定与通道级配置集中在本表：改配置只改本表，再重新调用 bsp_i2s_init()。
- *  外设时钟 / DMA 中断号属死的硬件事实，由文件内 helper 按外设穷举，不入表；
+ *  本表定义硬件绑定与通道级配置，初始化时应用配置。
+ *  GPIO 复用与 DMA stream/channel/IRQ 在表中明确绑定；
  *  表含运行时状态（HAL 句柄 / DMA 句柄 / 信号量），存放于 RAM。
  * ================================================================ */
 
@@ -128,32 +121,6 @@ static void bsp_i2s_periph_clock_enable(SPI_TypeDef *spi)
     else if (spi == SPI3) __HAL_RCC_SPI3_CLK_ENABLE();
 }
 
-/* 该通道是否占用了 JTAG 引脚（PA15=JTDI / PB3=JTDO / PB4=NJTRST） */
-static uint8_t bsp_i2s_uses_jtag_pin(const i2s_ch_t *ch)
-{
-    if (ch->ws_port == GPIOA && ch->ws_pin == GPIO_PIN_15) return 1u;
-    if (ch->ck_port == GPIOB && ch->ck_pin == GPIO_PIN_3)  return 1u;
-    if (ch->sd_port == GPIOB && ch->sd_pin == GPIO_PIN_4)  return 1u;
-    return 0u;
-}
-
-/* 释放 JTAG（保留 SWD）：仅当本通道占用了 JTAG 引脚时才需要，否则不动复用配置 */
-static void bsp_i2s_swj_config(const i2s_ch_t *ch)
-{
-    /* SWJ_CFG 位于 SYSCFG_MEMRMP 的 [26:24]（HAL/CMSIS 只给了 [1:0] 的 MEM_MODE，故此处直接按位写） */
-    #define SWJ_CFG_Msk     (0x7UL << 24)   /**< JTAG/SWD 配置位域 */
-    #define SWJ_CFG_NOJTAG  (0x2UL << 24)   /**< 0b010 = JTAG 关 / SWD 开 */
-
-    if (!bsp_i2s_uses_jtag_pin(ch)) return;
-
-    /* 只清 SWJ_CFG[26:24] 并写入 0b010，不碰 MEM_MODE[1:0]（存储器映射）等其它位 */
-    SYSCFG->MEMRMP = (SYSCFG->MEMRMP & ~SWJ_CFG_Msk) | SWJ_CFG_NOJTAG;
-    __DSB();
-
-    #undef SWJ_CFG_Msk
-    #undef SWJ_CFG_NOJTAG
-}
-
 /* 配 PLLI2S 并等待锁定；失败返回错误码 */
 static int bsp_i2s_pll_config(uint16_t plli2sn, uint8_t plli2sr)
 {
@@ -211,8 +178,7 @@ int bsp_i2s_init(uint8_t idx)
 
     i2s_ch_t *ch = &s_ch[idx];
 
-    /* ── 时钟：JTAG 释放（仅占用 JTAG 引脚时）+ GPIO 端口 + DMA 控制器 + SPI/I2S 外设 ── */
-    bsp_i2s_swj_config(ch);
+    /* ── 时钟：GPIO 端口 + DMA 控制器 + SPI/I2S 外设 ── */
     bsp_i2s_gpio_clock_enable(ch->mck_port);
     bsp_i2s_gpio_clock_enable(ch->ws_port);
     bsp_i2s_gpio_clock_enable(ch->ck_port);
@@ -298,7 +264,7 @@ int bsp_i2s_play_begin(uint8_t idx, uint32_t freq_hz, uint8_t bits)
     ch->hdl.Init.FullDuplexMode = I2S_FULLDUPLEXMODE_DISABLE;
     if (HAL_I2S_Init(&ch->hdl) != HAL_OK) return ERR_IO;
 
-    /* ── 分频表覆盖 HAL 的近似 I2SDIV/ODD，并置 MCKOE（MCLK = I2SxCLK/2 = 256×Fs） ── */
+    /* 按采样率表写入 I2SDIV/ODD，并启用 MCLK 输出。 */
     ch->spi->I2SPR = (uint32_t)cfg->i2sdiv |
                      ((uint32_t)cfg->odd << SPI_I2SPR_ODD_Pos) |
                      SPI_I2SPR_MCKOE;

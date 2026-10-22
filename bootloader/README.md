@@ -64,7 +64,7 @@ Boot 不引用 `board/bsp` 或 App 服务层。
 2. Target 的 IROM 应为 `0x08000000, 0x8000`；
 3. Debug 选 **ST-Link Debugger**（工程已配置 ST-Link，不要选 ULINK）；
 4. Flash Download 选 **Erase Sectors**，不要 Erase Full Chip；
-5. 编译，确认 `bootloader.hex/bin` 不超过 32KB（本地 armcc 验证约 29.0KB）；
+5. 编译，产物为 `build/bootloader/output/bootloader.hex/bin`，确认不超过 32KB；
 6. 先烧 Bootloader，再烧 App（App 在 `0x08010000`）。
 
 ## 生成 UPDATE.BIN
@@ -115,7 +115,7 @@ UPDATE FAILED / ...
 ## 移植入口
 
 - `Core/Inc/boot_board.h`：时钟、调试串口、OLED、SDIO、按键、卡检测、SRAM 边界、App 擦除扇区；
-- `board/partition_map.h`：Boot/KV/App 的分区地址与大小；
+- `Core/Inc/boot_board.h` 中的 `BOOT_*` 布局宏为独立硬编码；分区变化须手工同步 App 配置、Boot 擦除扇区及两个工程链接区域；
 - `Core/Inc/bootloader.h`：升级文件名、等待/重试/提示停留时间等流程参数；
 - 其余 `boot_*.c` 只消费上述配置，不直接写引脚或扇区号。
 
@@ -126,3 +126,5 @@ UPDATE FAILED / ...
 - App 无效时无限等待 SD 升级。
 - 没有回滚；升级失败会重试，Bootloader 本身不会被 App 擦除。
 - USB 升级暂不实现。
+- 没有产品 Boot 开关；独立 App 测试属于开发配置。
+- 运行 `python tools/check_firmware_layout.py` 可检查手工维护的 App/Boot/Keil 布局。

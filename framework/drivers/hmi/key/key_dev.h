@@ -28,9 +28,7 @@
 /* ================================================================
  *  前置声明
  * ================================================================ */
-typedef struct key_base  key_base_t;
-typedef struct key_ops   key_ops_t;
-typedef struct key_config key_config_t;
+typedef struct key_base key_base_t;
 
 /* ================================================================
  *  枚举定义
@@ -88,7 +86,7 @@ typedef struct {
 } key_dev_info_t;
 
 /** @brief 基类——所有按键的公共字段 */
-typedef struct key_base {
+struct key_base {
     const char       *name;
     const key_ops_t  *ops;
     key_dev_info_t    info;           /**< 设备静态信息（型号/类型/接口等） */
@@ -110,7 +108,7 @@ typedef struct key_base {
     /* 回调 */
     key_callback_t callback;
     void          *callback_arg;
-} key_base_t;
+};
 
 /* ================================================================
  *  派生类 —— GPIO 按键
@@ -126,7 +124,7 @@ typedef struct {
  * ================================================================ */
 typedef struct {
     key_base_t base;
-    uint8_t    adc_ch;        /**< ADC 外设通道号（0 = ADC1） */
+    uint8_t    adc_ch;        /**< ADC 逻辑通道号 */
     uint32_t   channel;       /**< ADC 输入通道号 */
     uint16_t   threshold_low;
     uint16_t   threshold_high;
@@ -151,11 +149,12 @@ typedef struct {
 
 /**
  * @brief   创建 GPIO 按键实例
- * @param   [out] dev:      按键实例指针
+ * @param   [out] dev:      未注册的按键实例指针
  * @param   [in]  name:    设备名称
  * @param   [in]  gpio_idx: GPIO 逻辑序号
- * @retval  ERR_OK:  成功
- * @note    按下电平（有效电平）由硬件电路决定
+ * @retval  ERR_OK: 创建、硬件初始化和注册均成功；其他值: 初始化或注册错误
+ * @note    create 内完成 init；初始化或注册失败时实例未注册且 ops 为空。
+ *          参数无效时不修改实例；按下电平由硬件电路决定。
  */
 int key_gpio_create(key_gpio_t *dev, const char *name,
                     uint8_t gpio_idx);
@@ -164,7 +163,7 @@ int key_gpio_create(key_gpio_t *dev, const char *name,
  * @brief   创建 ADC 按键实例
  * @param   [out] dev:         按键实例指针
  * @param   [in]  name:       设备名称
- * @param   [in]  adc_ch:     ADC 外设通道号（0 = ADC1）
+ * @param   [in]  adc_ch:     ADC 逻辑通道号
  * @param   [in]  channel:    ADC 输入通道号
  * @param   [in]  low:        阈值下限（ADC 原始值）
  * @param   [in]  high:       阈值上限（ADC 原始值）

@@ -1,16 +1,9 @@
 /**
  * @file    bsp_gpio.h
- * @brief   BSP 层 GPIO 接口 —— 表驱动：逻辑引脚序号 → 硬件端口 / 引脚
+ * @brief   BSP 层 GPIO 接口 —— 逻辑引脚初始化、电平读写与有效电平查询
  *
- * 与 bsp_uart / bsp_pwm 同构：外部只感知逻辑序号（board_config.h 的 BOARD_xxx_GPIO_IDX），
- * 端口 / 引脚 / 默认模式 / 有效电平 集中在 bsp_gpio.c 的 s_ch[] 配置表，换板只改表。
- * 有效电平（active_level）由硬件电路决定（如低有效 LED=0），驱动经
- * bsp_gpio_get_active_level() 读取，应用层不感知。
- *
- * 边界：本表只管“普通 GPIO”（输入 / 输出 / 开漏）；复用功能引脚
- * （UART / PWM / I2S 的 AF）由对应外设 BSP 管理，不入此表。
- *
- * 软件 I2C：SCL / SDA 用开漏输出，读 SDA 直接读 IDR（无需切换方向）。
+ * 通过逻辑引脚序号访问普通 GPIO，支持输入、推挽输出和开漏输出。
+ * 引脚映射、默认模式和有效电平由通道配置定义；本接口不配置外设复用功能。
  */
 
 #ifndef BSP_GPIO_H

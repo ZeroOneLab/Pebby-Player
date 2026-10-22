@@ -13,14 +13,21 @@
 
 #include "app_config.h"
 
-#if APP_STORAGE_PARAM_EN
 #include "app_settings_ui.h"
+#if APP_PLAYER_EN && APP_STORAGE_PARAM_EN
 #include "app_settings_player.h"
+#elif APP_PLAYER_EN
+#include "app_player.h"
 #endif
 
 #include "lcd_wegui_driver.h"
 
 #include "bsp_system.h"
+#include "error_code.h"
+#include "lcd_wegui_tip.h"
+
+#define LOG_TAG "app_ui_system"
+#include "log_svc.h"
 
 /* ================================================================
  *  显示缓冲与控件数据源
@@ -30,7 +37,7 @@ char g_app_sys_model[16]   = APP_PRODUCT_MODEL;
 char g_app_sys_version[16] = APP_FIRMWARE_VERSION;
 
 /* 语言勾选数据源（"中文"复选框直接绑定；勾选=中文，取消=English） */
-uint8_t g_app_sys_lang = 1;
+uint8_t g_app_sys_lang = APP_UI_LANGUAGE_DEFAULT;
 
 /* ================================================================
  *  设置回调
@@ -69,19 +76,31 @@ void app_sys_save_ui_fps(void)
 /* 语言勾选变化：中/英切换并保存（勾选=中文，取消=English） */
 void app_sys_set_lang(void)
 {
-    wegui.setting.language = (g_app_sys_lang != 0) ? zh_CN : en_US;
+    wegui.setting.language = (g_app_sys_lang == APP_UI_LANGUAGE_ZH_CN) ? zh_CN : en_US;
 #if APP_STORAGE_PARAM_EN
     app_settings_ui_save(APP_SETTING_LANGUAGE);
 #endif
 }
 
-/* 恢复出厂：清除 UI 组持久化参数，立即回默认值并生效 */
+/* 恢复出厂：逐组恢复并报告部分失败，不能假定多组操作是事务。 */
 void app_sys_factory_reset(void)
 {
+    int ret = app_settings_ui_reset();
+#if APP_PLAYER_EN
 #if APP_STORAGE_PARAM_EN
-    app_settings_ui_reset();
-    (void)app_settings_player_reset();
+    int player_ret = app_settings_player_reset();
+#else
+    int player_ret = app_player_set_volume(APP_PLAYER_VOLUME_DEFAULT);
 #endif
+    if (ret == ERR_OK) ret = player_ret;
+#endif
+    if (ret != ERR_OK) {
+        LOG_W("factory reset incomplete: %d", ret);
+        wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
+                               "恢复失败或未完成" : "Reset incomplete", 2000u);
+    } else {
+        LOG_I("factory reset completed");
+    }
 }
 
 /* 重启：软件复位系统（不返回） */

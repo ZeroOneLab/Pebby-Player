@@ -17,9 +17,6 @@
 
 #include "bsp_rtc.h"
 
-#define LOG_TAG "bsp_rtc"
-#include "log_svc.h"
-
 #include "error_code.h"
 #include "common.h"
 
@@ -34,6 +31,8 @@
 #define RTC_ASYNC_PREDIV    127u            /**< 异步分频（+1）× 同步分频（+1）= 32768 */
 #define RTC_SYNC_PREDIV     255u            /**< 同步分频                      */
 #define RTC_YEAR_BASE       2000u           /**< 日历 2 位年份基准             */
+#define RTC_EPOCH_MIN       946684800u      /**< 2000-01-01 00:00:00 对应秒数   */
+#define RTC_EPOCH_MAX       4102444799u     /**< 2099-12-31 23:59:59 对应秒数   */
 
 /* ================================================================
  *  内部状态
@@ -73,7 +72,7 @@ static void civil_from_days(uint32_t days, uint32_t *y, uint32_t *m, uint32_t *d
     uint32_t doy = doe - (365u * yoe + yoe / 4u - yoe / 100u);
     uint32_t mp  = (5u * doy + 2u) / 153u;
     uint32_t dd  = doy - (153u * mp + 2u) / 5u + 1u;
-    uint32_t mm  = mp + ((mp < 10u) ? 3u : (mp - 9u));
+    uint32_t mm  = (mp < 10u) ? (mp + 3u) : (mp - 9u);
 
     yy += ((mm <= 2u) ? 1u : 0u);
 
@@ -131,6 +130,8 @@ static int rtc_write_epoch(uint32_t epoch)
     RTC_TimeTypeDef t = {0};
     RTC_DateTypeDef d = {0};
 
+    if (epoch < RTC_EPOCH_MIN || epoch > RTC_EPOCH_MAX) return ERR_PARAM;
+
     rtc_epoch_to_cal(epoch, &d, &t);
 
     if (HAL_RTC_SetTime(&s_hrtc, &t, RTC_FORMAT_BIN) != HAL_OK) return ERR_HW;
@@ -149,10 +150,7 @@ int bsp_rtc_init(uint32_t default_epoch)
     RCC_PeriphCLKInitTypeDef pclk = {0};
     uint8_t                  first_boot;
 
-    if (default_epoch == 0u) {
-        LOG_E("default epoch invalid");
-        return ERR_PARAM;
-    }
+    if (default_epoch < RTC_EPOCH_MIN || default_epoch > RTC_EPOCH_MAX) return ERR_PARAM;
 
     if (s_ready) return ERR_OK;
 
@@ -170,18 +168,12 @@ int bsp_rtc_init(uint32_t default_epoch)
         osc.OscillatorType = RCC_OSCILLATORTYPE_LSE;
         osc.LSEState       = RCC_LSE_ON;
         osc.PLL.PLLState   = RCC_PLL_NONE;
-        if (HAL_RCC_OscConfig(&osc) != HAL_OK) {
-            LOG_E("lse start failed");
-            return ERR_TIMEOUT;
-        }
+        if (HAL_RCC_OscConfig(&osc) != HAL_OK) return ERR_TIMEOUT;
 
         /* ── RTC 时钟源 = LSE；RTCSEL 仅在备份域复位后可写，故只在本分支配置 ── */
         pclk.PeriphClockSelection = RCC_PERIPHCLK_RTC;
         pclk.RTCClockSelection    = RCC_RTCCLKSOURCE_LSE;
-        if (HAL_RCCEx_PeriphCLKConfig(&pclk) != HAL_OK) {
-            LOG_E("rtc clock source config failed");
-            return ERR_HW;
-        }
+        if (HAL_RCCEx_PeriphCLKConfig(&pclk) != HAL_OK) return ERR_HW;
 
         /* 本工程 HAL_RTC_MspInit 为空，RTCEN 须自行使能 */
         __HAL_RCC_RTC_ENABLE();
@@ -196,10 +188,7 @@ int bsp_rtc_init(uint32_t default_epoch)
     s_hrtc.Init.OutPut         = RTC_OUTPUT_DISABLE;
     s_hrtc.Init.OutPutPolarity = RTC_OUTPUT_POLARITY_HIGH;
     s_hrtc.Init.OutPutType     = RTC_OUTPUT_TYPE_OPENDRAIN;
-    if (HAL_RTC_Init(&s_hrtc) != HAL_OK) {
-        LOG_E("rtc init failed");
-        return ERR_HW;
-    }
+    if (HAL_RTC_Init(&s_hrtc) != HAL_OK) return ERR_HW;
 
     s_ready = 1u;
 
@@ -208,12 +197,10 @@ int bsp_rtc_init(uint32_t default_epoch)
 
         if (ret != ERR_OK) {
             s_ready = 0u;
-            LOG_E("rtc set default time failed: %d", ret);
             return ret;
         }
 
         HAL_RTCEx_BKUPWrite(&s_hrtc, RTC_BKP_REG, RTC_BKP_MAGIC);
-        LOG_I("rtc first boot, default epoch=%lu", (unsigned long)default_epoch);
     }
 
     return ERR_OK;

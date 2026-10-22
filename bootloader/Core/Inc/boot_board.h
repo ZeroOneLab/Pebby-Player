@@ -10,7 +10,24 @@
 #define BOOT_BOARD_H
 
 #include "stm32f4xx_hal.h"
-#include "partition_map.h"
+
+/* ---- 独立固件布局：修改 App 分区时，须同步本段、Keil 链接区域与打包容量 ---- */
+#define BOOT_FLASH_START               0x08000000u /**< 内部 Flash 起址 */
+#define BOOT_FLASH_SIZE                0x00080000u /**< 内部 Flash 总容量 */
+#define BOOT_REGION_SIZE               0x00008000u /**< Boot 占用 32KB */
+#define BOOT_KV_START                  0x08008000u /**< 保留的 KV 区起址 */
+#define BOOT_KV_SIZE                   0x00008000u /**< 保留的 KV 区容量 */
+#define BOOT_APP_START                 0x08010000u /**< App 向量表起址 */
+#define BOOT_APP_SIZE                  0x00070000u /**< App 分区容量 */
+#define BOOT_APP_TRAILER_SIZE          16u         /**< 升级协议尾部元数据字节数 */
+#define BOOT_APP_TRAILER_ADDR          (BOOT_APP_START + BOOT_APP_SIZE - BOOT_APP_TRAILER_SIZE) /**< 尾部元数据地址 */
+#define BOOT_APP_IROM_SIZE             (BOOT_APP_SIZE - BOOT_APP_TRAILER_SIZE) /**< App 代码与常量最大容量 */
+
+#if BOOT_KV_START != (BOOT_FLASH_START + BOOT_REGION_SIZE) || \
+    BOOT_APP_START != (BOOT_KV_START + BOOT_KV_SIZE) || \
+    (BOOT_APP_START + BOOT_APP_SIZE) != (BOOT_FLASH_START + BOOT_FLASH_SIZE)
+#error "Boot flash layout is inconsistent"
+#endif
 
 /* ---- SRAM range used by the application vector sanity check ---- */
 #define BOOT_SRAM_START                 0x20000000u
@@ -68,9 +85,9 @@
 #define BOOT_KEY_PIN                    GPIO_PIN_13
 #define BOOT_KEY_CLK_ENABLE()           __HAL_RCC_GPIOC_CLK_ENABLE()
 
-/* ---- App flash erase: F401 sectors 4..7 (64K + 64K + 128K + 128K) ---- */
+/* ---- App flash erase: F401 sectors 4..7 (64K + 128K + 128K + 128K) ---- */
 #define BOOT_APP_FLASH_FIRST_SECTOR     FLASH_SECTOR_4
-#define BOOT_APP_FLASH_SECTOR_COUNT     FLASH_APP_SECTOR_COUNT
+#define BOOT_APP_FLASH_SECTOR_COUNT     4u /**< App 完整物理扇区数量 */
 #define BOOT_APP_FLASH_VOLTAGE_RANGE    FLASH_VOLTAGE_RANGE_3
 
 #endif /* BOOT_BOARD_H */

@@ -27,13 +27,13 @@ void SysTick_Handler(void)
 /* 跳转到 App：清中断/停 SysTick/设 VTOR 和 MSP */
 void boot_jump_to_app(void)
 {
-    uint32_t sp = *(volatile uint32_t *)FLASH_APP_START;
-    uint32_t pc = *(volatile uint32_t *)(FLASH_APP_START + 4u);
+    uint32_t sp = *(volatile uint32_t *)BOOT_APP_START;
+    uint32_t pc = *(volatile uint32_t *)(BOOT_APP_START + 4u);
 
     if (sp < BOOT_SRAM_START || sp > BOOT_SRAM_END) {
         for (;;) { __NOP(); }
     }
-    if (pc < FLASH_APP_START || pc >= FLASH_APP_START + FLASH_APP_IROM_SIZE ||
+    if (pc < BOOT_APP_START || pc >= BOOT_APP_START + BOOT_APP_IROM_SIZE ||
         (pc & 1u) == 0u) {
         for (;;) { __NOP(); }
     }
@@ -50,7 +50,7 @@ void boot_jump_to_app(void)
         NVIC->ICPR[i] = 0xFFFFFFFFu;
     }
 
-    SCB->VTOR = FLASH_APP_START;
+    SCB->VTOR = BOOT_APP_START;
     __set_MSP(sp);
     __DSB();
     __ISB();
@@ -195,7 +195,7 @@ int main(void)
     int force;
 
     /* Boot 自己的向量表在 0x08000000；复位后 VTOR=0 也能跑，这里显式对齐 */
-    SCB->VTOR = FLASH_BOOT_START;
+    SCB->VTOR = BOOT_FLASH_START;
     __DSB();
     __ISB();
 

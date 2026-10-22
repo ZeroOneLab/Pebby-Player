@@ -13,9 +13,7 @@
  * ================================================================ */
 
 menu_t m_main = {
-    .fatherMenu = 0x00,
     .subMenu = &m_clock,
-    .nextMenu = 0x00,
     .titel =
         {
             .str_zh_CN = "主菜单",
@@ -27,12 +25,6 @@ menu_t m_main = {
             .str_en_US = "",
         },
     .menuType = mList,
-    .menuPar.mList_Par =
-        {
-            .begin_fun = 0x00,
-            .loop_fun = 0x00,
-            .quit_fun = 0x00,
-        },
 };
 
 /* ================================================================
@@ -59,18 +51,11 @@ menu_t m_clock = {
             .str_en_US = "1.Clock", // 英文描述
         },
     .menuType = mList, // 菜单类型
-    .menuPar.mList_Par =
-        {
-            .begin_fun = 0x00, // 菜单进入 执行一次
-            .loop_fun = 0x00,  // 菜单功能 持续执行
-            .quit_fun = 0x00,  // 菜单退出 执行一次
-        },
 };
 
 // 时钟显示（自绘页面，同时是开机首页）
 menu_t m_clock_show = {
     .fatherMenu = &m_clock,             // 父菜单
-    .subMenu = 0x00,                    //(首个)子菜单
     .nextMenu = &m_clock_time_settings, // 同级下一个菜单
     .titel =
         {
@@ -96,7 +81,6 @@ menu_t m_clock_show = {
 menu_t m_clock_time_settings = {
     .fatherMenu = &m_clock,                 // 父菜单
     .subMenu = &m_clock_time_settings_year, //(首个)子菜单
-    .nextMenu = 0x00,                       // 同级下一个菜单
     .titel =
         {
             .str_zh_CN = "时间设置",      // 中文标题
@@ -108,18 +92,11 @@ menu_t m_clock_time_settings = {
             .str_en_US = "2.Time Settings", // 英文描述
         },
     .menuType = mList, // 菜单类型
-    .menuPar.mList_Par =
-        {
-            .begin_fun = 0x00, // 菜单进入 执行一次
-            .loop_fun = 0x00,  // 菜单功能 持续执行
-            .quit_fun = 0x00,  // 菜单退出 执行一次
-        },
 };
 
 // 年份
 menu_t m_clock_time_settings_year = {
     .fatherMenu = &m_clock_time_settings,     // 父菜单
-    .subMenu = 0x00,                          //(首个)子菜单
     .nextMenu = &m_clock_time_settings_month, // 同级下一个菜单
     .titel =
         {
@@ -149,7 +126,6 @@ menu_t m_clock_time_settings_year = {
 // 月份
 menu_t m_clock_time_settings_month = {
     .fatherMenu = &m_clock_time_settings,   // 父菜单
-    .subMenu = 0x00,                        //(首个)子菜单
     .nextMenu = &m_clock_time_settings_day, // 同级下一个菜单
     .titel =
         {
@@ -179,7 +155,6 @@ menu_t m_clock_time_settings_month = {
 // 日期
 menu_t m_clock_time_settings_day = {
     .fatherMenu = &m_clock_time_settings,    // 父菜单
-    .subMenu = 0x00,                         //(首个)子菜单
     .nextMenu = &m_clock_time_settings_hour, // 同级下一个菜单
     .titel =
         {
@@ -209,7 +184,6 @@ menu_t m_clock_time_settings_day = {
 // 小时
 menu_t m_clock_time_settings_hour = {
     .fatherMenu = &m_clock_time_settings,      // 父菜单
-    .subMenu = 0x00,                           //(首个)子菜单
     .nextMenu = &m_clock_time_settings_minute, // 同级下一个菜单
     .titel =
         {
@@ -239,7 +213,6 @@ menu_t m_clock_time_settings_hour = {
 // 分钟
 menu_t m_clock_time_settings_minute = {
     .fatherMenu = &m_clock_time_settings,      // 父菜单
-    .subMenu = 0x00,                           //(首个)子菜单
     .nextMenu = &m_clock_time_settings_second, // 同级下一个菜单
     .titel =
         {
@@ -269,8 +242,6 @@ menu_t m_clock_time_settings_minute = {
 // 秒
 menu_t m_clock_time_settings_second = {
     .fatherMenu = &m_clock_time_settings, // 父菜单
-    .subMenu = 0x00,                      //(首个)子菜单
-    .nextMenu = 0x00,                     // 同级下一个菜单
     .titel =
         {
             .str_zh_CN = "秒数设置",        // 中文标题
@@ -393,12 +364,6 @@ menu_t m_storage = {
 #endif
         },
     .menuType = mList, // 菜单类型
-    .menuPar.mList_Par =
-        {
-            .begin_fun = 0x00, // 菜单进入 执行一次
-            .loop_fun = 0x00,  // 菜单功能 持续执行
-            .quit_fun = 0x00,  // 菜单退出 执行一次
-        },
 };
 
 // SD卡
@@ -419,16 +384,13 @@ menu_t m_storage_sd = {
     .menuType = mList, // 菜单类型
     .menuPar.mList_Par =
         {
-            .begin_fun = 0x00,            // 菜单进入 执行一次
             .loop_fun = app_storage_loop, // 菜单功能 持续执行：刷新状态/容量
-            .quit_fun = 0x00,             // 菜单退出 执行一次
         },
 };
 
 // 状态
 menu_t m_storage_sd_stat = {
     .fatherMenu = &m_storage_sd,     // 父菜单
-    .subMenu = 0x00,                 //(首个)子菜单
     .nextMenu = &m_storage_sd_total, // 同级下一个菜单
     .titel =
         {
@@ -456,7 +418,6 @@ menu_t m_storage_sd_stat = {
 // 总容量
 menu_t m_storage_sd_total = {
     .fatherMenu = &m_storage_sd,    // 父菜单
-    .subMenu = 0x00,                //(首个)子菜单
     .nextMenu = &m_storage_sd_free, // 同级下一个菜单
     .titel =
         {
@@ -484,8 +445,6 @@ menu_t m_storage_sd_total = {
 // 剩余容量
 menu_t m_storage_sd_free = {
     .fatherMenu = &m_storage_sd, // 父菜单
-    .subMenu = 0x00,             //(首个)子菜单
-    .nextMenu = 0x00,            // 同级下一个菜单
     .titel =
         {
             .str_zh_CN = "剩余容量", // 中文标题
@@ -513,7 +472,6 @@ menu_t m_storage_sd_free = {
 menu_t m_storage_browse = {
     .fatherMenu = &m_storage,       // 父菜单
     .subMenu = APP_STORAGE_FB_ROOT, //(首个)子菜单：文件浏览器动态槽位
-    .nextMenu = 0x00,               // 同级下一个菜单
     .titel =
         {
             .str_zh_CN = "文件列表", // 中文标题（"浏"不在 12X12 全字库内，故用"列表"）
@@ -528,7 +486,6 @@ menu_t m_storage_browse = {
     .menuPar.mList_Par =
         {
             .begin_fun = app_storage_browse_begin, // 菜单进入 执行一次：进入浏览器
-            .loop_fun = 0x00,                      // 菜单功能 持续执行
             .quit_fun = app_storage_browse_quit,   // 菜单退出 执行一次：清理浏览状态
         },
 };
@@ -540,7 +497,6 @@ menu_t m_storage_browse = {
 menu_t m_system = {
     .fatherMenu = &m_main,     // 父菜单
     .subMenu = &m_sys_display, //(首个)子菜单
-    .nextMenu = 0x00,          // 同级下一个菜单
     .titel =
         {
             .str_zh_CN = "系统",   // 中文标题
@@ -557,12 +513,6 @@ menu_t m_system = {
 #endif
         },
     .menuType = mList, // 菜单类型
-    .menuPar.mList_Par =
-        {
-            .begin_fun = 0x00, // 菜单进入 执行一次
-            .loop_fun = 0x00,  // 菜单功能 持续执行
-            .quit_fun = 0x00,  // 菜单退出 执行一次
-        },
 };
 
 // 显示
@@ -581,18 +531,11 @@ menu_t m_sys_display = {
             .str_en_US = "1.Display", // 英文描述
         },
     .menuType = mList, // 菜单类型
-    .menuPar.mList_Par =
-        {
-            .begin_fun = 0x00, // 菜单进入 执行一次
-            .loop_fun = 0x00,  // 菜单功能 持续执行
-            .quit_fun = 0x00,  // 菜单退出 执行一次
-        },
 };
 
 // 屏幕亮度
 menu_t m_sys_brightness = {
     .fatherMenu = &m_sys_display,  // 父菜单
-    .subMenu = 0x00,               //(首个)子菜单
     .nextMenu = &m_sys_screen_fps, // 同级下一个菜单
     .titel =
         {
@@ -623,7 +566,6 @@ menu_t m_sys_brightness = {
 // 屏幕帧率
 menu_t m_sys_screen_fps = {
     .fatherMenu = &m_sys_display, // 父菜单
-    .subMenu = 0x00,              //(首个)子菜单
     .nextMenu = &m_sys_ui_fps,    // 同级下一个菜单
     .titel =
         {
@@ -653,8 +595,6 @@ menu_t m_sys_screen_fps = {
 // UI帧率
 menu_t m_sys_ui_fps = {
     .fatherMenu = &m_sys_display, // 父菜单
-    .subMenu = 0x00,              //(首个)子菜单
-    .nextMenu = 0x00,             // 同级下一个菜单
     .titel =
         {
             .str_zh_CN = "UI帧率",   // 中文标题
@@ -684,7 +624,6 @@ menu_t m_sys_ui_fps = {
 menu_t m_sys_audio = {
     .fatherMenu = &m_system,    // 父菜单
     /* 系统音量预留给以后的提示音功能，当前硬件无蜂鸣器，整个音频入口暂隐藏 */
-    .subMenu = 0x00,            //(首个)子菜单
     .nextMenu = &m_sys_language, // 同级下一个菜单
     .titel =
         {
@@ -697,19 +636,11 @@ menu_t m_sys_audio = {
             .str_en_US = "2.Audio", // 英文描述
         },
     .menuType = mList, // 菜单类型
-    .menuPar.mList_Par =
-        {
-            .begin_fun = 0x00, // 菜单进入 执行一次
-            .loop_fun = 0x00,  // 菜单功能 持续执行
-            .quit_fun = 0x00,  // 菜单退出 执行一次
-        },
 };
 
 // 系统音量仅修改界面设置变量，播放器音量由播放业务独立管理
 menu_t m_sys_volume = {
     .fatherMenu = &m_sys_audio, // 父菜单
-    .subMenu = 0x00,            //(首个)子菜单
-    .nextMenu = 0x00,           // 同级下一个菜单
     .titel =
         {
             .str_zh_CN = "音量",     // 中文标题
@@ -750,19 +681,11 @@ menu_t m_sys_language = {
             .str_en_US = "3.Language", // 英文描述
         },
     .menuType = mList, // 菜单类型
-    .menuPar.mList_Par =
-        {
-            .begin_fun = 0x00, // 菜单进入 执行一次
-            .loop_fun = 0x00,  // 菜单功能 持续执行
-            .quit_fun = 0x00,  // 菜单退出 执行一次
-        },
 };
 
 // 中文（勾选=中文，取消=English）
 menu_t m_sys_language_zh = {
     .fatherMenu = &m_sys_language, // 父菜单
-    .subMenu = 0x00,               //(首个)子菜单
-    .nextMenu = 0x00,              // 同级下一个菜单
     .titel =
         {
             .str_zh_CN = "中文",    // 中文标题
@@ -797,19 +720,11 @@ menu_t m_sys_developer = {
             .str_en_US = "4.Developer Options", // 英文描述
         },
     .menuType = mList, // 菜单类型
-    .menuPar.mList_Par =
-        {
-            .begin_fun = 0x00, // 菜单进入 执行一次
-            .loop_fun = 0x00,  // 菜单功能 持续执行
-            .quit_fun = 0x00,  // 菜单退出 执行一次
-        },
 };
 
 // 调试窗口（勾选后开机右下角显示调试信息）
 menu_t m_sys_debug_win = {
     .fatherMenu = &m_sys_developer, // 父菜单
-    .subMenu = 0x00,                //(首个)子菜单
-    .nextMenu = 0x00,               // 同级下一个菜单
     .titel =
         {
             .str_zh_CN = "调试窗口", // 中文标题
@@ -844,18 +759,11 @@ menu_t m_sys_about = {
             .str_en_US = "5.About",   // 英文描述
         },
     .menuType = mList, // 菜单类型
-    .menuPar.mList_Par =
-        {
-            .begin_fun = 0x00, // 菜单进入 执行一次
-            .loop_fun = 0x00,  // 菜单功能 持续执行
-            .quit_fun = 0x00,  // 菜单退出 执行一次
-        },
 };
 
 // 型号
 menu_t m_sys_about_model = {
     .fatherMenu = &m_sys_about,       // 父菜单
-    .subMenu = 0x00,                  //(首个)子菜单
     .nextMenu = &m_sys_about_version, // 同级下一个菜单
     .titel =
         {
@@ -883,8 +791,6 @@ menu_t m_sys_about_model = {
 // 版本
 menu_t m_sys_about_version = {
     .fatherMenu = &m_sys_about, // 父菜单
-    .subMenu = 0x00,            //(首个)子菜单
-    .nextMenu = 0x00,           // 同级下一个菜单
     .titel =
         {
             .str_zh_CN = "版本",     // 中文标题
@@ -911,8 +817,6 @@ menu_t m_sys_about_version = {
 // 重启
 menu_t m_sys_reboot = {
     .fatherMenu = &m_system, // 父菜单
-    .subMenu = 0x00,         //(首个)子菜单
-    .nextMenu = 0x00,        // 同级下一个菜单
     .titel =
         {
             .str_zh_CN = "重启",   // 中文标题

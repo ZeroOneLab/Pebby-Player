@@ -1,13 +1,9 @@
 /**
  * @file    bsp_flash.h
- * @brief   BSP 层内部 Flash 接口 —— STM32F401RE 扇区信息 + 擦/写/锁
+ * @brief   BSP 层内部 Flash 接口 —— 物理扇区查询、擦除、编程与锁控制
  *
- * F401RE 内部 Flash 512KB，扇区大小不一致：
- *   Sector 0~3 = 16KB，Sector 4 = 64KB，Sector 5~7 = 128KB。
- * 本层只暴露“物理扇区”语义，按扇区擦除；编程支持字节/半字/字。
- *
- * 注意：F4 的 ART data cache 不会在 HAL_FLASH_Program() 后自动失效，
- *       批量编程结束后调用 bsp_flash_flush_cache() 再回读。
+ * 按物理扇区擦除，扇区起始地址与大小通过查询接口获取。
+ * 批量编程后须刷新数据缓存再回读。
  */
 
 #ifndef BSP_FLASH_H

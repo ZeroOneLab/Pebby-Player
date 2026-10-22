@@ -7,11 +7,15 @@
  *  - 主机枚举状态查询与等待（供开机等待、诊断使用）
  *
  * 分层约定：
- *  - 本文件不引用任何 USB 功能模块（MSC / CDC）与产品宏
+ *  - 本文件不引用任何 USB 功能模块（MSC / CDC）与产品绑定
  *  - 功能模块由应用层按功能宏组装：usb_msc_svc（MSC 策略）、usb_cdc_if（CDC 数据面）
+ *  - 整体由 APP_USB_EN 裁剪（=0 时编译为空单元）
  */
 
 #include "usb_svc.h"
+#include "app_config.h"
+
+#if APP_USB_EN
 
 #define LOG_TAG "usb_svc"
 
@@ -95,3 +99,5 @@ int usb_svc_get_device_state(uint8_t *out_state)
     *out_state = (uint8_t)st;
     return ERR_OK;
 }
+
+#endif /* APP_USB_EN */

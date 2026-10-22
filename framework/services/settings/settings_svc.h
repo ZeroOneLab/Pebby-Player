@@ -197,7 +197,8 @@ typedef struct param_item {
 
 /**
  * @brief   参数组 —— 一张参数表 + 绑定的存储（由应用静态定义）
- * @note    settings_svc_register 成功后由服务填写字段，应用勿手动修改
+ * @note    表只描述参数，组保存 store/table/count 绑定，不复制参数值。
+ *          settings_svc_register 成功后由服务填写字段，应用勿手动修改
  */
 typedef struct settings_group {
     nvs_store_t        *store;   /**< 绑定的存储；NULL = 仅默认值模式 */
@@ -218,7 +219,8 @@ typedef struct settings_group {
  * @retval  ERR_OK     成功
  * @retval  ERR_PARAM  参数非法（空指针 / 类型与变量大小不匹配 / 范围或默认值
  *                      非法 / 表内键重复）
- * @note    重复注册同一组会覆盖其绑定
+ * @note    不建立全局组注册表、不分配内存、不自动 load；由模块初始化时调用一次。
+ *          重复注册同一组会覆盖其绑定
  */
 int settings_svc_register(settings_group_t *group, nvs_store_t *store,
                           const param_item_t *table, uint16_t count);

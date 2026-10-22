@@ -18,9 +18,7 @@
  *  内部工具：ms ↔ tick 转换
  * ================================================================ */
 
-/* 超时参数转换：OS_WAIT_FOREVER 映射为 portMAX_DELAY（无限等待），其余按毫秒换算。
- * 不可对 0xFFFFFFFF 直接调用 pdMS_TO_TICKS()：32 位乘法回绕后约 4294966 tick
- * （1000Hz 下约 71.6 分钟），不再是"永久"。 */
+/* 永久等待单独映射为 portMAX_DELAY，不随 OS tick 频率进行毫秒换算。 */
 static TickType_t timeout_ms_to_ticks(uint32_t timeout_ms)
 {
     if (timeout_ms == OS_WAIT_FOREVER) {
@@ -454,9 +452,7 @@ void os_svc_sched_lock(void)
 /* 解锁调度器：恢复任务切换，必要时让出 CPU */
 void os_svc_sched_unlock(void)
 {
-    if (xTaskResumeAll() == pdTRUE) {
-        portYIELD();
-    }
+    (void)xTaskResumeAll();
 }
 
 /* 进入临界区：屏蔽安全区中断（逻辑优先级 5~15），并防止内核数据被并发访问 */
@@ -518,7 +514,7 @@ void os_svc_get_task_list(char *buf, uint32_t buf_size)
 
 /* 获取结构化任务运行时快照：栈高水位 + 运行时间 */
 uint32_t os_svc_get_task_info_array(os_task_info_t *info, uint32_t max_count,
-                                uint32_t *total_run_time)
+                                uint64_t *total_run_time)
 {
     UBaseType_t  task_count;
     TaskStatus_t *status;
@@ -537,7 +533,7 @@ uint32_t os_svc_get_task_info_array(os_task_info_t *info, uint32_t max_count,
     {
         configRUN_TIME_COUNTER_TYPE total;
         actual_count = uxTaskGetSystemState(status, task_count, &total);
-        if (total_run_time) *total_run_time = (uint32_t)total;
+        if (total_run_time) *total_run_time = (uint64_t)total;
     }
 #else
     actual_count = uxTaskGetSystemState(status, task_count, NULL);
@@ -550,7 +546,7 @@ uint32_t os_svc_get_task_info_array(os_task_info_t *info, uint32_t max_count,
         info[i].name             = status[i].pcTaskName;
         info[i].stack_hwm        = (uint32_t)status[i].usStackHighWaterMark;
         info[i].priority         = (uint32_t)status[i].uxCurrentPriority;
-        info[i].run_time_counter = (uint32_t)status[i].ulRunTimeCounter;
+        info[i].run_time_counter = (uint64_t)status[i].ulRunTimeCounter;
 
         switch (status[i].eCurrentState) {
         case eRunning:   info[i].state = OS_TASK_STATE_RUNNING;   break;

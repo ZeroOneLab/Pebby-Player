@@ -1,28 +1,40 @@
 # Flash 分区与 Bootloader
 
-当前芯片：STM32F401RET6，内部 Flash 512KB，扇区 16KB×4 + 64KB + 128KB×3。
+当前芯片：STM32F401RET6，内部 Flash **512KiB**、SRAM **96KiB**；Flash 扇区为 16KiB×4 + 64KiB + 128KiB×3。本文容量单位 `KiB = 1024 bytes`。
+
+> 本轮清理只完成静态阅读与文档同步，**未运行构建、布局脚本、主机回归或实板测试**；会话 `pwsh` 启动失败，退出码为 `3221225794`。下文历史体积仅作预算参考，不是当前构建结果。
 
 ## 分区表
 
 ```text
-0x08000000 ~ 0x08007FFF  32KB  Bootloader   Sector 0-1
-0x08008000 ~ 0x0800FFFF  32KB  KV 参数区     Sector 2-3
-0x08010000 ~ 0x0807FFFF  448KB  App          Sector 4-7
-0x0807FFF0 ~ 0x0807FFFF   16B  App trailer
+0x08000000 ~ 0x08007FFF   32KiB  Bootloader   Sector 0-1
+0x08008000 ~ 0x0800FFFF   32KiB  KV 参数区     Sector 2-3
+0x08010000 ~ 0x0807FFFF  448KiB  App          Sector 4-7
+0x0807FFF0 ~ 0x0807FFFF     16B  App trailer（包含在 App 区内）
 ```
 
-唯一事实来源：`board/partition_map.h`。App 和 Bootloader 都包含该头文件。
+配置职责：
+
+- [board_config.h](<../../board/board_config.h>)描述芯片 Flash 起址、容量和编程/擦除能力；
+- [app_config.h](<../../application/app_config.h>)明确 Boot=32KiB、KV=32KiB、`APP_FLASH_APP_SIZE = (448u * 1024u)`。KV 基址直接为芯片基址加 Boot 大小，App 基址为 KV 基址加 KV 大小，不增加额外的 KV 偏移宏；链接容量为 App 分区减 16B trailer；
+- [boot_board.h](<../../bootloader/Core/Inc/boot_board.h>)独立硬编码 Boot/KV/App 布局，不包含 App 配置。
+
+**修改分区时必须手工同步 App 配置、Boot 布局及擦除扇区、[App Keil 工程](<../../board/MDK-ARM/Project.uvprojx>)与[Boot Keil 工程](<../../bootloader/MDK-ARM/bootloader.uvprojx>)的链接区域。**
+[打包脚本](<../../tools/make_update_bin.ps1>)从 App Keil 工程读取载荷上限（当前 `0x6FFF0` = 458736 字节），而不是从文档推算；没有产品 Boot 开关。调试器直启与基址冷启动是开发配置问题。
+当前 KV 必须使用完整且等大小的两个或更多擦除块；本布局为 Sector 2–3，不能将 16KiB 逻辑块原样搬到 64KiB/128KiB 扇区。
+布局检查脚本已移除；App/Boot/Keil 三处布局必须人工核对，打包脚本只校验载荷上限和向量表，不能替代分区决策。
 
 ## App 工程
 
-- Keil IROM：`0x08010000, 0x6FFF0`
-- VTOR：`application/main.c` 启动时写 `SCB->VTOR = FLASH_APP_START`
-- 烧录：Flash Download 选 **Erase Sectors**，不要 Erase Full Chip
-- 先烧 Bootloader，再烧 App
+- 使用 Keil µVision 5 + **Arm Compiler 5**，当前两个工程登记 V5.06 update 7（build 960）。先分别 Rebuild，再检查错误、警告及 ROM/RAM 占用；当前未构建。
+- Keil IROM：`0x08010000, 0x6FFF0`；物理 App 区为 **448KiB**，链接载荷需扣除尾部 16B。
+- VTOR：[main.c](<../../application/main.c>)启动时写 `SCB->VTOR = APP_FLASH_APP_BASE`。
+- 两个工程的 Flash Download 均选 **Erase Sectors**，不要 Erase Full Chip，避免抹掉另一个固件和 KV。
+- **先烧 Bootloader，再烧 App**。Boot 在无 App 时进入等待升级仍可通过 SWD 连接下载 App；两者烧好后复位，才验证从 Flash 基址冷启动。调试器直启 App 不能替代这一步。
 
 ## Bootloader 工程
 
-- 32KB，IROM `0x08000000, 0x8000`
+- 32KiB，IROM `0x08000000, 0x8000`，产物位于 `build/bootloader/output/`，不会覆盖 App 产物
 - 引用 `board/stm32f4xx_hal/` 下的 HAL/CMSIS/startup/system 源文件
 - 自己实现 clock / UART / key / SDIO / OLED / Flash / FatFs diskio
 - 不引用 App 的 `board/bsp`、FlashDB、WeGui
@@ -33,7 +45,7 @@
 - 版本：文件头 16B 中的 `version`，与 App 尾部 trailer 比较
 - 自动：每次上电短暂检查，版本更高才升级
 - 强制：上电按住中键 PC13，忽略版本号
-- 无回滚：升级失败/掉电后 App 可能无效，Boot 保持升级模式重试
+- 无回滚：升级失败/掉电后 App 可能无效；无有效 App 时 Boot 等待升级。为兼容直烧 App，向量有效且缺 trailer 时允许启动，不能视为严格断电原子保证。
 
 ### UPDATE.BIN 格式
 
@@ -77,13 +89,13 @@ tools\UPDATE.BIN
 - 强制升级：上电按住中键 → 忽略版本，30s 没文件且 App 有效则回 App
 - App 无效：OLED 显示 `APP LOST / INSERT SD`，无限等待重试
 
-## 32KB 预算
+## 32KiB 预算
 
-本地用 Keil AC5（`armcc` + `armlink`，`-Ospace`，标准库）验证；Keil 工程 `useUlib=1`，microLIB 通常还会更小：
+以下为**既有历史记录**：使用 Keil AC5（`armcc` + `armlink`，`-Ospace`，标准库）所得体积；工程 `useUlib=1`，但不能由此推断当前体积。本轮未重新构建，余量以实际 map/链接结果为准：
 
 ```text
 Code 28208 + RO Data 824 + RW init 28 = 29060 bytes
-32KB 剩余约 3.7KB
+32KiB 剩余约 3.7KiB
 ```
 
 必须保持：
@@ -93,35 +105,35 @@ Code 28208 + RO Data 824 + RW init 28 = 29060 bytes
 - 不用 printf、不用 WeGui、不引 App BSP
 - Keil AC5 `-Ospace`（工程已加在 Misc Controls）
 
-## 448KB App 预算
+## 448KiB App 预算
 
-App 工程已加 `--split_sections -Ospace`，让链接器删除未引用函数并优先压缩体积；否则原工程链接会超出 448KB。
+App 工程配置 `--split_sections -Ospace`，以删除未引用函数并优先压缩体积；需关注字库、解码器和新功能增加后的实际链接余量。
 
-本地 armcc 验证（shell 保留、日志 VERBOSE、标准库；Keil 工程用 microLIB）：
+以下同样是**历史 armcc 体积记录，非本轮结果**（shell 保留、日志 VERBOSE、标准库；Keil 工程用 microLIB）：
 
 ```text
 Code 133484 + RO Data 301084 + RW init 1268 = 435836 bytes
-448KB 剩余约 22.9KB
+448KiB 剩余约 22.9KiB
 ```
 
-以下 F1 遗留/未启用文件已从 App 工程排除：
+以下 F1/未使用实现已从产品仓移除：
 
-- `dout_pwm.c`：当前无引用，且 F4 PWM BSP 尚未实现
-- `wdt_svc.c`：`APP_WDT_EN=0`
-- `bsp_wdg.c`：`APP_WDT_EN=0`
+- `dout_*`：当前无引用，F4 PWM BSP 尚未接入；
+- `bsp_wdg.c`（F1 SPL）：已移除；`wdt_svc.c` 与 `bsp_wdg.h` 作为接口保留，F4 需重写 BSP；
+- `bsp_usb.c`、`STM32_USB-FS-Device`、F1 USB port `.c`：已移除；`usb_svc`、`usb_msc_svc` 及 port 头文件保留，F4 需重写 BSP/port。
 
-如果以后启用看门狗或 PWM，需要先补 F4 的 `bsp_wdg` / `bsp_pwm` 实现，再把对应文件加回工程。
+USB MSC/CDC 与 WDT 的预留功能宏**继续保留**，默认关闭；启用前需补齐 F4 BSP/服务适配并同步 Keil 源文件及资源预算，不能只改宏。PWM 同理，历史实现存在不代表当前板卡已支持。
 
 ## 移植边界
 
-- `bootloader/Core/Inc/boot_board.h`：时钟、调试串口、OLED、SDIO、按键、卡检测、SRAM 边界、App 擦除扇区；
-- `board/partition_map.h`：Boot/KV/App 的地址和大小；
-- `bootloader/Core/Inc/bootloader.h`：升级文件名、等待/重试时间、成功/失败提示停留时间；
+- [boot_board.h](<../../bootloader/Core/Inc/boot_board.h>)：时钟、调试串口、OLED、SDIO、按键、卡检测、SRAM 边界、App 擦除扇区；
+- [app_config.h](<../../application/app_config.h>)：App 分区策略、明确的 448KiB App 容量、KV 基址和 App 链接容量；
+- [bootloader.h](<../../bootloader/Core/Inc/bootloader.h>)：升级文件名、等待/重试时间、成功/失败提示停留时间；
 - 流程和驱动不直接写引脚、SRAM 边界或扇区号。
 
 ## 已知限制
 
 - 没有回滚；坏固件只能重新升级/ST-Link。
-- 正常启动会多约 100~300ms 的 SD 检查。
+- 正常启动会增加 SD 检查耗时，取决于卡和重试；历史参考约 100～300ms，本轮未实测。
 - `UPDATE.BIN` 必须是根目录固定 8.3 名称，不支持中文/长文件名。
 - USB 升级暂未实现。

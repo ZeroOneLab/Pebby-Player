@@ -3,12 +3,10 @@
  * @brief   BSP 层 SDIO 实现 —— SD 卡总线与卡对象
  *
  * 通道配置表 s_ch[] 是本文件核心：把逻辑通道号绑定到具体 SDIO 外设与六路信号
- * 引脚，上层只感知逻辑通道号。当前仅登记通道 0，新增通道只需追加表项。
+ * 引脚，上层通过逻辑通道号访问。
  *
  * 时钟模型：SDIOCLK 来自 PLL48CK 域，与 AHB 主频无关，SDIO_CK = SDIOCLK/(div+2)；
- *   分频须同时写回 HAL 句柄的 Init.ClockDiv —— HAL_SD_InitCard() 会把外设重配为识别
- *   速率，HAL_SD_ConfigWideBusOperation() 又按句柄内的分频重配外设，两处都以本层写入
- *   的值为准，否则切换线宽会把总线时钟退回识别速率。
+ *   卡识别与线宽切换保持低速，完成后应用通道目标时钟并同步 HAL 句柄分频。
  *
  * 数据搬运：DMA 负责 FIFO 与内存之间的数据传输，任务通过信号量等待完成。
  */
@@ -30,7 +28,7 @@
 
 /* ================================================================
  *  通道配置表（逻辑通道 → SDIO 外设 / 六路信号引脚 / 板级线宽）
- *  硬件绑定集中在本表，改配置只改本表；外设时钟属死的硬件事实，由 helper 穷举。
+ *  本表定义硬件绑定、目标线宽与传输时钟；外设时钟由 helper 按平台映射处理。
  * ================================================================ */
 
 typedef struct {
@@ -55,7 +53,8 @@ typedef struct {
     uint16_t            ck_pin;   /**< CLK 引脚                             */
     GPIO_TypeDef       *cmd_port; /**< CMD 端口                             */
     uint16_t            cmd_pin;  /**< CMD 引脚                             */
-    uint8_t             bus_wide; /**< 板级支持的线宽                       */
+    uint32_t            bus_wide; /**< 通道目标线宽，不随降级改变 */
+    uint32_t            run_clock_hz; /**< 传输阶段目标时钟（Hz） */
 } sdio_ch_t;
 
 static sdio_ch_t s_ch[] = {
@@ -68,7 +67,8 @@ static sdio_ch_t s_ch[] = {
         .d3_port  = GPIOC, .d3_pin  = GPIO_PIN_11,  /* SDIO_D3  */
         .ck_port  = GPIOC, .ck_pin  = GPIO_PIN_12,  /* SDIO_CK  */
         .cmd_port = GPIOD, .cmd_pin = GPIO_PIN_2,   /* SDIO_CMD */
-        .bus_wide = BSP_SDIO_BUS_4B,                /* 四根数据线全部引出 */
+        .bus_wide = SDIO_BUS_WIDE_4B,                /* 四根数据线全部引出 */
+        .run_clock_hz = BOARD_SD_0_SDIO_CLK_RUN_HZ,
     },
 };
 
@@ -78,9 +78,8 @@ static sdio_ch_t s_ch[] = {
  *  内部辅助
  * ================================================================ */
 
-/* SDIOCLK 兜底值（Hz）：仅用于 PLL 参数非法时的降级，**不属于可调参数**。
-   正常路径由 RCC 的 PLL 参数推导（改晶振 / 改 PLL 只改 bsp_clock.c 的配置表）；
-   取该值仅为避免除零，此时算出的分频远低于规范上限，属安全降级。 */
+/* SDIOCLK 分频计算的兜底值（Hz），正常路径由 RCC 的 PLL 参数推导。
+   PLL 未启用或参数无效时使用该值以避免除零，不代表实际时钟有效。 */
 #define BSP_SDIO_SDIOCLK_FALLBACK_HZ   48000000u
 
 /* 读 RCC 推导 SDIOCLK：SDIOCLK = (HSE / PLLM) × PLLN / PLLQ */
@@ -218,13 +217,21 @@ void DMA2_Stream3_IRQHandler(void)
  *  公开 API
  * ================================================================ */
 
-/* 初始化指定逻辑通道：外设与引脚时钟 → 引脚复用 → 卡识别 */
+/* 初始化通道：卡识别 → 配置线宽 → 应用传输时钟 */
 int bsp_sdio_init(uint8_t idx)
 {
     if (idx >= SDIO_CH_MAX || s_ch[idx].sdio == NULL) return ERR_PARAM;
 
     sdio_ch_t *ch = &s_ch[idx];
+    uint32_t sdioclk = bsp_sdio_sdioclk_hz();
+    uint32_t div;
     int rc;
+
+    if (ch->run_clock_hz == 0u ||
+        (ch->bus_wide != SDIO_BUS_WIDE_1B && ch->bus_wide != SDIO_BUS_WIDE_4B))
+        return ERR_PARAM;
+    if ((uint64_t)ch->run_clock_hz * 257u < sdioclk) return ERR_RANGE;
+    div = bsp_sdio_calc_div(sdioclk, ch->run_clock_hz);
 
     if (!ch->io_mutex) ch->io_mutex = os_svc_mutex_create();
     if (!ch->done) ch->done = os_svc_semaphore_create(1u, 0u);
@@ -271,6 +278,14 @@ int bsp_sdio_init(uint8_t idx)
 
     /* 复位 → 上电 → 卡识别（CMD0~CMD16 与 CSD 解析均在 HAL 内部完成） */
     ch->hsd.Instance = ch->sdio;
+    ch->hsd.Init = (SD_InitTypeDef){
+        .ClockEdge = SDIO_CLOCK_EDGE_RISING,
+        .ClockBypass = SDIO_CLOCK_BYPASS_DISABLE,
+        .ClockPowerSave = SDIO_CLOCK_POWER_SAVE_DISABLE,
+        .BusWide = SDIO_BUS_WIDE_1B,
+        .HardwareFlowControl = SDIO_HARDWARE_FLOW_CONTROL_DISABLE,
+        .ClockDiv = SDIO_INIT_CLK_DIV,
+    };
     if (HAL_SD_Init(&ch->hsd) != HAL_OK) {
         rc = ERR_NOT_READY;
         goto failed;
@@ -284,15 +299,32 @@ int bsp_sdio_init(uint8_t idx)
         goto failed;
     }
 
-    /* 卡识别走的是 HAL 内置的低速分频，这里按板级参数落一次识别速率 */
-    (void)bsp_sdio_set_clock(idx, BOARD_SD_0_SDIO_CLK_INIT_HZ, NULL);
+    if (ch->bus_wide == SDIO_BUS_WIDE_4B) {
+        if (HAL_SD_ConfigWideBusOperation(&ch->hsd, SDIO_BUS_WIDE_4B) == HAL_OK) {
+            ch->hsd.Init.BusWide = SDIO_BUS_WIDE_4B;
+        } else {
+            rc = bsp_sdio_map_error(&ch->hsd);
+            LOG_W("[sdio%u] wide-bus switch failed (%d), retry 1-bit", idx, rc);
+            /* 切宽错误可能发生在卡已切换后，须确认卡与控制器都回到 1-bit。 */
+            ch->hsd.ErrorCode = HAL_SD_ERROR_NONE;
+            if (HAL_SD_ConfigWideBusOperation(&ch->hsd, SDIO_BUS_WIDE_1B) != HAL_OK) {
+                rc = bsp_sdio_map_error(&ch->hsd);
+                goto failed;
+            }
+        }
+    }
 
-    LOG_I("[sdio%u] init ok, %lu blocks x %luB (%s), rca=0x%04lx",
+    /* 线宽配置完成后再提速；句柄与寄存器保持一致，避免后续 HAL 重配恢复旧分频。 */
+    ch->sdio->CLKCR = (ch->sdio->CLKCR & ~(uint32_t)SDIO_CLKCR_CLKDIV) | div;
+    ch->hsd.Init.ClockDiv = div;
+
+    LOG_I("[sdio%u] init ok, %lu blocks x %luB (%s), rca=0x%04lx, clock=%lu Hz",
           idx,
           (unsigned long)ch->hsd.SdCard.LogBlockNbr,
           (unsigned long)ch->hsd.SdCard.LogBlockSize,
           (ch->hsd.SdCard.CardType == CARD_SDHC_SDXC) ? "SDHC/SDXC" : "SDSC",
-          (unsigned long)ch->hsd.SdCard.RelCardAdd);
+          (unsigned long)ch->hsd.SdCard.RelCardAdd,
+          (unsigned long)(sdioclk / (div + 2u)));
     os_svc_mutex_unlock(ch->io_mutex);
     return ERR_OK;
 
@@ -301,6 +333,7 @@ failed:
     HAL_NVIC_DisableIRQ(SDIO_IRQn);
     if (ch->hdma.Instance) HAL_DMA_DeInit(&ch->hdma);
     if (ch->hsd.State != HAL_SD_STATE_RESET) HAL_SD_DeInit(&ch->hsd);
+    memset(&ch->hsd.SdCard, 0, sizeof(ch->hsd.SdCard));
     os_svc_mutex_unlock(ch->io_mutex);
     return rc;
 }
@@ -320,55 +353,8 @@ int bsp_sdio_deinit(uint8_t idx)
     HAL_NVIC_ClearPendingIRQ(ch->dma_irqn);
     HAL_NVIC_ClearPendingIRQ(SDIO_IRQn);
     __HAL_RCC_SDIO_CLK_DISABLE();
+    memset(&ch->hsd.SdCard, 0, sizeof(ch->hsd.SdCard));
     if (ch->io_mutex) os_svc_mutex_unlock(ch->io_mutex);
-    return ERR_OK;
-}
-
-/* 设置总线时钟：只改分频位，不动线宽 / 旁路 / 掉电等位 */
-int bsp_sdio_set_clock(uint8_t idx, uint32_t freq_hz, uint32_t *actual_hz)
-{
-    if (idx >= SDIO_CH_MAX || s_ch[idx].sdio == NULL) return ERR_PARAM;
-    if (freq_hz == 0u) return ERR_PARAM;
-
-    uint32_t sdioclk = bsp_sdio_sdioclk_hz();
-    if ((uint64_t)freq_hz * 257u < sdioclk) return ERR_RANGE;
-    uint32_t div     = bsp_sdio_calc_div(sdioclk, freq_hz);
-
-    s_ch[idx].sdio->CLKCR = (s_ch[idx].sdio->CLKCR & ~(uint32_t)SDIO_CLKCR_CLKDIV) | div;
-
-    /* 同步句柄：HAL 后续重配外设时按此值恢复分频 */
-    s_ch[idx].hsd.Init.ClockDiv = (uint8_t)div;
-
-    if (actual_hz) {
-        *actual_hz = sdioclk / (div + 2u);
-    }
-    return ERR_OK;
-}
-
-/* 设置总线宽度：HAL 内部先通知卡侧再改控制器线宽 */
-int bsp_sdio_set_bus_wide(uint8_t idx, uint8_t mode)
-{
-    if (idx >= SDIO_CH_MAX || s_ch[idx].sdio == NULL) return ERR_PARAM;
-    if (mode > BSP_SDIO_BUS_4B) return ERR_PARAM;
-    if (!bsp_sdio_card_ready(idx)) return ERR_PARAM;
-
-    uint32_t wide = (mode == BSP_SDIO_BUS_4B) ? SDIO_BUS_WIDE_4B : SDIO_BUS_WIDE_1B;
-
-    if (HAL_SD_ConfigWideBusOperation(&s_ch[idx].hsd, wide) != HAL_OK) {
-        return bsp_sdio_map_error(&s_ch[idx].hsd);
-    }
-
-    s_ch[idx].bus_wide = mode;
-    return ERR_OK;
-}
-
-/* 查询板级支持的总线宽度 */
-int bsp_sdio_get_bus_wide(uint8_t idx, uint8_t *mode)
-{
-    if (idx >= SDIO_CH_MAX || s_ch[idx].sdio == NULL) return ERR_PARAM;
-    if (mode == NULL) return ERR_PARAM;
-
-    *mode = s_ch[idx].bus_wide;
     return ERR_OK;
 }
 

@@ -34,6 +34,7 @@
 #include "board_config.h"
 #include "app_config.h"
 #include "os_svc.h"
+#include "error_code.h"
 
 #if APP_USB_VCP_EN
 #include "usb_cdc_if.h"
@@ -47,16 +48,12 @@ static os_mutex_handle_t s_elog_mutex;
  * @return result
  */
 ElogErrCode elog_port_init(void) {
-    ElogErrCode result = ELOG_NO_ERR;
+    int ret = bsp_uart_init(BOARD_LOG_0_UART_IDX);
 
-    bsp_uart_init(BOARD_LOG_0_UART_IDX);
-
-    s_elog_mutex = os_svc_mutex_create_recursive();
-    if (!s_elog_mutex) {
-        return ELOG_NO_ERR;
-    }
-
-    return result;
+    if (ret != ERR_OK) return (ElogErrCode)ret;
+    if (!s_elog_mutex)
+        s_elog_mutex = os_svc_mutex_create_recursive();
+    return s_elog_mutex ? ELOG_NO_ERR : (ElogErrCode)ERR_NO_MEM;
 }
 
 /**

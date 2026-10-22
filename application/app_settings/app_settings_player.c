@@ -14,7 +14,7 @@
 #define LOG_TAG "app_settings_player"
 #include "log_svc.h"
 
-#if APP_STORAGE_PARAM_EN
+#if APP_STORAGE_PARAM_EN && APP_PLAYER_EN
 
 /* 参数表只放一项；后续播放模式等参数在这里追加 */
 #define APP_SETTING_PLAYER_VOLUME_INDEX  0u
@@ -24,7 +24,8 @@ static settings_group_t s_player_group;
 
 static void volume_apply(const param_item_t *item)
 {
-    (void)app_player_set_volume(*(const uint8_t *)item->var);
+    int ret = app_player_set_volume(*(const uint8_t *)item->var);
+    if (ret != ERR_OK) LOG_E("apply player volume failed: %d", ret);
 }
 
 static const param_item_t s_player_settings[] = {
@@ -32,48 +33,45 @@ static const param_item_t s_player_settings[] = {
              0, AUDIO_DEV_VOLUME_MAX, volume_apply),
 };
 
-void app_settings_player_init(void)
+int app_settings_player_init(void)
 {
     nvs_store_t *store;
+    int ret;
 
     store = nvs_svc_store_open(APP_STORAGE_PARAM_STORE_NAME,
                                APP_STORAGE_PARAM_PARTITION);
+    ret = settings_svc_register(&s_player_group, store, s_player_settings,
+                               (uint16_t)(sizeof(s_player_settings) /
+                                          sizeof(s_player_settings[0])));
+    if (ret != ERR_OK) return ret;
 
-    if (settings_svc_register(&s_player_group, store, s_player_settings,
-                              (uint16_t)(sizeof(s_player_settings) /
-                                         sizeof(s_player_settings[0]))) != ERR_OK) {
-        LOG_E("player settings register failed");
-        return;
-    }
-
-    if (settings_svc_load(&s_player_group) != ERR_OK) {
-        LOG_E("player settings load failed");
-        return;
-    }
-
-    LOG_I("load \"player.volume\" = %u", (unsigned)s_volume);
+    ret = settings_svc_load(&s_player_group);
+    if (ret != ERR_OK) return ret;
+    return store ? ERR_OK : ERR_NOT_READY;
 }
 
 int app_settings_player_save(void)
 {
     uint8_t current;
+    int ret = app_player_get_volume(&current);
 
-    if (app_player_get_volume(&current) == ERR_OK) {
-        s_volume = current;
-    }
-
+    if (ret != ERR_OK) return ret;
+    s_volume = current;
     return settings_svc_save(&s_player_group, APP_SETTING_PLAYER_VOLUME_INDEX);
 }
 
 int app_settings_player_reset(void)
 {
-    return settings_svc_reset_all(&s_player_group);
+    int ret = settings_svc_reset_all(&s_player_group);
+    if (ret == ERR_OK && !s_player_group.store) return ERR_NOT_READY;
+    return ret;
 }
 
 #else
 
-void app_settings_player_init(void)
+int app_settings_player_init(void)
 {
+    return ERR_NOT_SUPPORT;
 }
 
 int app_settings_player_save(void)
@@ -86,4 +84,4 @@ int app_settings_player_reset(void)
     return ERR_NOT_SUPPORT;
 }
 
-#endif /* APP_STORAGE_PARAM_EN */
+#endif /* APP_STORAGE_PARAM_EN && APP_PLAYER_EN */

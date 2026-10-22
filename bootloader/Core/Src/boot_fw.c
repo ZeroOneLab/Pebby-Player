@@ -53,11 +53,11 @@ static uint32_t crc32_flash(uint32_t addr, uint32_t len)
 
 int boot_app_vector_valid(void)
 {
-    uint32_t sp = *(volatile uint32_t *)FLASH_APP_START;
-    uint32_t pc = *(volatile uint32_t *)(FLASH_APP_START + 4u);
+    uint32_t sp = *(volatile uint32_t *)BOOT_APP_START;
+    uint32_t pc = *(volatile uint32_t *)(BOOT_APP_START + 4u);
 
     if (sp < BOOT_SRAM_START || sp > BOOT_SRAM_END) return 0;
-    if (pc < FLASH_APP_START || pc >= FLASH_APP_START + FLASH_APP_IROM_SIZE) return 0;
+    if (pc < BOOT_APP_START || pc >= BOOT_APP_START + BOOT_APP_IROM_SIZE) return 0;
     if ((pc & 1u) == 0u) return 0;
     return 1;
 }
@@ -70,7 +70,7 @@ int boot_fw_probe_app(boot_app_info_t *info)
 
     if (!info) return -1;
     memset(info, 0, sizeof(*info));
-    memcpy(&meta_local, (const void *)(uintptr_t)FLASH_APP_TRAILER_ADDR,
+    memcpy(&meta_local, (const void *)(uintptr_t)BOOT_APP_TRAILER_ADDR,
            sizeof(meta_local));
 
     if (!boot_app_vector_valid()) return 0;
@@ -81,12 +81,12 @@ int boot_fw_probe_app(boot_app_info_t *info)
     if (meta->magic != FW_MAGIC) return 0;
 
     /* trailer 存在但内容/CRC 不对 = App 已损坏，不能启动 */
-    if (meta->size == 0u || meta->size > FLASH_APP_IROM_SIZE) {
+    if (meta->size == 0u || meta->size > BOOT_APP_IROM_SIZE) {
         info->valid = 0u;
         return 0;
     }
 
-    crc = crc32_flash(FLASH_APP_START, meta->size);
+    crc = crc32_flash(BOOT_APP_START, meta->size);
     if (crc != meta->crc32) {
         info->valid = 0u;
         return 0;
@@ -169,7 +169,7 @@ static int boot_fw_open_update(FIL *fp, fw_meta_t *meta)
 
     if (meta->magic != FW_MAGIC ||
         meta->size == 0u ||
-        meta->size > FLASH_APP_IROM_SIZE ||
+        meta->size > BOOT_APP_IROM_SIZE ||
         fsize != (FSIZE_t)(FW_META_SIZE + meta->size)) {
         (void)f_close(fp);
         return -1;
@@ -277,7 +277,7 @@ int boot_fw_perform_update(const boot_app_info_t *current, const fw_meta_t *file
             return -4;
         }
 
-        if (boot_flash_write(FLASH_APP_START + written, s_buf, br) != 0) {
+        if (boot_flash_write(BOOT_APP_START + written, s_buf, br) != 0) {
             (void)f_close(&fp);
             boot_oled_msg("UPDATE FAILED", "WRITE");
             return -4;
@@ -302,14 +302,14 @@ int boot_fw_perform_update(const boot_app_info_t *current, const fw_meta_t *file
     }
 
     boot_flash_flush();
-    crc = crc32_flash(FLASH_APP_START, meta.size);
+    crc = crc32_flash(BOOT_APP_START, meta.size);
     if (crc != meta.crc32) {
         boot_oled_msg("UPDATE FAILED", "VERIFY");
         return -5;
     }
 
-    /* trailer 最后写；写完后 App 才被视为有效 */
-    if (boot_flash_write(FLASH_APP_TRAILER_ADDR, (const uint8_t *)&meta,
+    /* 最后提交升级元数据；兼容直烧 App 的无 trailer 启动路径不提供断电原子性。 */
+    if (boot_flash_write(BOOT_APP_TRAILER_ADDR, (const uint8_t *)&meta,
                          sizeof(meta)) != 0) {
         boot_oled_msg("UPDATE FAILED", "TRAILER");
         return -6;

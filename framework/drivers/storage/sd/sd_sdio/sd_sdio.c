@@ -17,7 +17,6 @@
 
 #include "bsp_sdio.h"
 #include "bsp_gpio.h"
-#include "board_config.h"
 
 #include <string.h>
 
@@ -56,6 +55,9 @@ int sd_sdio_create(sd_sdio_t *dev, const char *name,
 {
     if (!dev) return ERR_PARAM;
 
+    int rc = bsp_gpio_init(cd_idx);
+    if (rc != ERR_OK) return rc;
+
     dev->base.name = name;
     dev->base.ops  = &s_sd_sdio_ops;
     dev->sdio_idx  = sdio_idx;
@@ -63,8 +65,6 @@ int sd_sdio_create(sd_sdio_t *dev, const char *name,
 
     /* 未识别时容量必须为空，否则 disk_status 会误报就绪 */
     memset(&dev->base.info, 0, sizeof(dev->base.info));
-
-    bsp_gpio_init(dev->cd_idx);
 
     return sd_dev_registry_add(&dev->base);
 }
@@ -76,7 +76,7 @@ int sd_sdio_create(sd_sdio_t *dev, const char *name,
 static int sd_sdio_init(sd_dev_t *dev)
 {
     sd_sdio_t *d = (sd_sdio_t *)dev;
-    uint32_t blocks, block_size, actual_hz;
+    uint32_t blocks, block_size;
     int rc;
 
     /* 复位软件状态：容量不得残留到下次识别 */
@@ -94,30 +94,12 @@ static int sd_sdio_init(sd_dev_t *dev)
     d->base.info.block_count = blocks;
     d->base.info.block_size  = block_size;
 
-    /* 识别阶段恒 1 线，按板级支持的宽度切换；切宽失败不致命，只影响吞吐 */
-    uint8_t bus_wide = BSP_SDIO_BUS_1B;
-    if (bsp_sdio_get_bus_wide(d->sdio_idx, &bus_wide) == ERR_OK &&
-        bus_wide >= BSP_SDIO_BUS_4B) {
-        rc = bsp_sdio_set_bus_wide(d->sdio_idx, BSP_SDIO_BUS_4B);
-        if (rc != ERR_OK) {
-            LOG_W("%s wide-bus switch failed (%d), stay 1-bit", d->base.name, rc);
-        }
-    }
-
-    rc = bsp_sdio_set_clock(d->sdio_idx, BOARD_SD_0_SDIO_CLK_RUN_HZ, &actual_hz);
-    if (rc != ERR_OK) {
-        bsp_sdio_deinit(d->sdio_idx);
-        memset(&d->base.info, 0, sizeof(d->base.info));
-        return rc;
-    }
-
-    LOG_I("%s init OK, size=%lu MB, blocks=%lu (%luB each), clock=%lu Hz",
+    LOG_I("%s init OK, size=%lu MB, blocks=%lu (%luB each)",
           d->base.name,
           (unsigned long)((uint64_t)d->base.info.block_count *
                           d->base.info.block_size / 1048576u),
           (unsigned long)d->base.info.block_count,
-          (unsigned long)d->base.info.block_size,
-          (unsigned long)actual_hz);
+          (unsigned long)d->base.info.block_size);
 
     return ERR_OK;
 }

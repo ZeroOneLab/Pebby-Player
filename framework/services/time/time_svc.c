@@ -18,7 +18,12 @@
  *  可调参数
  * ================================================================ */
 
-#define TIME_MUTEX_TIMEOUT_MS  100u  /**< 互斥锁等待超时（ms） */
+#define TIME_MUTEX_TIMEOUT_MS  100u   /**< 互斥锁等待超时（ms） */
+#define TIME_YEAR_MIN          2000u  /**< RTC 支持的最小年份   */
+#define TIME_YEAR_MAX          2099u  /**< RTC 支持的最大年份   */
+#define TIME_HOUR_MAX          23u    /**< 24 小时制最大小时    */
+#define TIME_MINUTE_MAX        59u    /**< 每小时最大分钟       */
+#define TIME_SECOND_MAX        59u    /**< 每分钟最大秒数       */
 
 /* ================================================================
  *  静态变量
@@ -176,6 +181,7 @@ int time_svc_set_time(uint8_t hours, uint8_t minutes, uint8_t seconds)
     uint8_t month, day, cur_h, cur_m, cur_s;
     int ret;
 
+    if (hours > TIME_HOUR_MAX || minutes > TIME_MINUTE_MAX || seconds > TIME_SECOND_MAX) return ERR_PARAM;
     if (!s_mutex) return ERR_NOT_READY;
 
     ret = os_svc_mutex_lock(s_mutex, TIME_MUTEX_TIMEOUT_MS);
@@ -221,8 +227,14 @@ int time_svc_set_date(uint16_t year, uint8_t month, uint8_t day)
     uint32_t epoch;
     uint16_t cur_year;
     uint8_t cur_month, cur_day, h, m, s;
+    uint8_t days_in_month;
     int ret;
 
+    if (year < TIME_YEAR_MIN || year > TIME_YEAR_MAX) return ERR_PARAM;
+    if (month < 1u || month > sizeof(s_days_in_month)) return ERR_PARAM;
+    days_in_month = s_days_in_month[month - 1u];
+    if (month == 2u && is_leap_year(year)) days_in_month++;
+    if (day < 1u || day > days_in_month) return ERR_PARAM;
     if (!s_mutex) return ERR_NOT_READY;
 
     ret = os_svc_mutex_lock(s_mutex, TIME_MUTEX_TIMEOUT_MS);
@@ -241,7 +253,7 @@ int time_svc_set_date(uint16_t year, uint8_t month, uint8_t day)
 
 /* ── Unix 时间戳 ── */
 
-/* 读取 Unix 时间戳（RTC 未设置时为 0） */
+/* 读取 Unix 时间戳，仅在成功时更新输出 */
 int time_svc_get_epoch(uint32_t *out_epoch)
 {
     uint32_t epoch = 0;

@@ -3,10 +3,12 @@
  * @brief   UI 任务
  */
 
-#include "app_config.h"
-
 #include "app_ui.h"
 
+#include "app_config.h"
+#include "error_code.h"
+#define LOG_TAG "app_ui"
+#include "log_svc.h"
 #include "os_svc.h"
 
 #include "lcd_driver.h"
@@ -23,9 +25,7 @@
 #include "app_power.h"
 #endif
 
-#if APP_STORAGE_PARAM_EN
 #include "app_settings_ui.h"
-#endif
 
 /* ================================================================
  *  顶部电源状态（播放页 / 时钟页共用）
@@ -44,33 +44,36 @@ static const uint8_t s_image_battery_unknown[] = {
 };
 #endif
 
-void app_ui_draw_power(int16_t x, int16_t y, uint8_t percent)
+/* 按有效快照绘制电源状态，空指针绘制未知。 */
+void app_ui_draw_power(int16_t x, int16_t y, const app_power_status_t *status)
 {
 #if APP_POWER_EN
     uint8_t width;
 
     lcd_set_driver_mode(write_1);
-    if (percent == APP_POWER_PERCENT_EXTERNAL) {
+    if (status && status->supply == APP_POWER_SUPPLY_EXTERNAL) {
         /* EXT 为 6×12 文本，向上对齐到页面文本基线 */
         lcd_draw_utf8_string((int16_t)(x - 2), (int16_t)(y - 2), "EXT");
         return;
     }
 
     lcd_draw_bitmap(x, y, 16, 8, s_image_battery);
-    if (percent == APP_POWER_PERCENT_UNKNOWN) {
+    if (!status || status->supply != APP_POWER_SUPPLY_BATTERY ||
+        status->percent > APP_UI_PERCENT_MAX) {
         lcd_draw_bitmap((int16_t)(x + 5), (int16_t)(y + 1), 5, 6,
                         s_image_battery_unknown);
         return;
     }
 
-    width = (uint8_t)((percent * APP_UI_BATTERY_SEGMENTS +
+    width = (uint8_t)((status->percent * APP_UI_BATTERY_SEGMENTS +
                        APP_UI_PERCENT_MAX - 1u) / APP_UI_PERCENT_MAX);
-    lcd_fill_box((int16_t)(x + 3), (int16_t)(y + 2),
-                 (int16_t)(x + 2 + width), (int16_t)(y + 5));
+    if (width)
+        lcd_fill_box((int16_t)(x + 3), (int16_t)(y + 2),
+                     (int16_t)(x + 2 + width), (int16_t)(y + 5));
 #else
     (void)x;
     (void)y;
-    (void)percent;
+    (void)status;
 #endif
 }
 
@@ -85,6 +88,7 @@ static void app_ui_program_key(uint8_t key, Key_return_t ev);
 static void ui_app_task(void *arg)
 {
     uint32_t prev_ms;
+    int rc;
 
     (void)arg;
 
@@ -101,10 +105,10 @@ static void ui_app_task(void *arg)
     lcd_wegui_init();
     wegui_set_program_key_callback(app_ui_program_key);
 
-#if APP_STORAGE_PARAM_EN
-    /* 加载 UI 组持久化参数（亮度 / 帧率 / 语言）：无记录则用默认值，并立即生效 */
-    app_settings_ui_init();
-#endif
+    /* 默认设置始终生效，持久化不可用不阻止进入首页。 */
+    rc = app_settings_ui_init();
+    if (rc != ERR_OK)
+        LOG_W("UI settings unavailable: %d; continuing with defaults, persistence unavailable", rc);
 
     /* 开机首页：时钟显示（mProgram 自绘页面） */
     wegui_enter_menu(&m_clock_show);
@@ -126,9 +130,11 @@ static void ui_app_task(void *arg)
  * ================================================================ */
 
 /* 初始化 UI：创建 UI 任务（LCD/WeGUI 初始化在任务内完成） */
-void app_ui_init(void)
+int app_ui_init(void)
 {
-    os_svc_task_create("app_ui", ui_app_task, NULL, UI_TASK_STACK_WORDS, OS_PRIO_NORMAL);
+    if (!os_svc_task_create("app_ui", ui_app_task, NULL, UI_TASK_STACK_WORDS, OS_PRIO_NORMAL))
+        return ERR_NO_MEM;
+    return ERR_OK;
 }
 
 /* 按当前页面分发五键事件。 */

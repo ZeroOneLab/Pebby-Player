@@ -13,7 +13,7 @@
 
 #include "app_config.h"
 
-#include "app_ui_system.h"   /* g_app_sys_lang：控件数据源由 UI 页面持有 */
+#include "app_ui_system.h"
 
 #include "settings_svc.h"
 #include "nvs_svc.h"
@@ -38,7 +38,7 @@ static settings_group_t s_ui_group;   /**< UI 参数组（本组 save / reset �
 /* 语言：同步到 WeGUI 设置（下一帧绘制生效） */
 static void lang_apply(const param_item_t *item)
 {
-    wegui.setting.language = (*(uint8_t *)item->var != 0) ? zh_CN : en_US;
+    wegui.setting.language = (*(const uint8_t *)item->var == APP_UI_LANGUAGE_ZH_CN) ? zh_CN : en_US;
 }
 
 /* 亮度：写屏幕对比度 */
@@ -52,11 +52,10 @@ static void bright_apply(const param_item_t *item)
  * ================================================================ */
 
 static const param_item_t s_ui_settings[] = {
-    PARAM_U8 ("sys.language",   g_app_sys_lang,           1,    0,  1,   lang_apply),
-    /* 默认亮度 0xCF 与 SSD1306 初始化对比度一致 */
-    PARAM_I16("sys.brightness", wegui.setting.brightness, 0xCF, 0,  255, bright_apply),
-    PARAM_I16("sys.screen_fps", wegui.setting.screen_fps, 60,   30, 120, NULL),
-    PARAM_I16("sys.ui_fps",     wegui.setting.ui_fps,     60,   30, 120, NULL),
+    PARAM_U8 ("sys.language",   g_app_sys_lang, APP_UI_LANGUAGE_DEFAULT, APP_UI_LANGUAGE_EN_US, APP_UI_LANGUAGE_ZH_CN,   lang_apply),
+    PARAM_I16("sys.brightness", wegui.setting.brightness, APP_UI_BRIGHTNESS_DEFAULT, 0,  255, bright_apply),
+    PARAM_I16("sys.screen_fps", wegui.setting.screen_fps, APP_UI_SCREEN_FPS_DEFAULT,   30, 120, NULL),
+    PARAM_I16("sys.ui_fps",     wegui.setting.ui_fps,     APP_UI_FPS_DEFAULT,   30, 120, NULL),
 };
 
 /* ================================================================
@@ -80,39 +79,28 @@ static int ui_value_of(app_setting_id_t id)
  * ================================================================ */
 
 /* 注册并加载 UI 参数组（默认值或存储值） */
-void app_settings_ui_init(void)
+int app_settings_ui_init(void)
 {
-    nvs_store_t *store;
-    uint16_t i;
+    nvs_store_t *store = NULL;
     int ret;
 
-    /* 表行数必须与 ID 枚举个数一致 */
-    if ((sizeof(s_ui_settings) / sizeof(s_ui_settings[0])) != (size_t)APP_SETTING_COUNT) {
-        LOG_E("table mismatch: table=%u, enum=%u",
-              (unsigned)(sizeof(s_ui_settings) / sizeof(s_ui_settings[0])),
-              (unsigned)APP_SETTING_COUNT);
-        return;   /* 保持默认值运行 */
-    }
+    if ((sizeof(s_ui_settings) / sizeof(s_ui_settings[0])) != (size_t)APP_SETTING_COUNT)
+        return ERR_PARAM;
 
-    /* 按名获取存储（幂等 open）；未就绪时降级为仅默认值 */
+#if APP_STORAGE_PARAM_EN
     store = nvs_svc_store_open(APP_STORAGE_PARAM_STORE_NAME, APP_STORAGE_PARAM_PARTITION);
-
+#endif
     ret = settings_svc_register(&s_ui_group, store, s_ui_settings, (uint16_t)APP_SETTING_COUNT);
-    if (ret != ERR_OK) {
-        LOG_E("settings_svc_register failed (%d)", ret);
-        return;
-    }
+    if (ret != ERR_OK) return ret;
 
     ret = settings_svc_load(&s_ui_group);
-    if (ret != ERR_OK) {
-        LOG_E("settings_svc_load failed (%d)", ret);
-        return;
-    }
+    if (ret != ERR_OK) return ret;
 
-    /* 打印加载后的值，便于确认持久化结果 */
-    for (i = 0; i < (uint16_t)APP_SETTING_COUNT; i++) {
-        LOG_I("load \"%s\" = %d", s_ui_settings[i].key, ui_value_of((app_setting_id_t)i));
-    }
+#if APP_STORAGE_PARAM_EN
+    /* 默认值已生效，但上层仍须知道当前无法持久化。 */
+    if (!store) return ERR_NOT_READY;
+#endif
+    return ERR_OK;
 }
 
 /* 保存单个 UI 参数 */
@@ -138,11 +126,8 @@ int app_settings_ui_save(app_setting_id_t id)
 int app_settings_ui_reset(void)
 {
     int ret = settings_svc_reset_all(&s_ui_group);
-
-    if (ret != ERR_OK) {
-        LOG_E("factory reset failed (%d)", ret);
-    } else {
-        LOG_I("factory reset done");
-    }
+#if APP_STORAGE_PARAM_EN
+    if (ret == ERR_OK && !s_ui_group.store) return ERR_NOT_READY;
+#endif
     return ret;
 }

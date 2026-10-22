@@ -3,12 +3,12 @@
  * @brief   USB MSC 介质适配层 —— 内部接口（仅供 usb_msc_svc.c 包含）
  *
  * 职责：
- *   - 对 MSC 库（中断上下文）：实现 MAL_* / Mass_* 几何 / USB_MSC_OnEject
+ *   - 对 USB port（中断上下文）：实现 BOT/MSC 几何与弹出回调（具体原型由 F4 port 定义）
  *   - 对服务（任务上下文）：LUN 介质表查询 + 弹出状态（下列 4 个函数）
  *
  * 约定：
  *   - 本文件属 MSC 功能模块：整体由 APP_USB_MSC_EN 裁剪（=0 时编译为空单元）
- *   - 换介质 / 加 LUN / 换板 → 只改 usb_msc_if.c
+ *   - 换介质 / 加 LUN / 换板 → 由 F4 port 实现，不改 service 编排
  *   - 介质读写运行在 USB 中断上下文（BOT 数据通道），
  *     介质实现必须支持 ISR 调用（或被包一层同步机制）
  */

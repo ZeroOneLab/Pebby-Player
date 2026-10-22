@@ -1,22 +1,53 @@
+/**
+ * @file    app_power.h
+ * @brief   SYS 电压推断的供电来源与电池估算快照
+ */
+
 #ifndef APP_POWER_H
 #define APP_POWER_H
 
 #include <stdint.h>
+
 #include "sensor_dev.h"
 
-#define APP_POWER_PERCENT_UNKNOWN   0u    /**< 电量未知或欠压 */
-#define APP_POWER_PERCENT_EXTERNAL  101u  /**< 外部供电 */
+typedef enum {
+    APP_POWER_SUPPLY_BATTERY,  /**< 电池供电 */
+    APP_POWER_SUPPLY_EXTERNAL, /**< 外部供电 */
+} app_power_supply_t;
 
-/** @brief 启动时绑定由 sensor_svc 采样的 SYS 电压设备。 */
+typedef struct {
+    app_power_supply_t supply; /**< 当前供电来源 */
+    uint8_t percent;           /**< 电池估算百分比 0~100，外供时为 0 且无电量语义 */
+    uint8_t low_voltage;       /**< 电池电压低于放电曲线下限，0=否，1=是 */
+} app_power_status_t;
+
+/**
+ * @brief   绑定由 sensor_svc 采样的 SYS 电压设备，并清除电量快照
+ * @param   [in] sensor: SYS 电压设备
+ * @retval  ERR_OK        绑定成功，首次更新前状态不可用
+ * @retval  ERR_PARAM     设备指针为空
+ */
 int app_power_init(sensor_dev_base_t *sensor);
 
-/** @brief 主任务按采样周期更新电量；负值表示采样失败或电压超出有效范围。 */
+/**
+ * @brief   主任务按采样周期更新电源状态
+ * @param   无
+ * @retval  ERR_OK        电池或外供状态有效，可信欠压为 0% 且置 low_voltage
+ * @retval  ERR_NOT_READY 设备未绑定或传感器未就绪
+ * @retval  ERR_RANGE     电压无效（零、负值、非有限值或超出量程）
+ * @retval  其他负值      传感器查询返回的错误
+ */
 int app_power_update(void);
 
 /**
- * @brief 读取电量：1~100 为电池估算百分比，101 为外部供电，0 为异常或欠压。
- * @note  SYS 电压仅用于估算，外部供电不表示正在充电或已经充满。
+ * @brief   读取最近一次更新的电源状态快照
+ * @param   [out] status: 状态输出，仅在 ERR_OK 时写入
+ * @retval  ERR_OK        快照有效，percent 严格为 0~100
+ * @retval  ERR_PARAM     输出指针为空
+ * @retval  ERR_NOT_READY 尚未完成首次有效更新或传感器未就绪
+ * @retval  其他负值      最近一次更新的错误
+ * @note    SYS 外供电压不代表电池电量、正在充电或已经充满。
  */
-uint8_t app_power_get_percent(void);
+int app_power_get_status(app_power_status_t *status);
 
 #endif /* APP_POWER_H */

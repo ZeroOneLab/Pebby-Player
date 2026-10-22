@@ -26,9 +26,7 @@
 
 #include "board_config.h"
 #include "bsp_uart.h"
-
-#define LOG_TAG "stm32f4xx_it"
-#include "log_svc.h"
+#include "bsp_system.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -67,7 +65,7 @@ extern void xPortSysTickHandler(void);
 static void fault_putc(char c)
 {
     uint8_t b = (uint8_t)c;
-    bsp_uart_send(BOARD_SHELL_0_UART_IDX, &b, 1u, 1000u);
+    (void)bsp_uart_send_raw(BOARD_SHELL_0_UART_IDX, &b, 1u);
 }
 
 static void fault_puts(const char *s)
@@ -256,6 +254,7 @@ void SysTick_Handler(void)
   /* USER CODE END SysTick_IRQn 0 */
 
   /* USER CODE BEGIN SysTick_IRQn 1 */
+  bsp_system_tick_update();
   if (xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED)
   {
       xPortSysTickHandler();

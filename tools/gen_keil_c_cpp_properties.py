@@ -40,7 +40,7 @@ KEIL_CANDIDATES = [
 # Keil 靠 Target 的 <Device> 设置隐含包含 CMSIS 器件头目录，工程的 <IncludePath> 里没有；
 # IntelliSense 没有这一层，需在此显式补齐（路径相对项目根，正斜杠）
 EXTRA_INCLUDE_PATHS = [
-    "board/stm32f10x/CMSIS/CM3/DeviceSupport/ST/STM32F10x",
+    "board/stm32f4xx_hal/CMSIS/Device/ST/STM32F4xx/Include",
 ]
 
 

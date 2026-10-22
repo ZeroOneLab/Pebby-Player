@@ -31,25 +31,47 @@
 #define SWI2C_PORT_H
 
 #include <stdint.h>
-#include <stdio.h>
+#include <stddef.h>
 
 #include "log_svc.h"
 
-// #define SWI2C_LOG_D(...)  printf(__VA_ARGS__)
 #define SWI2C_LOG_D(...)  LOG_TAG_D("swi2c", __VA_ARGS__)
 #define SWI2C_LOG_W(...)  LOG_TAG_W("swi2c", __VA_ARGS__)
 #define SWI2C_LOG_E(...)  LOG_TAG_E("swi2c", __VA_ARGS__)
 
-#define SWI2C_BUS_NUM 1 /**< 总共支持的 I2C 总线数量 */
+/* 本 port 实现的通道数；新增通道时同步每个 switch 的 case 和 board_config 引脚。 */
+#define SWI2C_BUS_NUM 1
 
+#ifndef SWI2C_SCAN_ENABLE
 #define SWI2C_SCAN_ENABLE  1  /**< 启动时扫描 I2C 总线设备，生产环境可置 0 */
+#endif
+
+/** 端口状态，由 core 转换为 SWI2C 状态码。 */
+typedef enum {
+    SWI2C_PORT_OK = 0,
+    SWI2C_PORT_ERR_PARAM,
+    SWI2C_PORT_ERR_BUSY,
+    SWI2C_PORT_ERR_NOT_READY,
+} swi2c_port_status_t;
 
 /**
- * @brief   软件 I2C 端口初始化
+ * @brief   软件 I2C 端口初始化（任务启动阶段调用，可重试）
  * @param   [in] channel:  I2C 通道号
- * @retval  无
+ * @retval  SWI2C_PORT_OK: 成功；其他值: 参数无效或端口未就绪
  */
-void swi2c_port_init(uint8_t channel);
+swi2c_port_status_t swi2c_port_init(uint8_t channel);
+
+/**
+ * @brief   获取整笔事务的总线互斥锁
+ * @param   [in] channel:     I2C 通道号
+ * @param   [in] timeout_ms:  等待毫秒数，0 为不等待，UINT32_MAX 为永久等待
+ * @retval  SWI2C_PORT_OK: 已持锁；其他值: 不得开始 GPIO 交易或调用 unlock
+ * @note    仅供任务上下文调用。
+ */
+swi2c_port_status_t swi2c_port_lock_bus(uint8_t channel, uint32_t timeout_ms);
+
+/** @brief 释放已成功获取的总线互斥锁（调度器必须已恢复）。 */
+void swi2c_port_unlock_bus(uint8_t channel);
 
 /**
  * @brief   软件 I2C 微秒级延时
@@ -57,13 +79,6 @@ void swi2c_port_init(uint8_t channel);
  * @retval  无
  */
 void swi2c_port_delay_us(uint32_t xus);
-
-/**
- * @brief   获取系统毫秒时间戳
- * @param   无
- * @retval  当前系统时间 (ms)
- */
-uint32_t swi2c_port_tick_get(void);
 
 /**
  * @brief   设置 I2C SDA 引脚电平
@@ -89,6 +104,14 @@ void swi2c_port_scl_set(uint8_t channel, uint8_t level);
 uint8_t swi2c_port_sda_get(uint8_t channel);
 
 /**
+ * @brief   读取 I2C SCL 引脚电平
+ * @param   [in] channel:  I2C 通道号
+ * @retval  1 = 高电平，0 = 低电平
+ * @note    用于标准 ACK 阶段的 clock stretching 等待。
+ */
+uint8_t swi2c_port_scl_get(uint8_t channel);
+
+/**
  * @brief   设置 I2C SDA 引脚为输出模式
  * @param   [in] channel:  I2C 通道号
  * @retval  无
@@ -103,17 +126,18 @@ void swi2c_port_sda_set_out(uint8_t channel);
 void swi2c_port_sda_set_in(uint8_t channel);
 
 /**
- * @brief   进入 I2C 临界区
- * @param   [in] channel:  I2C 通道号
+ * @brief   进入时序保护：挂起调度，保护一个有界的 GPIO 时序片段
+ * @param   [in] channel:  已持有事务互斥锁的 I2C 通道号
  * @retval  无
+ * @note    不屏蔽中断，只阻止任务切换；区间内禁止日志和阻塞等待。
  */
-void swi2c_port_enter_critical(uint8_t channel);
+void swi2c_port_timing_begin(uint8_t channel);
 
 /**
- * @brief   退出 I2C 临界区
+ * @brief   退出时序保护，事务互斥锁仍保持
  * @param   [in] channel:  I2C 通道号
  * @retval  无
  */
-void swi2c_port_exit_critical(uint8_t channel);
+void swi2c_port_timing_end(uint8_t channel);
 
 #endif

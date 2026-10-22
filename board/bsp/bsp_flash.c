@@ -16,6 +16,7 @@
 
 #include "stm32f4xx_hal.h"
 #include "error_code.h"
+#include "board_config.h"
 #include "common.h"
 
 #define FLASH_SECTOR_COUNT  8u
@@ -57,12 +58,12 @@ uint32_t bsp_flash_get_base_addr(void)
 
 uint32_t bsp_flash_get_total_size(void)
 {
-    return 512u * 1024u;
+    return BOARD_CHIP_FLASH_TOTAL_SIZE;
 }
 
 uint32_t bsp_flash_get_write_align(void)
 {
-    return 1u;   /* F4 支持字节编程 */
+    return BOARD_CHIP_FLASH_WRITE_GRAN / 8u;
 }
 
 /* ================================================================

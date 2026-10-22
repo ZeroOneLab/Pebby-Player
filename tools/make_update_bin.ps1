@@ -36,9 +36,24 @@ if (-not (Test-Path -LiteralPath $InputPath -PathType Leaf)) {
 }
 $inputFull = (Resolve-Path -LiteralPath $InputPath).Path
 $payload = [System.IO.File]::ReadAllBytes($inputFull)
-$maxSize = 0x6FFF0
-if ($payload.Length -gt $maxSize) {
-    throw "app too large: $($payload.Length) > $maxSize bytes"
+
+# App 链接区域由 Keil 工程维护；分区变化时须同时更新独立 Boot 布局。
+[xml]$project = Get-Content -Raw -Encoding UTF8 (Join-Path $root 'board\MDK-ARM\Project.uvprojx')
+$region = $project.SelectSingleNode('//TargetArmAds/ArmAdsMisc/OnChipMemories/OCR_RVCT4')
+$ram = $project.SelectSingleNode('//TargetArmAds/ArmAdsMisc/OnChipMemories/IRAM')
+if (-not $region -or -not $ram) { throw 'App linker memory regions not found' }
+$appStart = [Convert]::ToUInt32([string]$region.StartAddress, 16)
+$maxSize = [Convert]::ToUInt32([string]$region.Size, 16)
+$ramStart = [Convert]::ToUInt32([string]$ram.StartAddress, 16)
+$ramSize = [Convert]::ToUInt32([string]$ram.Size, 16)
+if ($payload.Length -lt 8 -or $payload.Length -gt $maxSize) {
+    throw "invalid app size: $($payload.Length), allowed 8..$maxSize bytes"
+}
+$stack = [BitConverter]::ToUInt32($payload, 0)
+$entry = [BitConverter]::ToUInt32($payload, 4)
+if ($stack -lt $ramStart -or $stack -gt ($ramStart + $ramSize) -or ($stack -band 3) -ne 0 -or
+    ($entry -band 1) -eq 0 -or $entry -lt $appStart -or $entry -ge ($appStart + $payload.Length)) {
+    throw 'input vector table does not match the App linker region; do not package Boot or an image linked at another address'
 }
 
 # CRC32 (IEEE 802.3, same as zlib.crc32)

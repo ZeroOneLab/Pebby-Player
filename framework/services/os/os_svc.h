@@ -523,7 +523,7 @@ typedef struct {
     uint32_t         stack_hwm;         /**< 栈高水位（字）                 */
     uint32_t         priority;          /**< 当前优先级                     */
     os_task_state_t  state;             /**< 任务状态                       */
-    uint32_t         run_time_counter;  /**< 运行时间计数（需启用运行统计） */
+    uint64_t         run_time_counter;  /**< 累计运行计数，单位由统计时基定义 */
 } os_task_info_t;
 
 /**
@@ -534,6 +534,6 @@ typedef struct {
  * @retval  实际填充的任务数量（0 表示失败）
  */
 uint32_t os_svc_get_task_info_array(os_task_info_t *info, uint32_t max_count,
-                                uint32_t *total_run_time);
+                                uint64_t *total_run_time);
 
 #endif /* OS_SVC_H */

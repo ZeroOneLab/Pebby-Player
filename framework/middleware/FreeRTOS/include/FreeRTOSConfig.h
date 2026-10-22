@@ -29,6 +29,7 @@
 #ifndef FREERTOS_CONFIG_H
 #define FREERTOS_CONFIG_H
 
+#include "stm32f4xx.h"
 #include "board_config.h"
 #include "app_config.h"
 
@@ -43,7 +44,7 @@
 /* Scheduling behaviour related definitions. **********************************/
 /******************************************************************************/
 
-#define configTICK_RATE_HZ                         ( BOARD_SYSTEM_TICK_HZ )
+#define configTICK_RATE_HZ                         ( APP_OS_TICK_HZ )
 #define configUSE_PREEMPTION                       1 
 #define configUSE_TIME_SLICING                     1 
 #define configUSE_PORT_OPTIMISED_TASK_SELECTION    0
@@ -78,7 +79,7 @@
 
 #define configSUPPORT_STATIC_ALLOCATION              1
 #define configSUPPORT_DYNAMIC_ALLOCATION             1
-#define configTOTAL_HEAP_SIZE                        ( 64U * 1024U )
+#define configTOTAL_HEAP_SIZE                        ( APP_OS_HEAP_BYTES )
 #define configAPPLICATION_ALLOCATED_HEAP             0 
 #define configSTACK_ALLOCATION_FROM_SEPARATE_HEAP    0
 #define configUSE_MINI_LIST_ITEM                     0
@@ -109,14 +110,15 @@
 #define configUSE_TRACE_FACILITY                1
 #define configUSE_STATS_FORMATTING_FUNCTIONS    1
 
-extern uint32_t bsp_system_get_run_time_counter(void);
-#define portCONFIGURE_TIMER_FOR_RUN_TIME_STATS()  ((void)0)
+#define configRUN_TIME_COUNTER_TYPE              uint64_t
+extern void bsp_system_run_time_init(void);
+extern uint64_t bsp_system_get_run_time_counter(void);
+#define portCONFIGURE_TIMER_FOR_RUN_TIME_STATS()  bsp_system_run_time_init()
 #define portGET_RUN_TIME_COUNTER_VALUE()          bsp_system_get_run_time_counter()
 
-extern void bsp_pwr_pre_sleep(uint32_t *pxExpectedIdleTime);
-extern void bsp_pwr_post_sleep(uint32_t xExpectedIdleTime);
-#define configPRE_SLEEP_PROCESSING(x)   //bsp_pwr_pre_sleep(&(x))
-#define configPOST_SLEEP_PROCESSING(x)  //bsp_pwr_post_sleep(x)
+/* 低功耗钩子暂为空操作；F4 低功耗移植时再接入 bsp_pwr_*。 */
+#define configPRE_SLEEP_PROCESSING(x)   ((void)0)
+#define configPOST_SLEEP_PROCESSING(x)  ((void)0)
 
 #define configKERNEL_PROVIDED_STATIC_MEMORY     1
 

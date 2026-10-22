@@ -11,3 +11,12 @@ tools/UPDATE.BIN
 # Keil per-user debug/layout files
 bootloader/MDK-ARM/DebugConfig/
 bootloader/MDK-ARM/*.uvguix.*
+
+# Independent Bootloader build artifacts
+build/bootloader/
+
+# Local native compiler and cache for host regressions
+build/host-tools/
+
+# Python bytecode from local regression scripts
+__pycache__/

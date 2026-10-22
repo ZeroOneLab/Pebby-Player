@@ -1,25 +1,9 @@
 /**
  * @file    bsp_i2s.h
- * @brief   BSP 层 I2S 接口 —— 多通道 DMA 播放（主发送）
+ * @brief   BSP 层 I2S 接口 —— 逻辑通道 DMA 播放
  *
- * 逻辑通道号 → 硬件 I2S / 引脚 / DMA 流（硬件绑定硬编码于 bsp_i2s.c 的 s_ch 配置表，
- * 外部只感知通道号）。
- *
- * 职责划分：引脚、复用功能、DMA 流、中断号、PLLI2S 分频表等硬件事实全部收敛在
- *   BSP 配置表，换板只改表；调用方只传通道号与音频参数。
- *
- * 当前登记通道：仅 0 号（I2S3：MCLK=PC7 / LRCK=PA15 / SCLK=PB3 / SDIN=PB5）。
- *   新增通道（如 I2S2/SPI2）只需在表中追加一项，并把 `xxx_IRQHandler` 里
- *   对应的判断补上即可。
- *
- * 时钟模型：PLLI2S 由 BSP 按目标采样率查表精确配置，MCLK 由 I2S 外设输出（256×Fs），
- *   不依赖 HAL 的近似音频频率换算。
- *
- * 使用示例：
- *   bsp_i2s_init(0);
- *   bsp_i2s_play_begin(0, 44100, 16);
- *   bsp_i2s_play_write(0, pcm, len);
- *   bsp_i2s_play_end(0);
+ * 提供通道初始化、播放参数配置、PCM 数据提交和发送完成等待。
+ * 调用方使用逻辑通道号与音频参数，硬件引脚、时钟和 DMA 配置由实现管理。
  */
 
 #ifndef BSP_I2S_H
@@ -34,10 +18,7 @@
  * @retval  ERR_PARAM    无效通道号 / 空洞
  * @retval  ERR_NO_MEM   DMA 完成信号量创建失败
  * @retval  ERR_IO       DMA 初始化失败
- * @note    通道号 → 硬件 I2S / 引脚 / DMA 流的映射集中在 bsp_i2s.c 的 s_ch 配置表；
- *          改表后重新调用本函数即可生效：硬件（时钟 / DMA / NVIC）无条件重配，
- *          仅内核对象（DMA 完成信号量）按"已创建则复用"处理。
- *          仅当该通道占用了 JTAG 引脚（PA15/PB3/PB4）时才释放 JTAG（保留 SWD）。
+ * @note    重复调用会重新配置硬件；已创建的 DMA 完成信号量会复用。
  */
 int bsp_i2s_init(uint8_t idx);
 

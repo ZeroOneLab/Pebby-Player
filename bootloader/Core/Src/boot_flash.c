@@ -6,7 +6,6 @@
 #include "boot_flash.h"
 
 #include "boot_board.h"
-#include "partition_map.h"
 
 #define FLASH_ERROR_FLAGS (FLASH_FLAG_EOP   | FLASH_FLAG_OPERR | \
                            FLASH_FLAG_WRPERR | FLASH_FLAG_PGAERR | \
@@ -39,7 +38,9 @@ int boot_flash_write(uint32_t addr, const uint8_t *data, uint32_t size)
     uint32_t pos = 0;
     HAL_StatusTypeDef status = HAL_OK;
 
-    if (!data || size == 0u) return 0;
+    if (size == 0u) return 0;
+    if (!data || addr < BOOT_APP_START || addr >= BOOT_APP_START + BOOT_APP_SIZE ||
+        size > BOOT_APP_START + BOOT_APP_SIZE - addr) return -1;
 
     HAL_FLASH_Unlock();
     __HAL_FLASH_CLEAR_FLAG(FLASH_ERROR_FLAGS);

@@ -10,6 +10,8 @@
 
 #include "common.h"
 #include "error_code.h"
+#define LOG_TAG "app_ui_player"
+#include "log_svc.h"
 #include "app_config.h"
 #include "app_player.h"
 #include "app_power.h"
@@ -78,7 +80,10 @@ typedef struct {
 } player_seek_preview_t;
 
 static player_seek_preview_t s_seek;
-static uint8_t s_power;
+#if APP_POWER_EN
+static app_power_status_t s_power;
+static int s_power_result = ERR_NOT_READY;
+#endif
 static app_player_snapshot_t s_view; /**< 当前帧状态副本 */
 static char s_title[APP_PLAYER_NAME_LEN]; /**< 显示歌名或文件名 */
 static uint32_t s_scroll_start;     /**< 当前歌曲滚动起点 */
@@ -174,7 +179,9 @@ void app_player_ui_browser_quit(void)
 void app_player_ui_play_begin(void)
 {
     memset(&s_seek, 0, sizeof(s_seek));
-    s_power = 0u;
+#if APP_POWER_EN
+    s_power_result = ERR_NOT_READY;
+#endif
     s_open_player = 0u;
     s_return_requested = 0u;
     s_scroll_start = os_svc_get_tick_ms();
@@ -215,7 +222,7 @@ void app_player_ui_play_loop(void)
     app_player_get_snapshot(&s_view);
     player_update_seek_preview();
 #if APP_POWER_EN
-    s_power = app_power_get_percent();
+    s_power_result = app_power_get_status(&s_power);
 #endif
     title = s_view.meta.title[0] ? s_view.meta.title : s_view.name;
     if (strcmp(s_title, title) != 0) {
@@ -237,7 +244,9 @@ void app_player_ui_play_quit(void)
 {
     memset(&s_seek, 0, sizeof(s_seek));
 #if APP_STORAGE_PARAM_EN
-    (void)app_settings_player_save();
+    int rc = app_settings_player_save();
+
+    if (rc != ERR_OK) LOG_W("player settings save failed: %d", rc);
 #endif
     app_player_stop();
     lcd_clear_gram();
@@ -296,7 +305,8 @@ uint8_t app_player_ui_play_refresh(uint8_t frames, uint16_t time_count)
         strcpy(text, "--:--");
     lcd_draw_utf8_string(78, 0, text);
 #if APP_POWER_EN
-    app_ui_draw_power(APP_UI_POWER_X, APP_UI_POWER_Y, s_power);
+    app_ui_draw_power(APP_UI_POWER_X, APP_UI_POWER_Y,
+                      s_power_result == ERR_OK ? &s_power : NULL);
 #endif
     player_draw_scroll(s_view.meta.artist[0] ? s_view.meta.artist : "未知歌手", 12, 128);
     lcd_draw_utf8_string(0, 24, "无歌词");

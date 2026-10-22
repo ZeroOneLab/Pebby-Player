@@ -1,1 +1,158 @@
 # Pebby-Player
+
+基于 **STM32F401RET6 + ES8388 + SSD1306** 的开源 SD 卡音乐播放器。项目使用 FreeRTOS 调度，FatFs 管理 SD 卡，Helix 解码 MP3，WeGui 提供 128×64 单色界面；同时包含独立的 SD 卡升级 Bootloader。
+
+这是面向当前 F401RE 板卡的嵌入式工程，不是任意 STM32 开发板的即插即用固件。功能宏和通用框架中保留了扩展入口，**宏存在不代表当前硬件或 Keil 工程已经接入该能力**。
+
+## 硬件基线
+
+| 项目 | 当前配置 |
+| --- | --- |
+| MCU | STM32F401RET6，Cortex-M4F，固定运行主频 84MHz |
+| 存储资源 | 512KiB 内部 Flash、96KiB SRAM；默认 FreeRTOS 动态堆预算 64KiB，不是全部 SRAM |
+| 时钟 | HSE 8MHz；PLL 提供 84MHz 系统时钟与 48MHz SDIO 时钟源；RTC 使用 32.768kHz LSE |
+| 音频输出 | ES8388，软件 I²C 控制（PB8/PB9，7 位地址 0x10），I²S3 + DMA 输出；当前耳机通路为 LOUT1/ROUT1 |
+| 音频数据线 | MCLK=PC7、LRCK=PA15、SCLK=PB3、SD=PB5；复用调试相关引脚，移植时核对 AF 与调试方式 |
+| 显示 | SSD1306，128×64，四线 SPI；SCK=PB10、MOSI=PB15、CS=PB12、RES=PB13、DC=PB14 |
+| SD 卡 | SDIO 四线：PC8～PC12、PD2；PC6 低有效卡检测；当前传输档位 6MHz |
+| 输入与电源 | 五个 GPIO 按键；PA6 经 10kΩ/10kΩ 分压采样 SYS 电压 |
+| 调试 | USART1，PA9/PA10，1000000bps；日志与 Letter Shell 共用，建议 UTF-8 终端 |
+
+硬件逻辑索引见 [board_config.h](<board/board_config.h>)，实际 GPIO/AF、DMA、IRQ 和通道表还需核对 [BSP 目录](<board/bsp/>)。不能只改配置宏就假定完成移植。
+
+## 当前功能与预留
+
+### 当前产品已接入的功能
+
+- 浏览 SD 卡目录并播放 MP3，支持播放/暂停、停止、音量 0～33、同目录上一曲/下一曲及顺序循环。
+- 左右长按预览快退/快进，松开后异步提交近似定位；支持情况取决于 MP3 的码率和索引信息。
+- 展示标题、歌手、播放进度、RTC 时间和电源状态；解析 ID3v1、ID3v2.2/2.3/2.4 的部分文本字段。
+- SD 热插拔与卷挂载管理、UTF-8 长文件名、中文/英文 UI、界面设置和播放器音量持久化。
+- SYS 电压采样、电池百分比估算及外部供电推断；不是充电管理或电池在位检测。
+- 串口日志、Shell、RTC 时间服务、片内 Flash KV 参数存储。
+- 独立 Bootloader 从 SD 根目录读取 `UPDATE.BIN`，校验 CRC 后更新 App；支持上电按住中键强制升级。
+
+具体按键操作、标签兼容和播放测试清单见 [音乐播放器说明](<docs/开发资料/音乐播放器.md>)。
+
+### 保留但未完成接入
+
+- **USB MSC / CDC 当前未接入 F401 产品工程**；`APP_USB_*` 宏仍保留，默认关闭。F1 USB BSP/协议栈已从产品仓移除，通用 service/接口保留，F4 移植完成前置 1 会被 `#error` 明确拒绝。
+- **看门狗当前未接入**；`APP_WDT_EN` 仍保留，默认关闭。F1 `bsp_wdg` 实现已移除，仅保留 service/接口，F4 BSP 完成前启用会被 `#error` 拒绝。
+- 当前仓库保留音频、按键、存储、显示等产品路径；WAV/PCM 解码器保留给多格式扩展，UI 尚未开放，不代表当前只支持 MP3 文件。
+- 收藏、歌词、播放模式切换、音乐设置中的模式/音量菜单入口仍为占位或提示；不要将固定图标当成已实现功能。
+- 默认关闭空闲低功耗；当前 DWT 时基没有睡眠补偿，`APP_IDLE_LOW_POWER_EN=1` 将被编译期检查拒绝。这不是宣称 FreeRTOS 本身不支持 tickless，而是当前组合无法保证时间语义。
+
+产品裁剪和默认值以 [app_config.h](<application/app_config.h>) 为准；预留功能宏用于表达后续接入入口，不代表对应实现当前可启用。
+
+## 构建与首次烧录
+
+### 环境
+
+- Windows + Keil µVision 5，使用 **Arm Compiler 5（AC5）**。两个工程当前登记的是 V5.06 update 7（build 960）；需安装可用的 AC5 工具链及 STM32F4 器件支持/Flash 下载算法。
+- ST-Link 或等效 SWD 下载器，匹配上述接线的 F401RE 板卡和 FAT 格式 SD 卡。
+- Python 3 用于 `gen_keil_c_cpp_properties.py` 等工程辅助脚本；`make_update_bin` 为 PowerShell/批处理。主机脚本不替代 AC5 的固件构建。
+
+### 构建
+
+1. 打开 [App Keil 工程](<board/MDK-ARM/Project.uvprojx>)，选择 `Target 1`，执行 Rebuild。
+2. 打开 [Bootloader Keil 工程](<bootloader/MDK-ARM/bootloader.uvprojx>)，选择 `bootloader`，执行 Rebuild。
+3. 保持工程中的 `--split_sections -Ospace`、microLIB、启动文件、包含路径及预处理定义；不要直接改成 AC6/GCC 并假定 ABI、链接和内联汇编兼容。
+4. 检查构建输出的错误、警告、ROM/RAM 使用量和链接地址。App 的 after-build 命令用 `fromelf` 导出二进制；若工具不可见，先修复 Keil 工具路径。
+
+默认输出位置：
+
+```text
+build/output/Project.axf
+build/output/Project.bin
+build/bootloader/output/bootloader.axf
+```
+
+App 与 Boot 分开构建、分开输出，不共用同名产物。发布前应完整重建两工程并检查构建日志，不能用既有二进制代替当前源码的构建结果。
+
+### 烧录顺序与擦除设置
+
+1. **两个工程**均在 `Options for Target → Utilities → Settings → Flash Download` 选择 **Erase Sectors**，不要使用 **Erase Full Chip**，避免清掉另一固件或 KV 参数。
+2. 首次安装按 **先烧 Bootloader，再烧 App** 的顺序。Boot 在 App 未安装时可能显示等待升级；仍可通过 SWD 连接并下载 App，不需要改动布局或整片擦除。
+3. 两者烧完后复位或重新上电，由 Flash 基址的 Bootloader 跳转到 App。只烧 App 时，调试器可以设置 PC/SP 直启，但这不等同于正常冷启动。
+4. App 必须链接到 `0x08010000`，不能把链接于 `0x08000000` 的镜像当作本项目 App 烧入或打包。
+
+## Flash 布局与 SD 升级
+
+容量单位 `KiB = 1024 bytes`。512KiB Flash 按 **32 + 32 + 448KiB** 分配：
+
+| 区域 | 地址范围（含端点） | 容量 | 物理扇区 |
+| --- | --- | --- | --- |
+| Bootloader | `0x08000000`～`0x08007FFF` | 32KiB | Sector 0～1 |
+| KV 参数 | `0x08008000`～`0x0800FFFF` | 32KiB | Sector 2～3 |
+| App | `0x08010000`～`0x0807FFFF` | 448KiB | Sector 4～7 |
+| App trailer（包含于 App 区） | `0x0807FFF0`～`0x0807FFFF` | 16B | App 尾部 |
+
+App 可链接载荷上限为 **448KiB − 16B = `0x6FFF0`（458736 字节）**，不是额外多出一个 trailer 分区。App 配置、独立 Boot 布局、擦除扇区以及两个 Keil 工程需要手工同步；发布前必须人工核对 App/Boot/Keil 三处布局。
+
+在仓库根目录运行以下命令，或把 App 二进制拖到 [打包入口](<tools/make_update_bin.cmd>)：
+
+```bat
+tools\make_update_bin.cmd build\output\Project.bin
+```
+
+默认生成 `tools\UPDATE.BIN`，复制到 SD 卡根目录后重新上电。打包脚本从 App Keil 工程读取链接载荷上限和 RAM 范围，从产品配置读取版本，不以文档中的容量或旧产物长度作为唯一依据。自动升级仅接受更高版本；按住中键 PC13 上电可忽略版本条件。
+
+**没有双镜像回滚或断电原子保证**。升级擦除后掉电可能丢失 App，此时由 Boot 等待重新升级或使用 ST-Link 恢复。CRC 仅检查数据完整性，不是签名或来源认证。完整协议和移植边界见 [Flash 分区与 Bootloader](<docs/开发资料/Flash分区与Bootloader.md>)。
+
+## 构建与打包检查
+
+发布前至少执行：
+
+```text
+python tools/gen_keil_c_cpp_properties.py     # 可选：同步 VS Code IntelliSense
+tools\make_update_bin.cmd build\output\Project.bin
+```
+
+- `make_update_bin.ps1` 从 App Keil 工程读取链接载荷上限和 RAM 范围，校验载荷大小、初始 SP、入口地址和版本，再生成 `tools\UPDATE.BIN`。
+- 两个 Keil 工程必须分别 Rebuild；主机辅助脚本不能代替 AC5 构建、完整链接和实板测试。
+- 布局一致性（App/Boot 宏、物理扇区、Keil 链接区）当前人工核对；打包脚本只校验载荷和向量表，不替代分区决策。
+
+实板至少覆盖：冷热启动、无卡/坏卡/热插拔、持续播放、暂停与定位时拔卡、切歌时停止、中文长路径、设置掉电保存、RTC 跨日、串口异常输出，以及升级成功/坏 CRC/升级中断电恢复。新的 DWT 时间基准还需覆盖约 51 秒计数回绕、调度前后衔接和长时间运行；不能用主机 stub 测试代替。
+
+## 移植清单
+
+### 更换硬件音频 codec（例如替换 ES8388）
+
+1. 实现现有 [audio_dev 接口](<framework/drivers/audio/audio_dev.h>)的虚表和设备生命周期；不另造服务或抽象层。播放驱动须实现 `write/drain/enable` 的缓冲完成语义，同步输出的 `drain` 可直接返回成功；不支持的录音等可选能力返回 `ERR_NOT_SUPPORT`。
+2. 核对寄存器控制总线/地址、上电与静音顺序、MCLK/LRCK/BCLK 比例、I²S 格式、有效位宽、声道、采样率范围及耳机输出通路。
+3. 同步 BSP 的引脚/AF、I²S 与 DMA/IRQ、发送完成等待及停止/排空行为，不能只替换寄存器表。
+4. 在 [应用装配](<application/app_main.c>)注入新的 `audio_dev_base_t`，保留错误传播和单点报告；核对 Keil 源文件、包含路径及资源预算。
+5. 在实板验证静音、音量上下限、不同采样率、停止尾音、失败恢复及持续播放。
+
+若更换的是**文件格式解码器**，实现 [audio_codec 操作表](<framework/services/audio/audio_codec.h>)，通过 read/seek 回调访问数据，在 [播放器业务](<application/app_player/app_player.c>)登记；无定位能力就明确返回不支持。当前 MP3 输出为 16 位双声道 PCM，不可把格式枚举存在当作整个输出链路已支持所有位宽。
+
+### 更换 MCU 或板卡
+
+- 同系列换引脚：同步硬件配置、BSP 通道表、GPIO AF、DMA stream/channel、IRQ 及调试引脚占用。
+- 换 MCU：同步 CMSIS/HAL、startup 向量表、系统时钟/PLL、FPU/ABI、RTOS 移植层与中断优先级、Keil 器件/下载算法/ROM/RAM，不仅是 [board_config.h](<board/board_config.h>)。
+- 重新核定 Flash 擦除几何与编程粒度、FAL/KV 连续等大擦除块、App/Boot/trailer/链接区、打包边界和 SRAM 向量合法性；独立 Boot 的时钟、串口、OLED、SDIO、按键也要同步。
+- 重新核定时基：当前方案固定主频，以 DWT 32 位周期计数扩展为 64 位；启动 HAL 临时 SysTick 与运行期 FreeRTOS 维护职责分离。没有 DWT 或需要计数停走的低功耗时必须提供等价时基，不能默认为兼容。
+- 搜索项目维护的 middleware config/port 中的平台依赖，保留上游许可证；当前目录结构保持不变。
+
+## 计划接入能力
+
+USB 和看门狗保留现有服务、BSP 接口与功能宏；当前 F401 尚未完成底层实现和工程集成，启用时仍由编译期检查拒绝，不代表修改宏即可使用。
+
+- USB：完成 BSP/CDC/MSC port 及工程集成；MSC 使用现有卷所有权切换，不与本地文件系统并行访问同一介质。当前 SD 块接口依赖任务级互斥与 DMA 完成等待，不能直接在 USB ISR 中调用。接入时验证上电已插线、枚举、弹出/拔线后的卷归还、卡状态复位和 I/O 错误向主机传播。
+- 看门狗：完成 BSP 超时查询与启动/喂狗接入，核对监督任务签到及任务创建失败后的行为；硬件启动后不可停止，须验证启动窗口、任务超期复位和调试影响。
+
+## 已知限制
+
+- MP3 定位是估算，不是采样级精确；VBRI、缺有效 TOC 的已识别 VBR 等可能不支持定位，未探测到的码率变化可能产生偏差。
+- 完整路径最多 127 字节；UTF-8 中文常占 3 字节，界面字库也不覆盖全部 Unicode。ID3v2 文本探测范围为文件开头 4096 字节，部分复杂帧不处理。
+- SYS 电压无法可靠区分充电中/充满/无电池；外部供电和电池电压重叠时可能误判，估算曲线与阈值需实测校准。
+- Flash/RAM 余量有限；裁剪宏通过编译也不代表 USB、WDT 或新外设已具备实现，更不代表完整链接后仍有空间。
+- 当前产品固定 1kHz OS tick，使毫秒周期相位与原生 tick 同步回绕；其他频率须先调整周期接口。DWT 扩展要求固定主频、周期采样间隔严格小于约 51 秒，不支持计数停止的低功耗；异常输出须使用独立有界串口通路，不得依赖普通日志锁或 RTOS tick。实际器件时序和异常输出仍需实板验证。
+- 软件 I2C 仅在 ACK 阶段等待 SCL 实际变高，不提供完整的时钟拉伸支持；该等待期间挂起任务调度但仍响应中断，更换器件时需验证时序与音频任务影响。
+- 当前没有联网、蓝牙、USB 升级、签名校验和双镜像回滚能力。
+
+## 文档与贡献
+
+- [框架设计](<docs/设计规范/01-框架设计.md>)、[编码规范](<docs/设计规范/02-编码规范.md>)、[日志规范](<docs/设计规范/03-日志规范.md>)、[AI 编码助手约束](<docs/设计规范/04-AI-编码助手约束.md>)、[BSP 设计规范](<docs/设计规范/06-BSP设计规范.md>)。
+- 提交问题时请附 MCU/板卡、固件版本、复现步骤、串口日志、音频文件格式及卡信息；区分“静态审查”“主机测试”“完整构建”“实板验证”，未运行就明确写未运行。
+- 自有代码按根目录 [MIT 许可证](<LICENSE>)使用。随仓库提供的 HAL、RTOS、Helix、FatFs、WeGui 等第三方组件遵循各自目录中的许可证/版权声明；根许可证不替代第三方授权。再分发或商用前应逐项确认许可证条件并保留来源声明。

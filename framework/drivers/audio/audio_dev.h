@@ -7,12 +7,6 @@
  *   - 具体编解码器通过 xxx_create() 填充基类并登记
  *   - 应用层通过 audio_dev_base_t* 操作，不依赖具体芯片
  *   - 芯片不支持的音频能力返回 ERR_NOT_SUPPORT
- *
- * 使用示例：
- *   es8388_t codec;
- *   es8388_create(&codec, "codec", <i2c_ch>, <i2s_ch>, 0x10);
- *   audio_dev_init(&codec.base);
- *   audio_dev_write(&codec.base, pcm, len);
  */
 
 #ifndef AUDIO_DEV_H
@@ -29,9 +23,6 @@
  *  前置声明
  * ================================================================ */
 typedef struct audio_dev_base audio_dev_base_t;
-typedef struct audio_dev_ops  audio_dev_ops_t;
-typedef struct audio_dev_info audio_dev_info_t;
-typedef struct audio_dev_config   audio_dev_config_t;
 
 /* ================================================================
  *  枚举
@@ -65,7 +56,9 @@ typedef struct audio_dev_info {
 /**
  * @brief 虚表——音频设备操作。
  *
- * 所有函数均须实现。芯片不支持的功能返回 ERR_NOT_SUPPORT。
+ * 所有函数均须实现。未提供的录音等可选能力返回 ERR_NOT_SUPPORT。
+ * 播放链路要求 write/drain/enable 完成语义；同步输出的 drain 可直接返回 ERR_OK。
+ * 逻辑音量由具体驱动映射为寄存器刻度，上层不使用芯片寄存器值。
  */
 typedef struct audio_dev_ops {
     int (*init)      (audio_dev_base_t *dev);                             /**< 初始化（上电 + 默认寄存器配置）               */
@@ -79,12 +72,12 @@ typedef struct audio_dev_ops {
 } audio_dev_ops_t;
 
 /** @brief 基类——所有音频设备的公共字段 */
-typedef struct audio_dev_base {
+struct audio_dev_base {
     const char          *name;    /**< 设备名称            */
     const audio_dev_ops_t *ops;   /**< 虚表指针            */
     audio_dev_status_t   status;  /**< 当前状态            */
     audio_dev_info_t     info;    /**< 设备描述信息（只读）  */
-} audio_dev_base_t;
+};
 
 /* ================================================================
  *  核心 API —— dispatch 层，虚表转发 + 参数校验
@@ -128,6 +121,8 @@ int audio_dev_config(audio_dev_base_t *dev, const audio_dev_config_t *cfg);
  * @retval  ERR_PARAM    设备为空
  * @retval  ERR_NOT_SUPPORT 设备不支持等待
  * @retval  ERR_TIMEOUT  等待超时
+ * @note    成功后不再读取已提交的 PCM，调用方可以修改或释放缓冲。
+ *          同步驱动应返回 ERR_OK；超时或不支持时不能假定 DMA 已停止。
  */
 int audio_dev_drain(audio_dev_base_t *dev, uint32_t timeout_ms);
 
@@ -139,6 +134,7 @@ int audio_dev_drain(audio_dev_base_t *dev, uint32_t timeout_ms);
  * @retval  ERR_PARAM:    参数无效（dev/ops 无效）
  * @retval  ERR_NOT_READY: 设备未就绪
  * @retval  其他负值:     驱动 enable 返回的错误
+ * @note    关闭成功后不得继续读取此前提交的 PCM；关闭失败不代表缓冲已释放。
  */
 int audio_dev_enable(audio_dev_base_t *dev, uint8_t on);
 
@@ -156,12 +152,16 @@ int audio_dev_set_volume(audio_dev_base_t *dev, uint8_t vol);
 /**
  * @brief   写入 PCM 数据（播放）
  * @param   [in] dev:  音频设备指针
- * @param   [in] data: PCM 数据
- * @param   [in] len:  数据长度
+ * @param   [in] data: PCM 数据，格式由 config 确定
+ * @param   [in] len:  数据长度（字节）
  * @retval  ERR_OK:       成功
  * @retval  ERR_PARAM:    参数无效（dev/ops/data 无效）
  * @retval  ERR_NOT_READY: 设备未就绪
  * @retval  其他负值:     驱动 write 返回的错误
+ * @note    调用方按 audio_dev_config_t 提交 PCM；当前实现使用 16 位双声道交错格式。
+ *          成功返回时，前一块已消费完，当前块可以仍被异步引用；驱动不得同时保留多块
+ *          未完成 PCM 指针。当前块在下一次 write、drain 或关闭成功前不得修改或释放；
+ *          失败不代表旧块已释放。
  */
 int audio_dev_write(audio_dev_base_t *dev, const uint8_t *data, uint32_t len);
 

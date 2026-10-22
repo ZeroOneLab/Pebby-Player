@@ -17,7 +17,7 @@
  *  可调参数
  * ================================================================ */
 
-#define ES8388_I2C_TIMEOUT_MS       100u   /**< I2C 操作超时（ms）       */
+#define ES8388_I2C_TIMEOUT_MS       100u   /**< I2C 总线互斥锁等待上限（ms） */
 #define ES8388_I2C_SPEED_KHZ        100u   /**< I2C 速率（kHz）          */
 #define ES8388_RESET_DELAY_MS       100u   /**< 复位后等待时间（ms）     */
 
@@ -29,8 +29,18 @@ static int es8388_reg_write(es8388_t *dev, uint8_t reg, uint8_t val)
 {
     if (!dev) return ERR_PARAM;
 
+    swi2c_status_t ret;
+
     swi2c_set_speed(dev->i2c_ch, ES8388_I2C_SPEED_KHZ);
-    return swi2c_write_data(dev->i2c_ch, dev->addr, reg, &val, 1, ES8388_I2C_TIMEOUT_MS);
+    ret = swi2c_write_data(dev->i2c_ch, dev->addr, reg, &val, 1u, ES8388_I2C_TIMEOUT_MS);
+    switch (ret) {
+    case SWI2C_OK:            return ERR_OK;
+    case SWI2C_ERR_NACK:      return ERR_ACK;
+    case SWI2C_ERR_PARAM:     return ERR_PARAM;
+    case SWI2C_ERR_BUSY:      return ERR_BUSY;
+    case SWI2C_ERR_NOT_READY: return ERR_NOT_READY;
+    default:                 return ERR_IO;
+    }
 }
 
 /* ================================================================
@@ -82,12 +92,12 @@ static int es8388_init(audio_dev_base_t *base)
     ret = es8388_reg_write(dev, init_seq[0].reg, init_seq[0].val);
     if (ret) {
         LOG_E("%s reset failed: %d", base->name, ret);
-        return ERR_IO;
+        return ret;
     }
     ret = es8388_reg_write(dev, init_seq[1].reg, init_seq[1].val);
     if (ret) {
         LOG_E("%s reset failed: %d", base->name, ret);
-        return ERR_IO;
+        return ret;
     }
     os_svc_task_delay(ES8388_RESET_DELAY_MS);
 
@@ -95,7 +105,7 @@ static int es8388_init(audio_dev_base_t *base)
         ret = es8388_reg_write(dev, init_seq[i].reg, init_seq[i].val);
         if (ret) {
             LOG_E("%s init fail @ reg 0x%02X: %d", base->name, init_seq[i].reg, ret);
-            return ERR_IO;
+            return ret;
         }
     }
 
@@ -118,7 +128,7 @@ static int es8388_deinit(audio_dev_base_t *base)
     es8388_reg_write(dev, 0x04, 0xC0);
 
     int ret = es8388_reg_write(dev, 0x00, 0x80);
-    if (ret) return ERR_IO;
+    if (ret) return ret;
 
     base->status = AUDIO_DEV_STAT_UNINITED;
     LOG_I("%s deinitialized", base->name);
@@ -139,11 +149,11 @@ static int es8388_set_volume(audio_dev_base_t *base, uint8_t vol)
 
     int ret;
     ret = es8388_reg_write(dev, 0x2E, vol);
-    if (ret) return ERR_IO;
+    if (ret) return ret;
     ret = es8388_reg_write(dev, 0x2F, vol);
-    if (ret) return ERR_IO;
+    if (ret) return ret;
     ret = es8388_reg_write(dev, 0x19, !dev->enabled || vol == 0u ? 0x26u : 0x22u);
-    if (ret) return ERR_IO;
+    if (ret) return ret;
     dev->volume = vol;
 
     return ERR_OK;
@@ -170,9 +180,9 @@ static int es8388_config(audio_dev_base_t *base, const audio_dev_config_t *cfg)
     }
 
     int ret = es8388_reg_write(dev, 0x17, 0x18);
-    if (ret) return ERR_IO;
+    if (ret) return ret;
     ret = es8388_reg_write(dev, 0x18, cfg->sample_rate > 48000u ? 0x22u : 0x02u);
-    if (ret) return ERR_IO;
+    if (ret) return ret;
     dev->sample_rate = cfg->sample_rate;
     dev->bits = cfg->bits;
     return ERR_OK;
@@ -186,24 +196,27 @@ static int es8388_enable(audio_dev_base_t *base, uint8_t on)
 
     es8388_t *dev = container_of(base, es8388_t, base);
     int ret;
+    int reg_ret;
 
     dev->enabled = 0u;
     ret = es8388_reg_write(dev, 0x19, 0x26);
     bsp_i2s_play_end(dev->i2s_ch);
     if (!on) {
-        if (es8388_reg_write(dev, 0x04, 0xC0) != ERR_OK) return ERR_IO;
-        return ret == ERR_OK ? ERR_OK : ERR_IO;
+        reg_ret = es8388_reg_write(dev, 0x04, 0xC0);
+        return reg_ret != ERR_OK ? reg_ret : ret;
     }
-    if (ret != ERR_OK) { ret = ERR_IO; goto fail; }
+    if (ret != ERR_OK) goto fail;
     if (!dev->sample_rate) { ret = ERR_NOT_READY; goto fail; }
-    if (es8388_reg_write(dev, 0x04, 0x30) != ERR_OK) {
-        ret = ERR_IO;
+    reg_ret = es8388_reg_write(dev, 0x04, 0x30);
+    if (reg_ret != ERR_OK) {
+        ret = reg_ret;
         goto fail;
     }
     ret = bsp_i2s_play_begin(dev->i2s_ch, dev->sample_rate, dev->bits);
     if (ret != ERR_OK) goto fail;
-    if (es8388_reg_write(dev, 0x19, dev->volume == 0u ? 0x26u : 0x22u) != ERR_OK) {
-        ret = ERR_IO;
+    reg_ret = es8388_reg_write(dev, 0x19, dev->volume == 0u ? 0x26u : 0x22u);
+    if (reg_ret != ERR_OK) {
+        ret = reg_ret;
         goto fail;
     }
     dev->enabled = 1u;

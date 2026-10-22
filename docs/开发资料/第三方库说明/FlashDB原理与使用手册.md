@@ -201,7 +201,7 @@ FlashDB 初始化时若发现扇区头无效，会对**整个 KVDB 分区**做�
         │   fal_cfg.h：分区表 "kv" = flash0 @ offset, size（单设备单分区）
         │   fal_flash0.c：单 Flash 适配器 → flash_dev 注册表
         ▼
-驱动层  flash_dev 抽象：flash_sfud（SFUD → SPI）或 flash_internal（bsp_flash），由 board 选型
+驱动层  flash_dev 抽象：当前产品使用 flash_internal（bsp_flash）；外部 SFUD 路径已从产品仓移除
 ```
 
 - **分区表**（`fal_cfg.h`，单 Flash 语义，硬件由 board_config.h 选型）：
@@ -210,7 +210,7 @@ FlashDB 初始化时若发现扇区头无效，会对**整个 KVDB 分区**做�
 {FAL_PART_MAGIC_WORD, "kv", "flash0", 0, APP_FLASH0_KV_SIZE, 0}
 ```
 
-- **配置入口**：分区地址/大小统一定义在 `board/partition_map.h`，`app_config.h` 的 `APP_FLASH0_KV_SIZE` / `APP_FLASH0_KV_OFFSET` 从它派生；`flash0` 设备只覆盖 KV 区，FAL 分区偏移固定为 0，避免误擦 Boot/App。
+- **配置入口**：芯片容量、起址和擦除能力在 `board_config.h`；分区预留策略和 `APP_FLASH0_KV_SIZE` / `APP_FLASH0_KV_BASE` 在 `app_config.h`；Boot 独立硬编码布局，修改时须手工同步；`flash0` 设备只覆盖 KV 区，FAL 分区偏移固定为 0，避免误擦 Boot/App。
 
 - **封装层语义**（`framework/services/settings/`）：
   - `nvs_svc`：store = 一个 KVDB 实例 = 一个 FAL 分区；`nvs_svc_store_open` 幂等
@@ -221,7 +221,7 @@ FlashDB 初始化时若发现扇区头无效，会对**整个 KVDB 分区**做�
   - `nvs_svc`：定长读取（u32 / i32 / float）要求记录长度与请求一致：长度不符按"无记录"
     处理（回退默认值），避免旧格式 / 脏数据被截断使用；字符串读取保证 '\0' 结尾
   - `settings_svc`：管理"参数组"（每组 = 一张静态表 + 绑定的存储），由所属模块
-    自行注册与加载；load / save / reset 均按组进行
+    在初始化时绑定与加载；register 仅校验并绑定 store/table/count，不建立全局组表、不分配内存或自动加载。表是只读描述，group 是运行期上下文；save/reset 支持按项，整组操作逐项执行而不是事务
 
 ---
 

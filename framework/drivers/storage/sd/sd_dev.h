@@ -1,21 +1,9 @@
 /**
  * @file    sd_dev.h
- * @brief   SD 卡设备驱动抽象层 —— 核心虚表 + 设备信息
+ * @brief   SD 卡设备驱动抽象层 —— 核心虚表、设备信息与注册表
  *
- * 设计原则：
- *   - 所有 SD 卡设备（SDIO / SPI）继承 sd_dev_t
- *   - sd_dev_ops_t 为核心虚表，所有设备必须实现
- *   - 应用层通过 sd_dev_t* 操作，不依赖具体通信接口
- *   - 更换通信方式只需新建驱动文件，实现 sd_dev_ops_t
- *
- * 架构对照：
- *   flash_dev_t  → sd_dev_t
- *   flash_dev_ops_t → sd_dev_ops_t
- *
- * 使用示例：
- *   sd_sdio_t sd_card;
- *   sd_sdio_create(&sd_card, "sd0", 0, 11);
- *   sd_dev_read(&sd_card.base, buf, sector, 1);
+ * 设备通过 sd_dev_ops_t 实现初始化、数据块读写与可用性查询。
+ * 调用方使用 sd_dev_t 接口，不感知具体通信方式。
  */
 
 #ifndef SD_DEV_H

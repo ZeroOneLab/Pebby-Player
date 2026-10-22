@@ -30,19 +30,14 @@
 #include "swi2c_port.h"
 
 #include "board_config.h"
-#include "bsp_system.h"
 #include "bsp_gpio.h"
 #include "bsp_delay.h"
 #include "os_svc.h"
+#include "error_code.h"
 
 void swi2c_port_delay_us(uint32_t xus)
 {
     bsp_delay_us(xus);
-}
-
-uint32_t swi2c_port_tick_get(void)
-{
-    return bsp_system_get_tick_ms();
 }
 
 /* ================================================================
@@ -51,19 +46,59 @@ uint32_t swi2c_port_tick_get(void)
 
 static os_mutex_handle_t s_i2c_mutex[SWI2C_BUS_NUM];
 
-void swi2c_port_init(uint8_t channel)
+swi2c_port_status_t swi2c_port_init(uint8_t channel)
 {
-    switch (channel)
-    {
+    switch (channel) {
+    case 0: {
+        if (s_i2c_mutex[0] != NULL)
+            return SWI2C_PORT_OK;
+
+        os_mutex_handle_t mutex = os_svc_mutex_create();
+        if (mutex == NULL)
+            return SWI2C_PORT_ERR_NOT_READY;
+
+        /* I2C 总线：开漏输出，空闲态为高。配置完成前不发布互斥锁。 */
+        if (bsp_gpio_init(BOARD_I2C_0_GPIO_SCL_IDX) != ERR_OK ||
+            bsp_gpio_init(BOARD_I2C_0_GPIO_SDA_IDX) != ERR_OK ||
+            bsp_gpio_write(BOARD_I2C_0_GPIO_SCL_IDX, 1) != ERR_OK ||
+            bsp_gpio_write(BOARD_I2C_0_GPIO_SDA_IDX, 1) != ERR_OK) {
+            os_svc_mutex_delete(mutex);
+            return SWI2C_PORT_ERR_NOT_READY;
+        }
+
+        s_i2c_mutex[0] = mutex;
+        return SWI2C_PORT_OK;
+    }
+    default:
+        return SWI2C_PORT_ERR_PARAM;
+    }
+}
+
+swi2c_port_status_t swi2c_port_lock_bus(uint8_t channel, uint32_t timeout_ms)
+{
+    switch (channel) {
+    case 0: {
+        if (s_i2c_mutex[0] == NULL)
+            return SWI2C_PORT_ERR_NOT_READY;
+
+        int status = os_svc_mutex_lock(s_i2c_mutex[0], timeout_ms);
+        if (status == ERR_OK)
+            return SWI2C_PORT_OK;
+        if (status == ERR_TIMEOUT || status == ERR_BUSY)
+            return SWI2C_PORT_ERR_BUSY;
+        return SWI2C_PORT_ERR_NOT_READY;
+    }
+    default:
+        return SWI2C_PORT_ERR_PARAM;
+    }
+}
+
+void swi2c_port_unlock_bus(uint8_t channel)
+{
+    switch (channel) {
     case 0:
-        /* I2C 总线：开漏输出，空闲态为高 */
-        bsp_gpio_init(BOARD_I2C_0_GPIO_SCL_IDX);
-        bsp_gpio_init(BOARD_I2C_0_GPIO_SDA_IDX);
-        bsp_gpio_write(BOARD_I2C_0_GPIO_SCL_IDX, 1);
-        bsp_gpio_write(BOARD_I2C_0_GPIO_SDA_IDX, 1);
-        s_i2c_mutex[0] = os_svc_mutex_create();
-        break;
-    case 1:
+        if (s_i2c_mutex[0] != NULL)
+            (void)os_svc_mutex_unlock(s_i2c_mutex[0]);
         break;
     default:
         break;
@@ -72,12 +107,9 @@ void swi2c_port_init(uint8_t channel)
 
 void swi2c_port_sda_set(uint8_t channel, uint8_t level)
 {
-    switch (channel)
-    {
+    switch (channel) {
     case 0:
-        bsp_gpio_write(BOARD_I2C_0_GPIO_SDA_IDX, level);
-        break;
-    case 1:
+        (void)bsp_gpio_write(BOARD_I2C_0_GPIO_SDA_IDX, level);
         break;
     default:
         break;
@@ -86,12 +118,9 @@ void swi2c_port_sda_set(uint8_t channel, uint8_t level)
 
 void swi2c_port_scl_set(uint8_t channel, uint8_t level)
 {
-    switch (channel)
-    {
+    switch (channel) {
     case 0:
-        bsp_gpio_write(BOARD_I2C_0_GPIO_SCL_IDX, level);
-        break;
-    case 1:
+        (void)bsp_gpio_write(BOARD_I2C_0_GPIO_SCL_IDX, level);
         break;
     default:
         break;
@@ -100,13 +129,25 @@ void swi2c_port_scl_set(uint8_t channel, uint8_t level)
 
 uint8_t swi2c_port_sda_get(uint8_t channel)
 {
-    uint8_t ret = 0;
-    switch (channel)
-    {
+    uint8_t ret = 1;
+
+    switch (channel) {
     case 0:
-        (void)bsp_gpio_read(BOARD_I2C_0_GPIO_SDA_IDX, &ret);   /* 读取失败保持 0 */
+        (void)bsp_gpio_read(BOARD_I2C_0_GPIO_SDA_IDX, &ret);   /* 读取失败按释放态处理 */
         break;
-    case 1:
+    default:
+        break;
+    }
+    return ret;
+}
+
+uint8_t swi2c_port_scl_get(uint8_t channel)
+{
+    uint8_t ret = 1;
+
+    switch (channel) {
+    case 0:
+        (void)bsp_gpio_read(BOARD_I2C_0_GPIO_SCL_IDX, &ret);   /* 读取失败按释放态处理 */
         break;
     default:
         break;
@@ -116,11 +157,9 @@ uint8_t swi2c_port_sda_get(uint8_t channel)
 
 void swi2c_port_sda_set_out(uint8_t channel)
 {
-    switch (channel)
-    {
+    switch (channel) {
     case 0:
-        break;
-    case 1:
+        /* 当前 bsp_gpio 通道表配置为开漏输出，写 1 即释放；保留接口供需要切换方向的端口使用。 */
         break;
     default:
         break;
@@ -129,45 +168,32 @@ void swi2c_port_sda_set_out(uint8_t channel)
 
 void swi2c_port_sda_set_in(uint8_t channel)
 {
-    switch (channel)
-    {
+    switch (channel) {
     case 0:
-        break;
-    case 1:
+        /* 开漏输出下读取输入寄存器即可；保留接口供需要切换方向的端口使用。 */
         break;
     default:
         break;
     }
 }
 
-void swi2c_port_enter_critical(uint8_t channel)
+void swi2c_port_timing_begin(uint8_t channel)
 {
-    switch (channel)
-    {
+    switch (channel) {
     case 0:
-        os_svc_mutex_lock(s_i2c_mutex[0], OS_WAIT_FOREVER);
-        break;
-    case 1:
+        /* 只挂起调度，不屏蔽中断；保护一个有界的 GPIO 时序片段。 */
+        os_svc_sched_lock();
         break;
     default:
         break;
     }
-
-    /* 挂起调度器：bit-bang 时序期间禁止任务切换，防止 SCL/SDA 波形被抢占破坏 */
-    os_svc_sched_lock();
 }
 
-void swi2c_port_exit_critical(uint8_t channel)
+void swi2c_port_timing_end(uint8_t channel)
 {
-    /* 恢复调度器：允许其他任务运行 */
-    os_svc_sched_unlock();
-
-    switch (channel)
-    {
+    switch (channel) {
     case 0:
-        os_svc_mutex_unlock(s_i2c_mutex[0]);
-        break;
-    case 1:
+        os_svc_sched_unlock();
         break;
     default:
         break;

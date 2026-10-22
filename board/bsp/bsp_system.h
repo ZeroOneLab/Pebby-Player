@@ -5,8 +5,8 @@
  * HAL_Init、NVIC_SystemReset、__NOP 等 CMSIS/HAL 操作的薄封装，
  * 隔离上层应用对芯片型号的依赖。
  *
- * 时基归属：DWT 毫秒 tick 是本模块的时间源，并接管 HAL_GetTick()，
- * 使 HAL 的阻塞式超时与项目时基同源，SysTick 则完全归 FreeRTOS。
+ * 时基归属：启动期 SysTick 维护 HAL tick；时钟稳定后切换为扩展 DWT 计数。
+ * 运行期 SysTick 由 FreeRTOS 配置，并周期维护 DWT 扩展计数。
  * 时钟树（RCC 寄存器配置）不在本模块，见 bsp_clock.h。
  */
 
@@ -15,7 +15,15 @@
 
 #include <stdint.h>
 
-/** @brief 软件复位系统（日志刷新 + 延迟 + NVIC_SystemReset） */
+/**
+ * @brief   启动失败时尽力输出串口诊断并停机，不启动正常业务
+ * @param   [in] reason: 静态故障说明
+ * @param   [in] error: 错误码
+ * @note    仅在启动调度器之前调用，不依赖日志服务，不返回。
+ */
+void bsp_system_boot_fail(const char *reason, int error);
+
+/** @brief 软件复位系统（直接 NVIC_SystemReset；日志由调用方负责） */
 void bsp_system_reset(void);
 
 /** @brief 复位原因枚举（跨芯片通用语义，BSP 内部映射具体寄存器） */
@@ -34,8 +42,7 @@ typedef enum {
  * @brief   读取本次启动的复位原因并清除标志
  * @param   无
  * @retval  复位原因
- * @note    内部读取芯片 RCC CSR 寄存器并映射为通用枚举，
- *          换芯片只需改本函数实现，调用方无感。
+ * @note    读取后清除硬件复位标志；应在启动阶段读取并保存结果。
  */
 reset_reason_t bsp_system_get_reset_reason(void);
 
@@ -46,7 +53,7 @@ reset_reason_t bsp_system_get_reset_reason(void);
  */
 const char *bsp_system_get_reset_reason_str(reset_reason_t reason);
 
-/** @brief 获取芯片唯一 ID（字符串形式） */
+/** @brief 获取芯片唯一 ID（字符串形式；返回静态缓冲，生命周期至下次调用） */
 const char *bsp_system_get_chip_id(void);
 
 /** @brief 获取当前 VTOR 寄存器值（向量表偏移地址） */
@@ -59,55 +66,43 @@ uint32_t bsp_system_get_sram_base(void);
 uint32_t bsp_system_get_sram_size(void);
 
 /**
- * @brief   获取系统毫秒计数（供超时检测 / HAL 阻塞超时使用）
- * @param   无
- * @retval  自 bsp_system_tick_init() 起的毫秒数（DWT 周期计数）
- * @note    **调度无关**：实现基于 DWT 周期计数，vTaskSuspendAll()
- *          （os_svc_sched_lock）期间照样前进 —— 软件 I2C 等 bit-bang 驱动会在
- *          挂起调度器的临界区内用它做超时判断，时基被冻结会导致驱动死循环。
- *          **量程约 51 秒**（32 位 CYCCNT / 每毫秒周期数），故超时判断必须用
- *          无符号差值比较（`now - start >= timeout`），且单次等待不得跨量程；
- *          需要长时间量程的场景（日志时间戳等）用 os_svc_get_tick_ms()。
- *          无运行时状态、无临界区，可在中断上下文调用。
+ * @brief   获取系统毫秒计数，供 HAL 和硬件超时使用
+ * @retval  32 位毫秒值，约 49.7 天自然回绕
+ * @note    用无符号差值判断超时。运行期不依赖任务调度，但要求固定主频，
+ *          且相邻 DWT 采样间隔小于一圈（84MHz 下约 51.13 秒）。SysTick 定期采样。
+ *          普通任务和可屏蔽中断可调用；内部短暂保存/屏蔽/恢复中断，除法在锁外。
+ *          NMI、HardFault 等故障处理不得调用；睡眠停走和运行期变频尚无补偿。
  */
 uint32_t bsp_system_get_tick_ms(void);
 
 /**
- * @brief   获取 FreeRTOS run time stats 时基计数（连续 32 位低频计数）
- * @param   无
- * @retval  DWT->CYCCNT >> 8（≈328kHz，分辨率约 3µs，32 位回绕约 3.6 小时）
- * @note    供 FreeRTOS portGET_RUN_TIME_COUNTER_VALUE() 使用；ARM_CM4F 的
- *          vTaskSwitchContext 会从 SysTick 上下文调用，故实现必须无状态、无临界区。
- *          依赖 bsp_system_tick_init() 已使能 DWT。
+ * @brief   获取 64 位任务运行统计计数
+ * @retval  自统计起点经过的 DWT 周期数右移 8 位，84MHz 下约 3µs 每计数
+ * @note    与毫秒时基相同的上下文和采样约束；统计消费者必须保留 64 位精度。
  */
-uint32_t bsp_system_get_run_time_counter(void);
+uint64_t bsp_system_get_run_time_counter(void);
+
+/** @brief 在调度器启动前建立运行统计起点，不重置系统时基 */
+void bsp_system_run_time_init(void);
 
 /**
- * @brief   系统引导初始化：HAL 库引导 + DWT 周期计数
- * @retval  无
- * @note    必须在使用 bsp_delay / 配置时钟树（bsp_clock_init）/ 启动调度器前
- *          调用一次。
- *          内部执行 HAL_Init() 与 bsp_system_tick_init()；
- *          F4 无 AFIO，PA15/PB3/PB4 作普通 GPIO 时直接配置即可，无需释放 JTAG。
+ * @brief   系统引导初始化：HAL 库引导和 DWT 短延时时钟
+ * @note    启动顺序：system_init → clock_init → tick_start → 启动调度器。
+ *          启动期 HAL 使用 SysTick；运行期不得再让 HAL 重配 SysTick 或主频。
  */
 void bsp_system_init(void);
 
 /**
- * @brief   初始化 DWT 周期计数并锚定毫秒时基基准
- * @retval  无
- * @note    bsp_delay_*() / bsp_system_get_tick_ms() /
- *          bsp_system_get_run_time_counter() 均依赖本函数。
+ * @brief   在系统时钟稳定后启动 DWT 运行期时基，保留启动毫秒偏移
+ * @retval  ERR_OK 基准已建立；ERR_RANGE 主频不可表示整数毫秒；ERR_NOT_READY DWT 未使能
+ * @note    在没有活动 HAL 等待、尚未启动调度器时调用；重复调用不重置计数。
  */
-void bsp_system_tick_init(void);
+int bsp_system_tick_start(void);
 
 /**
- * @brief   HardFault 诊断：解码 SCB 寄存器并打印栈帧上下文
- * @param   [in] stack_frame: 栈帧指针（R0~R3, R12, LR, PC, xPSR）
- * @param   [in] exc_return:  EXC_RETURN 值（0xFFFFFFF1/9/D）
- * @retval  无
- * @note    由 HardFault_Handler 汇编包装调用，通过 LOG_E 输出诊断信息，
- *          最后进入死循环等待看门狗复位。
+ * @brief   每次 SysTick 中断调用；启动期维护 HAL tick，运行期扩展 DWT 计数
+ * @note    BSP 内部 ISR 钩子，不是应用 API；不要在任务中直接调用。
  */
-void bsp_system_hardfault_dump(uint32_t *stack_frame, uint32_t exc_return);
+void bsp_system_tick_update(void);
 
 #endif /* BSP_SYSTEM_H */
