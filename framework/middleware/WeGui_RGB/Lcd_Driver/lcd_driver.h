@@ -322,6 +322,15 @@ void lcd_draw_ascii(int16_t x,int16_t y,char chr);
 ----------------------------------------------------------------*/
 void lcd_draw_unicode(int16_t x,int16_t y,unicode_t unicode_id);
 
+/* UI-task-only glyph provider. It must return cached 12x12 data, never do I/O. */
+typedef const uint8_t *(*lcd_glyph_lookup_t)(uint16_t codepoint);
+void lcd_set_glyph_lookup(lcd_glyph_lookup_t lookup);
+const uint8_t *lcd_get_builtin_glyph(uint16_t codepoint);
+/* Decode one BMP codepoint; out-of-BMP/malformed becomes U+FFFD.
+ * A valid four-byte sequence is consumed once; malformed input consumes one byte. */
+uint16_t lcd_utf8_decode(const char **text);
+
+
 /*--------------------------------------------------------------
   * 名称: void lcd_draw_int32(int16_t x,int16_t y,int32_t num)//写数字,自动长度,32位带符号
   * 传入: (x,y)左上角坐标 num带符号16位数字

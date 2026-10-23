@@ -3,9 +3,7 @@
  * @brief   STM32F401 USB OTG FS 硬件绑定（无 VBUS 检测，不占用 UART 引脚）
  */
 #include "bsp_usb.h"
-#include "app_config.h"
 
-#if APP_USB_EN
 #include "stm32f4xx_hal.h"
 
 /* 中断可被 OS 临界区屏蔽；不得配置到不受 BASEPRI 保护的优先级。 */
@@ -54,4 +52,3 @@ void bsp_usb_deinit(void)
     HAL_GPIO_DeInit(GPIOA, GPIO_PIN_11 | GPIO_PIN_12);
     s_initialized = 0u;
 }
-#endif /* APP_USB_EN */

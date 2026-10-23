@@ -48,7 +48,7 @@ limitations under the License.
 	#include "lcd_port_template.h"//demo头文件
 #endif
 
-#define WEGUI_FONT_CHINESE_EN	(1) //中文字库: 1=3500常用汉字字库 0=菜单子集字库
+#define WEGUI_FONT_CHINESE_EN	(2) //2=系统基础字库+SD扩展 1=原常用字库 0=原菜单子集
 
 //----------------------------1.5.2设定屏幕分辨率--------------------------------
 #define SCREEN_WIDTH 128  //建议取8的倍数

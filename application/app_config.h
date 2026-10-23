@@ -14,7 +14,7 @@
 #include "board_config.h"
 
 /* 固件标识 */
-#define APP_FIRMWARE_VERSION            "0.0.8"
+#define APP_FIRMWARE_VERSION            "0.0.9"
 #define APP_PRODUCT_MODEL               "Pebby-Player"
 
 /* 通用基础功能 */
@@ -41,6 +41,7 @@
 #define APP_UI_BRIGHTNESS_DEFAULT       0xCFu           /**< 0~255 */
 #define APP_UI_SCREEN_FPS_DEFAULT       60u
 #define APP_UI_FPS_DEFAULT              60u
+#define APP_UI_FONT_PATH                APP_SD0_DRIVE "/SYSTEM/FONT12.BIN" /**< 只读外置字库 */
 
 /* 按键设备注册名 */
 #define APP_KEY_EN                      1
@@ -99,7 +100,7 @@
 #define APP_USB_MSC_SD_EN               0
 #define APP_LOG_USB_CDC_EN              (APP_LOG_EN     && 1)
 #define APP_SHELL_USB_CDC_EN            (APP_SHELL_EN   && 1)
-#define APP_USB_BOOT_WAIT_MS            3000u           /**< 开机 USB 等待日志时间；不可以设置0 */
+#define APP_USB_BOOT_WAIT_MS            3000u           /**< 开机 USB 日志等待预算（ms）；0 不等待 */
 #define APP_SHELL_USB_WRITE_TIMEOUT_MS  50u             /**< 单次输出等锁、等队列的总预算 */
 
 /* 当前目标支持边界 */

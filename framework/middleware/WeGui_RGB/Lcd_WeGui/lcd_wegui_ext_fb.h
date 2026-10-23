@@ -48,6 +48,9 @@ void fb_set_callback(fb_callback_t cb);
 /** @brief 进入文件浏览器 */
 void fb_begin(void);
 
+/** @brief 每轮准备可见名称字形；在绘制回调之外调用 */
+void fb_loop(void);
+
 /** @brief 退出文件浏览器 */
 void fb_quit(void);
 

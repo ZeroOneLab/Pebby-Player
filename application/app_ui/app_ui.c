@@ -14,6 +14,7 @@
 #include "lcd_driver.h"
 #include "lcd_wegui_config.h"
 #include "lcd_wegui_driver.h"
+#include "wegui_font.h"
 
 #include "app_ui_menu.h"
 #include "app_ui_clock.h"
@@ -103,6 +104,11 @@ static void ui_app_task(void *arg)
     wegui_bind_keys(&keys);
     lcd_driver_init();
     lcd_wegui_init();
+#if APP_SD0_DEV_EN && APP_EVENT_EN
+    rc = wegui_font_init(APP_SD0_DRIVE, APP_UI_FONT_PATH);
+    if (rc != ERR_OK)
+        LOG_W("SD font adapter unavailable: %d; using built-in glyphs", rc);
+#endif
     wegui_set_program_key_callback(app_ui_program_key);
 
     /* 默认设置始终生效，持久化不可用不阻止进入首页。 */
@@ -119,6 +125,9 @@ static void ui_app_task(void *arg)
         for (uint8_t i = 0; i < 10; i++)
             wegui_1ms_stick();
 
+#if APP_SD0_DEV_EN && APP_EVENT_EN
+        wegui_font_poll();
+#endif
         wegui_loop_func();
 
         os_svc_task_delay_until(&prev_ms, 10);

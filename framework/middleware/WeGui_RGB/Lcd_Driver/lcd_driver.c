@@ -1973,6 +1973,78 @@ void lcd_draw_int32(int16_t x,int16_t y,int32_t num)
 
 
 
+/* Optional prepared-glyph provider; this driver performs no file I/O. */
+static lcd_glyph_lookup_t s_glyph_lookup;
+
+void lcd_set_glyph_lookup(lcd_glyph_lookup_t lookup)
+{
+    s_glyph_lookup = lookup;
+}
+
+const uint8_t *lcd_get_builtin_glyph(uint16_t codepoint)
+{
+    static const uint8_t *index_base;
+    static uint16_t index_count;
+    const uint8_t *index;
+    uint16_t lo = 0, hi;
+
+    if (codepoint < 0x100u ||
+        lcd_driver.fonts_UTF8->store_type != UTF8_IN_MCU_INDEX) return NULL;
+    index = lcd_driver.fonts_UTF8->store_par.IN_MCU_INDEX_par.unicode_index;
+    if (index_base != index) {
+        const uint8_t *q = index;
+        index_count = 0;
+        while (*q) { q += 2; index_count++; }
+        index_base = index;
+    }
+    hi = index_count;
+    while (lo < hi) {
+        uint16_t mid = (uint16_t)((lo + hi) >> 1);
+        uint16_t value = ((uint16_t)index[mid * 2u] << 8) | index[mid * 2u + 1u];
+        if (value == codepoint)
+            return lcd_driver.fonts_UTF8->store_par.IN_MCU_INDEX_par.font +
+                   lcd_driver.fonts_UTF8->store_par.IN_MCU_INDEX_par.byte_size * mid;
+        if (value < codepoint) lo = mid + 1u;
+        else hi = mid;
+    }
+    return NULL;
+}
+
+uint16_t lcd_utf8_decode(const char **text)
+{
+    const uint8_t *p;
+    uint32_t codepoint, minimum;
+    uint8_t count, i;
+
+    if (!text || !*text || !**text) return 0;
+    p = (const uint8_t *)*text;
+    if (p[0] < 0x80u) { (*text)++; return p[0]; }
+    if (p[0] >= 0xC2u && p[0] <= 0xDFu) {
+        count = 2; codepoint = p[0] & 0x1Fu; minimum = 0x80u;
+    } else if (p[0] >= 0xE0u && p[0] <= 0xEFu) {
+        count = 3; codepoint = p[0] & 0x0Fu; minimum = 0x800u;
+    } else if (p[0] >= 0xF0u && p[0] <= 0xF4u) {
+        count = 4; codepoint = p[0] & 0x07u; minimum = 0x10000u;
+    } else {
+        (*text)++;
+        return 0xFFFDu;
+    }
+    for (i = 1; i < count; i++) {
+        if (!p[i] || (p[i] & 0xC0u) != 0x80u) {
+            (*text)++;
+            return 0xFFFDu;
+        }
+        codepoint = (codepoint << 6) | (p[i] & 0x3Fu);
+    }
+    if (codepoint < minimum || codepoint > 0x10FFFFu ||
+        (codepoint >= 0xD800u && codepoint <= 0xDFFFu)) {
+        (*text)++;
+        return 0xFFFDu;
+    }
+    *text += count;
+    return codepoint <= 0xFFFFu ? (uint16_t)codepoint : 0xFFFDu;
+}
+
 /*--------------------------------------------------------------
   * 名称: void lcd_draw_unicode(int16_t x,int16_t y,unicode_t unicode_id)
   * 传入: (x,y)左上角坐标 unicode_id
@@ -1980,8 +2052,8 @@ void lcd_draw_int32(int16_t x,int16_t y,int32_t num)
 ----------------------------------------------------------------*/
 void lcd_draw_unicode(int16_t x,int16_t y,unicode_t unicode_id)
 {
-	uint16_t i;
-	uint8_t* p;
+	const uint8_t *glyph;
+	uint16_t codepoint = ((uint16_t)unicode_id.u8[0] << 8) | unicode_id.u8[1];
 	//---------全屏缓存-----------
 	#if ((LCD_MODE == _FULL_BUFF_FULL_UPDATE) || ((LCD_MODE == _FULL_BUFF_DYNA_UPDATE)))//全屏缓存
 
@@ -1997,45 +2069,16 @@ void lcd_draw_unicode(int16_t x,int16_t y,unicode_t unicode_id)
 	{
 		case UTF8_IN_MCU_INDEX:
 		{
-			//索引表按unicode升序排列,二分查找定位字形索引
-			static const uint8_t* index_base = 0;//缓存的索引表基址(字库切换时重新统计)
-			static uint16_t index_count = 0;//索引条目数
-			uint16_t key, lo, hi;
-			uint8_t found = 0;
-			p = lcd_driver.fonts_UTF8->store_par.IN_MCU_INDEX_par.unicode_index;
-
-			if(index_base != p)//索引表变化(或首次)时统计条目数
+			glyph = lcd_get_builtin_glyph(codepoint);
+			if(!glyph && s_glyph_lookup && lcd_driver.fonts_UTF8->width == 12 &&
+			   lcd_driver.fonts_UTF8->high == 12) glyph = s_glyph_lookup(codepoint);
+			if(glyph)
 			{
-				const uint8_t* q = p;
-				uint16_t n = 0;
-				while(*q != 0x00){q += 2; n++;}
-				index_base  = p;
-				index_count = n;
+				lcd_draw_bitmap(x,y,lcd_driver.fonts_UTF8->width,lcd_driver.fonts_UTF8->high,glyph);
 			}
-
-			//查表键: 高字节在前,与索引表存储顺序一致
-			key = ((uint16_t)unicode_id.u8[0] << 8) | unicode_id.u8[1];
-
-			lo = 0;
-			hi = index_count;
-			while(lo < hi)
+			else if(lcd_driver.fonts_UTF8->width > 2 && lcd_driver.fonts_UTF8->high > 2)
 			{
-				uint16_t mid = (uint16_t)((lo + hi) >> 1);
-				const uint8_t* q = p + ((uint16_t)mid << 1);
-				uint16_t val = ((uint16_t)q[0] << 8) | q[1];
-				if(val == key){i = mid; found = 1; break;}
-				else if(val < key){lo = mid + 1;}
-				else{hi = mid;}
-			}
-
-			if(found)
-			{
-				lcd_draw_bitmap(
-				x,
-				y,
-				lcd_driver.fonts_UTF8->width,
-				lcd_driver.fonts_UTF8->high,
-				lcd_driver.fonts_UTF8->store_par.IN_MCU_INDEX_par.font + lcd_driver.fonts_UTF8->store_par.IN_MCU_INDEX_par.byte_size*i);
+				lcd_draw_box(x+1,y+1,x+lcd_driver.fonts_UTF8->width-2,y+lcd_driver.fonts_UTF8->high-2);
 			}
 		}break;
 		case UTF8_IN_EX_FLASH_INDEX:
@@ -2054,6 +2097,7 @@ void lcd_draw_unicode(int16_t x,int16_t y,unicode_t unicode_id)
 void lcd_draw_utf8_string(int16_t x,int16_t y,char *p)
 {
 	volatile int16_t x_0;
+	if(!p) return;
 	//---------全屏缓存-----------
 	#if ((LCD_MODE == _FULL_BUFF_FULL_UPDATE) || ((LCD_MODE == _FULL_BUFF_DYNA_UPDATE)))//全屏缓存
 	if((x>SCREEN_WIDTH)||(y>(SCREEN_HIGH-1)))
@@ -2097,31 +2141,16 @@ void lcd_draw_utf8_string(int16_t x,int16_t y,char *p)
 				p+=1;
 			}
 		}
-		else if(temp < 0xE0)//双字节
+		else
 		{
-			//双字节好像都是符号
-			/*
-			u16_u8_t unicode_id;
-			unicode_id.u8[0]=(*p<<3)|((*(p+1)>>3)&0x07);
-			unicode_id.u8[1]=(*(p+1)&0x07);
-			lcd_draw_unicode(x,y,unicode_id);
-			x += Wegui_font.fonts_HZ_With + Wegui_font.fonts_HZ_scape;
-			*/
-			p+=2;
-		}
-		else if(temp < 0xF0)//三字节(都是中文)
-		{
-			//三字节都是中文
+			const char *next = p;
+			uint16_t codepoint = lcd_utf8_decode(&next);
 			unicode_t unicode_id;
-			unicode_id.u8[0]=(*p<<4)|((*(p+1)>>2)&0x0F);
-			unicode_id.u8[1]=(*(p+1)<<6)|((*(p+2))&0x3F);
+			unicode_id.u8[0] = (uint8_t)(codepoint >> 8);
+			unicode_id.u8[1] = (uint8_t)codepoint;
 			lcd_draw_unicode(x,y,unicode_id);
 			x += lcd_driver.fonts_UTF8->width + lcd_driver.fonts_UTF8->scape;
-			p+=3;
-		}
-		else//四字节
-		{
-			p+=4;
+			p = (char *)next;
 		}
 	}
 }
@@ -2136,6 +2165,7 @@ uint16_t lcd_get_utf8_string_xlen(char *p)
 	uint16_t len=0;
 	uint16_t temp_len=0;
 	uint16_t endscape=0;
+	if(!p) return 0;
 	while(1)
 	{
 		uint8_t temp = *p & 0xF8;
@@ -2180,28 +2210,13 @@ uint16_t lcd_get_utf8_string_xlen(char *p)
 			endscape=lcd_driver.fonts_ASCII->scape;
 			p+=1;
 		}
-		else if(temp < 0xE0)//双字节
+		else
 		{
-			//双字节好像都是符号
-			/*
-			u16_u8_t unicode_id;
-			unicode_id.u8[0]=(*p<<3)|((*(p+1)>>3)&0x07);
-			unicode_id.u8[1]=(*(p+1)&0x07);
-			lcd_draw_unicode(x,y,unicode_id);
-			x += Wegui_font.fonts_HZ_With + Wegui_font.fonts_HZ_scape;
-			*/
-			p+=2;
-		}
-		else if(temp < 0xF0)//三字节(都是中文)
-		{
-			//三字节都是中文
+			const char *next = p;
+			lcd_utf8_decode(&next);
 			temp_len += lcd_driver.fonts_UTF8->width + lcd_driver.fonts_UTF8->scape;
-			endscape=lcd_driver.fonts_UTF8->scape;
-			p+=3;
-		}
-		else//四字节
-		{
-			p+=4;
+			endscape = lcd_driver.fonts_UTF8->scape;
+			p = (char *)next;
 		}
 	}
 	return len;
@@ -2243,17 +2258,11 @@ uint16_t lcd_get_utf8_yline(char *p)
 			//单字节均是ASCII
 			p+=1;
 		}
-		else if(temp < 0xE0)//双字节
+		else
 		{
-			p+=2;
-		}
-		else if(temp < 0xF0)//三字节(都是中文)
-		{
-			p+=3;
-		}
-		else//四字节
-		{
-			p+=4;
+			const char *next = p;
+			lcd_utf8_decode(&next);
+			p = (char *)next;
 		}
 	}
 	return line;

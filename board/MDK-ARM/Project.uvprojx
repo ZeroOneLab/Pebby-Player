@@ -2120,6 +2120,11 @@
               <FilePath>..\..\framework\middleware\WeGui_RGB\Lcd_Port\lcd_port_hardspi_template.c</FilePath>
             </File>
             <File>
+              <FileName>wegui_font.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\middleware\WeGui_RGB\Lcd_Port\wegui_font.c</FilePath>
+            </File>
+            <File>
               <FileName>wegui_4key_port.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\..\framework\middleware\WeGui_RGB\Lcd_Port\wegui_4key_port.c</FilePath>

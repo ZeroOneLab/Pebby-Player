@@ -114,6 +114,27 @@ int fs_svc_open(const char *path, uint8_t mode, uint8_t *fd_out);
  */
 int fs_svc_read(uint8_t fd, void *buf, uint32_t size, uint32_t *br);
 
+/** @brief One exact-length region in a read-only file. */
+typedef struct {
+    uint32_t offset; /**< Byte offset from file start. */
+    void *buffer;    /**< Caller-owned destination; valid for the entire transaction. */
+    uint32_t size;   /**< Exact nonzero byte count. */
+} fs_read_span_t;
+
+/**
+ * @brief Read file regions atomically against volume unmount, then close.
+ * @param [in] path Absolute file path.
+ * @param [in] spans Caller-owned regions; destination buffers stay valid until return.
+ * @param [in] count Nonzero number of regions.
+ * @note Does not consume a public fd. Short reads return ERR_IO. The operation
+ *       holds the file mutex; callers must use bounded batches, outside directory
+ *       visitors and drawing/interrupt callbacks. No partial result on error is valid.
+ * @retval ERR_OK success; ERR_PARAM invalid spans; ERR_NO_MEM temporary FIL allocation
+ *         failed; ERR_NOT_READY unavailable volume; other negative values are I/O errors.
+ */
+int fs_svc_read_spans(const char *path, const fs_read_span_t *spans, uint32_t count);
+
+
 /**
  * @brief   写入文件数据
  * @param   [in] fd:    文件描述符

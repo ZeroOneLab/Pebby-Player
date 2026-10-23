@@ -372,6 +372,55 @@ int fs_svc_read(uint8_t fd, void *buf, uint32_t size, uint32_t *br)
     return fr_to_err(fr);
 }
 
+/* One short read-only transaction cannot outlive unmount or close a recycled fd. */
+int fs_svc_read_spans(const char *path, const fs_read_span_t *spans, uint32_t count)
+{
+    fs_vol_t *vol;
+    FIL *file;
+    FRESULT fr = FR_OK, close_fr;
+    uint32_t i;
+    UINT actual;
+    int rc;
+
+    if (!path || !spans || !count) return ERR_PARAM;
+    for (i = 0; i < count; i++) {
+        if (!spans[i].buffer || !spans[i].size ||
+            spans[i].offset > UINT32_MAX - spans[i].size) return ERR_PARAM;
+    }
+    if (!s_file_mutex) return ERR_NOT_READY;
+    file = os_svc_malloc(sizeof(*file));
+    if (!file) return ERR_NO_MEM;
+    if (os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER) != ERR_OK) {
+        os_svc_free(file);
+        return ERR_BUSY;
+    }
+    vol = vol_from_path(path);
+    if (!vol || !vol->mounted) {
+        rc = ERR_NOT_READY;
+    } else {
+        fr = f_open(file, path, FA_READ);
+        if (fr == FR_OK) {
+            for (i = 0; i < count; i++) {
+                if (spans[i].offset + spans[i].size > f_size(file)) {
+                    fr = FR_DISK_ERR;
+                    break;
+                }
+                fr = f_lseek(file, spans[i].offset);
+                if (fr != FR_OK) break;
+                fr = f_read(file, spans[i].buffer, spans[i].size, &actual);
+                if (fr != FR_OK) break;
+                if (actual != spans[i].size) { fr = FR_DISK_ERR; break; }
+            }
+            close_fr = f_close(file);
+            if (fr == FR_OK) fr = close_fr;
+        }
+        rc = fr_to_err(fr);
+    }
+    os_svc_mutex_unlock(s_file_mutex);
+    os_svc_free(file);
+    return rc;
+}
+
 int fs_svc_write(uint8_t fd, const void *buf, uint32_t size, uint32_t *bw)
 {
     FRESULT fr;

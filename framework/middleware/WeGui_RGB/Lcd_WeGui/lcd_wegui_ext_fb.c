@@ -16,6 +16,9 @@
 #if WEGUI_FB_EN
 
 #include "fs_svc.h"
+#include "wegui_font.h"
+#define LOG_TAG "wegui_fb"
+#include "log_svc.h"
 
 /* ================================================================
  *  文件系统适配层 —— 移植到其他平台只需替换这组函数
@@ -44,6 +47,7 @@ static uint8_t fb_fs_back(char *path) {
 
 menu_t fb_slots[FB_SLOT_COUNT];                 /**< 菜单槽位数组（供菜单定义 .subMenu 引用） */
 static char   s_name_buf[FB_SLOT_COUNT][FB_NAME_LEN];    /**< 文件名显示缓冲区          */
+static wegui_font_text_t s_name_fonts[FB_SLOT_COUNT];
 static char   s_path[FB_PATH_LEN] = "0:";       /**< 当前浏览路径              */
 
 static uint16_t s_file_total;                   /**< 当前目录文件总数          */
@@ -111,6 +115,7 @@ static void refresh_slots(void)
             fb_slots[i].discribe.str_zh_CN = s_name_buf[i];
             fb_slots[i].discribe.str_en_US = s_name_buf[i];
         } else {
+            wegui_font_text_clear(&s_name_fonts[i]);
             fb_slots[i].titel.str_zh_CN    = "";
             fb_slots[i].titel.str_en_US    = "";
             fb_slots[i].discribe.str_zh_CN = "";
@@ -120,6 +125,9 @@ static void refresh_slots(void)
         fb_slots[i].fatherMenu = s_owner;
         fb_slots[i].nextMenu   = (i + 1 < valid) ? &fb_slots[i + 1] : 0x00;
     }
+
+    /* The directory visitor has released the FS mutex before glyph reads. */
+    fb_loop();
 
     /* 同步滚动条：告知 mList 真实条目数和虚拟偏移 */
     mList_par.ext_item_count = s_file_total;
@@ -201,8 +209,21 @@ void fb_begin(void)
     s_suspended = 0;
 }
 
+/* Pages prepare text here; menu drawing only sees these RAM caches. */
+void fb_loop(void)
+{
+    for (uint8_t i = 0; i < FB_SLOT_COUNT; i++) {
+        int rc = wegui_font_text_update(&s_name_fonts[i], fb_slots[i].titel.str_zh_CN);
+        if (rc == ERR_NO_MEM) LOG_W("filename glyph cache allocation failed: %d", rc);
+    }
+    wegui_font_bind(s_name_fonts, FB_SLOT_COUNT);
+}
+
 void fb_quit(void)
 {
+    wegui_font_bind(NULL, 0);
+    for (uint8_t i = 0; i < FB_SLOT_COUNT; i++)
+        wegui_font_text_clear(&s_name_fonts[i]);
     s_active    = 0;
     s_depth     = 0;
     s_callback  = 0x00;
@@ -219,6 +240,9 @@ void fb_quit(void)
 /* 挂起：仅清除活跃标记，保留全部浏览状态 */
 void fb_suspend(void)
 {
+    wegui_font_bind(NULL, 0);
+    for (uint8_t i = 0; i < FB_SLOT_COUNT; i++)
+        wegui_font_text_clear(&s_name_fonts[i]);
     s_active    = 0;
     s_owner     = 0x00;
     s_suspended = 1;
@@ -409,6 +433,10 @@ void fb_set_callback(fb_callback_t cb)
 }
 
 void fb_begin(void)
+{
+}
+
+void fb_loop(void)
 {
 }
 
