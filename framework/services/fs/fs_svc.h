@@ -114,23 +114,27 @@ int fs_svc_open(const char *path, uint8_t mode, uint8_t *fd_out);
  */
 int fs_svc_read(uint8_t fd, void *buf, uint32_t size, uint32_t *br);
 
-/** @brief One exact-length region in a read-only file. */
+/** @brief 只读文件中需要完整读取的一个区域。 */
 typedef struct {
-    uint32_t offset; /**< Byte offset from file start. */
-    void *buffer;    /**< Caller-owned destination; valid for the entire transaction. */
-    uint32_t size;   /**< Exact nonzero byte count. */
+    uint32_t offset; /**< 相对文件起点的字节偏移 */
+    void *buffer;    /**< 调用方持有的目标缓冲区，整个读取过程内必须有效 */
+    uint32_t size;   /**< 必须完整读取的字节数，不可为零 */
 } fs_read_span_t;
 
 /**
- * @brief Read file regions atomically against volume unmount, then close.
- * @param [in] path Absolute file path.
- * @param [in] spans Caller-owned regions; destination buffers stay valid until return.
- * @param [in] count Nonzero number of regions.
- * @note Does not consume a public fd. Short reads return ERR_IO. The operation
- *       holds the file mutex; callers must use bounded batches, outside directory
- *       visitors and drawing/interrupt callbacks. No partial result on error is valid.
- * @retval ERR_OK success; ERR_PARAM invalid spans; ERR_NO_MEM temporary FIL allocation
- *         failed; ERR_NOT_READY unavailable volume; other negative values are I/O errors.
+ * @brief   读取多个文件区域后关闭文件，整个过程与卷卸载互斥
+ * @param   [in] path: 完整文件路径
+ * @param   [in] spans: 调用方持有的区域数组及目标缓冲区，返回前必须有效
+ * @param   [in] count: 区域数，不可为零
+ * @retval  ERR_OK 所有区域均完整读取
+ * @retval  ERR_PARAM 区域参数无效
+ * @retval  ERR_NO_MEM 临时文件对象分配失败
+ * @retval  ERR_NOT_READY 文件系统或卷不可用
+ * @retval  ERR_IO 文件长度不足或未读满
+ * @retval  其他 ERR_* 文件操作失败
+ * @note    不占用公共文件描述符。操作期间持有文件互斥锁，调用方应限制每批
+ *          区域数；不得在目录遍历回调、绘制回调或中断中调用。失败时所有输出
+ *          均不可使用，不能使用已经读出的部分数据。
  */
 int fs_svc_read_spans(const char *path, const fs_read_span_t *spans, uint32_t count);
 

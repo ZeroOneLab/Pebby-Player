@@ -14,6 +14,9 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 #include "lcd_wegui_menu_mlist.h"
+#if WEGUI_FB_EN
+#include "lcd_wegui_ext_fb.h"
+#endif
 
 mList_par_t mList_par;
 
@@ -199,7 +202,12 @@ void wegui_show_mList(uint16_t farmes)
 			#endif
 			lcd_draw_ascii(LINE1_START_X_SCAPE-lcd_driver.fonts_ASCII->width-lcd_driver.fonts_ASCII->scape - 4,temp_y,'-');
 			string=wegui_get_string(p->discribe,wegui.setting.language);
-			lcd_draw_utf8_string(LINE1_START_X_SCAPE,temp_y,string);
+			#if WEGUI_FB_EN
+			if(fb_is_active())
+				fb_draw_utf8_string(LINE1_START_X_SCAPE,temp_y,string);
+			else
+			#endif
+				lcd_draw_utf8_string(LINE1_START_X_SCAPE,temp_y,string);
 
 			//---若菜单是带参数设置的, 末尾显示各自参数---
 			switch (p->menuType)

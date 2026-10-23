@@ -14,7 +14,7 @@
 #include "board_config.h"
 
 /* 固件标识 */
-#define APP_FIRMWARE_VERSION            "0.0.9"
+#define APP_FIRMWARE_VERSION            "0.0.10"
 #define APP_PRODUCT_MODEL               "Pebby-Player"
 
 /* 通用基础功能 */
@@ -41,7 +41,8 @@
 #define APP_UI_BRIGHTNESS_DEFAULT       0xCFu           /**< 0~255 */
 #define APP_UI_SCREEN_FPS_DEFAULT       60u
 #define APP_UI_FPS_DEFAULT              60u
-#define APP_UI_FONT_PATH                APP_SD0_DRIVE "/SYSTEM/FONT12.BIN" /**< 只读外置字库 */
+#define APP_UI_FONT_MODE                2               /**< 0=片内基础菜单，1=片内常用，2=基础菜单+浏览器外置字库 */
+#define APP_UI_FONT_FILE_PATH           "0:/SYSTEM/FONT12.BIN" /**< 单实例文件字库，不限定存储介质 */
 
 /* 按键设备注册名 */
 #define APP_KEY_EN                      1

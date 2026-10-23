@@ -24,7 +24,6 @@
 #endif
 #include "time_svc.h"
 #include "lcd_driver.h"
-#include "wegui_font.h"
 #include "lcd_wegui_ext_fb.h"
 
 #if APP_UI_EN && APP_PLAYER_EN
@@ -86,10 +85,7 @@ static app_power_status_t s_power;
 static int s_power_result = ERR_NOT_READY;
 #endif
 static app_player_snapshot_t s_view; /**< 当前帧状态副本 */
-static struct {
-    wegui_font_text_t title;  /**< 歌名/文件名及其临时字形 */
-    wegui_font_text_t artist; /**< 歌手及其临时字形 */
-} s_text;
+static char s_title[APP_PLAYER_NAME_LEN]; /**< 显示歌名或文件名 */
 static uint32_t s_scroll_start;     /**< 当前歌曲滚动起点 */
 static uint8_t s_return_requested;  /**< 等待停止完成后返回 */
 static uint8_t s_browser_started;   /**< 浏览器已初始化 */
@@ -160,7 +156,6 @@ void app_player_ui_browser_loop(void)
         s_resume_browser = 0u;
         s_browser_started = 1u;
     }
-    fb_loop();
     if (s_error_notice) {
         wegui_push_message_tip(0, player_error_text(s_error_notice), PLAYER_UI_TIP_MS);
         s_error_notice = ERR_OK;
@@ -190,9 +185,7 @@ void app_player_ui_play_begin(void)
     s_open_player = 0u;
     s_return_requested = 0u;
     s_scroll_start = os_svc_get_tick_ms();
-    wegui_font_bind(NULL, 0);
-    wegui_font_text_clear(&s_text.title);
-    wegui_font_text_clear(&s_text.artist);
+    s_title[0] = '\0';
     memset(&s_view, 0, sizeof(s_view));
     app_player_get_snapshot(&s_view);
     lcd_clear_gram();
@@ -232,13 +225,10 @@ void app_player_ui_play_loop(void)
     s_power_result = app_power_get_status(&s_power);
 #endif
     title = s_view.meta.title[0] ? s_view.meta.title : s_view.name;
-    if (strcmp(s_text.title.text, title) != 0)
+    if (strcmp(s_title, title) != 0) {
+        strcpy(s_title, title);
         s_scroll_start = os_svc_get_tick_ms();
-    rc = wegui_font_text_update(&s_text.title, title);
-    if (rc == ERR_NO_MEM) LOG_W("title glyph cache allocation failed: %d", rc);
-    rc = wegui_font_text_update(&s_text.artist,
-                               s_view.meta.artist[0] ? s_view.meta.artist : "未知歌手");
-    if (rc == ERR_NO_MEM) LOG_W("artist glyph cache allocation failed: %d", rc);
+    }
     if (s_view.state == APP_PLAYER_ERROR) {
         s_error_notice = s_view.error;
         wegui_enter_menu(&m_music_browse);
@@ -252,9 +242,6 @@ void app_player_ui_play_loop(void)
 /* 页面退出只提交停止请求，资源释放仍由音频任务完成 */
 void app_player_ui_play_quit(void)
 {
-    wegui_font_bind(NULL, 0);
-    wegui_font_text_clear(&s_text.title);
-    wegui_font_text_clear(&s_text.artist);
     memset(&s_seek, 0, sizeof(s_seek));
 #if APP_STORAGE_PARAM_EN
     int rc = app_settings_player_save();
@@ -311,8 +298,7 @@ uint8_t app_player_ui_play_refresh(uint8_t frames, uint16_t time_count)
     lcd_set_driver_mode(write_1);
 
     /* 歌名、时钟、电量、歌手与歌词。 */
-    wegui_font_bind(&s_text.title, 1);
-    player_draw_scroll(s_text.title.text, 0, 74u);
+    player_draw_scroll(s_title, 0, 74u);
     if (time_svc_get_time(&hour, &minute, &second) == ERR_OK)
         snprintf(text, sizeof(text), "%02u:%02u", (unsigned)hour, (unsigned)minute);
     else
@@ -322,9 +308,7 @@ uint8_t app_player_ui_play_refresh(uint8_t frames, uint16_t time_count)
     app_ui_draw_power(APP_UI_POWER_X, APP_UI_POWER_Y,
                       s_power_result == ERR_OK ? &s_power : NULL);
 #endif
-    wegui_font_bind(&s_text.artist, 1);
-    player_draw_scroll(s_text.artist.text, 12, 128);
-    wegui_font_bind(NULL, 0);
+    player_draw_scroll(s_view.meta.artist[0] ? s_view.meta.artist : "未知歌手", 12, 128);
     lcd_draw_utf8_string(0, 24, "无歌词");
 
     /* 进度条与播放时间。 */

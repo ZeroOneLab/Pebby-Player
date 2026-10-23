@@ -16,6 +16,8 @@ limitations under the License.
 #ifndef LCD_DRIVER_CONFIG_H
 #define LCD_DRIVER_CONFIG_H
 
+#include "app_config.h"
+
 /*--------------------------------------------------------------
   * wegui : V0.5
   * Author: KOUFU
@@ -48,7 +50,14 @@ limitations under the License.
 	#include "lcd_port_template.h"//demo头文件
 #endif
 
-#define WEGUI_FONT_CHINESE_EN	(2) //2=系统基础字库+SD扩展 1=原常用字库 0=原菜单子集
+//0=片内基础菜单字库 1=片内常用字库 2=片内基础菜单+文件浏览器外置字库
+#define WEGUI_FONT_CHINESE_EN	APP_UI_FONT_MODE
+#if (WEGUI_FONT_CHINESE_EN < 0) || (WEGUI_FONT_CHINESE_EN > 2)
+#error "WEGUI_FONT_CHINESE_EN must be 0, 1 or 2"
+#endif
+#if WEGUI_FONT_CHINESE_EN == 2
+#define WEGUI_FONT_FILE_PATH APP_UI_FONT_FILE_PATH
+#endif
 
 //----------------------------1.5.2设定屏幕分辨率--------------------------------
 #define SCREEN_WIDTH 128  //建议取8的倍数

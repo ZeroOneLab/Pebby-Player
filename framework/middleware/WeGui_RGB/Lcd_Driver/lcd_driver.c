@@ -1973,15 +1973,7 @@ void lcd_draw_int32(int16_t x,int16_t y,int32_t num)
 
 
 
-/* Optional prepared-glyph provider; this driver performs no file I/O. */
-static lcd_glyph_lookup_t s_glyph_lookup;
-
-void lcd_set_glyph_lookup(lcd_glyph_lookup_t lookup)
-{
-    s_glyph_lookup = lookup;
-}
-
-const uint8_t *lcd_get_builtin_glyph(uint16_t codepoint)
+static const uint8_t *lcd_get_builtin_glyph(uint16_t codepoint)
 {
     static const uint8_t *index_base;
     static uint16_t index_count;
@@ -2070,8 +2062,6 @@ void lcd_draw_unicode(int16_t x,int16_t y,unicode_t unicode_id)
 		case UTF8_IN_MCU_INDEX:
 		{
 			glyph = lcd_get_builtin_glyph(codepoint);
-			if(!glyph && s_glyph_lookup && lcd_driver.fonts_UTF8->width == 12 &&
-			   lcd_driver.fonts_UTF8->high == 12) glyph = s_glyph_lookup(codepoint);
 			if(glyph)
 			{
 				lcd_draw_bitmap(x,y,lcd_driver.fonts_UTF8->width,lcd_driver.fonts_UTF8->high,glyph);

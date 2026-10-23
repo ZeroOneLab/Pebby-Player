@@ -472,6 +472,7 @@ menu_t m_storage_sd_free = {
 menu_t m_storage_browse = {
     .fatherMenu = &m_storage,       // 父菜单
     .subMenu = APP_STORAGE_FB_ROOT, //(首个)子菜单：文件浏览器动态槽位
+    .nextMenu = &m_storage_sd_reader,
     .titel =
         {
             .str_zh_CN = "文件列表", // 中文标题（"浏"不在 12X12 全字库内，故用"列表"）
@@ -487,6 +488,27 @@ menu_t m_storage_browse = {
         {
             .begin_fun = app_storage_browse_begin, // 菜单进入 执行一次：进入浏览器
             .quit_fun = app_storage_browse_quit,   // 菜单退出 执行一次：清理浏览状态
+        },
+};
+
+// SD 读卡器（仅保留开关状态，尚未接入 MSC）
+menu_t m_storage_sd_reader = {
+    .fatherMenu = &m_storage, // 父菜单
+    .titel =
+        {
+            .str_zh_CN = "SD读卡器",       // 中文标题
+            .str_en_US = "SD Card Reader", // 英文标题
+        },
+    .discribe =
+        {
+            .str_zh_CN = "3.SD读卡器",       // 中文描述
+            .str_en_US = "3.SD Card Reader", // 英文描述
+        },
+    .menuType = wCheckBox, // 菜单类型
+    .menuPar.wCheckBox_Par =
+        {
+            .pstr = &g_app_storage_usb_on, // 开关状态
+            .Change_Value = 0x00,          // 状态改变不执行操作
         },
 };
 

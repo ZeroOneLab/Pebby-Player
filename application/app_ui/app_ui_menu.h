@@ -34,6 +34,7 @@ extern menu_t m_storage_sd_stat;
 extern menu_t m_storage_sd_total;
 extern menu_t m_storage_sd_free;
 extern menu_t m_storage_browse;
+extern menu_t m_storage_sd_reader;
 
 /* ── 系统 ── */
 extern menu_t m_system;

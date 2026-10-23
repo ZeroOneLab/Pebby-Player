@@ -1,9 +1,9 @@
 /**
  * @file    lcd_wegui_ext_fb.h
- * @brief   WeGui 文件浏览器扩展 —— SD 卡文件浏览/选择
+ * @brief   WeGui 文件浏览器扩展 —— 文件浏览、选择与可选文件字库
  *
- * @note    由 lcd_wegui_config.h 的 WEGUI_FB_EN 控制：关闭时接口为空实现，
- *          进入本页面的入口应同步拒绝进入。
+ * @note    浏览功能由 WEGUI_FB_EN 控制，关闭时浏览接口为空实现。
+ *          外置字模接口由 WEGUI_FONT_CHINESE_EN == 2 控制，可独立调用。
  */
 
 #ifndef LCD_WEGUI_EXT_FB_H
@@ -21,6 +21,25 @@
 #define FB_MAX_DEPTH    10U         /**< 最大目录嵌套层数           */
 #define FB_PATH_LEN     128         /**< 路径字符串缓冲区长度       */
 #define FB_NAME_LEN     128U        /**< UTF-8 文件名显示与读取缓冲区 */
+
+#if WEGUI_FONT_CHINESE_EN == 2
+#define FB_EXT_FONT_BITMAP_BYTES 24u /**< 12x12 点阵，纵向按 8 点对齐 */
+
+/**
+ * @brief   从配置的外置字库文件读取一个汉字或符号的点阵
+ * @param   [in] unicode: U+0080 至 U+FFFF 的码点，不接受代理码点
+ * @param   [out] bitmap: 调用方持有的缓冲区，成功时写入 24 字节点阵
+ * @param   [in] size: 缓冲区字节数，至少 FB_EXT_FONT_BITMAP_BYTES
+ * @retval  ERR_OK 读取成功，缺字槽位为占位框
+ * @retval  ERR_PARAM 缓冲区无效
+ * @retval  ERR_RANGE 码点超出支持范围
+ * @retval  ERR_FS_CORRUPT 字库文件头不匹配
+ * @retval  其他 ERR_* 字库不可用或读取失败，输出保持不变
+ * @note    无需初始化或进入浏览器。每次校验并读取文件，无常驻句柄；仅在
+ *          UI 任务的文本准备阶段调用，调用方缓存结果，绘制回调不访问文件。
+ */
+int fb_ext_font_get_bitmap(uint32_t unicode, uint8_t *bitmap, uint32_t size);
+#endif
 
 /* ================================================================
  *  全局变量（供菜单定义 .subMenu 引用）
@@ -48,8 +67,17 @@ void fb_set_callback(fb_callback_t cb);
 /** @brief 进入文件浏览器 */
 void fb_begin(void);
 
-/** @brief 每轮准备可见名称字形；在绘制回调之外调用 */
-void fb_loop(void);
+#if WEGUI_FB_EN
+/**
+ * @brief   按字库配置绘制文件名，其他浏览器文案使用片内字库
+ * @param   [in] x: 菜单条目左侧坐标，不小于零
+ * @param   [in] y: 菜单条目上侧坐标
+ * @param   [in] text: 当前浏览器槽位持有的 UTF-8 字符串
+ * @retval  无
+ * @note    字模随浏览器名称刷新准备；本函数不读取文件、不分配内存。
+ */
+void fb_draw_utf8_string(int16_t x, int16_t y, char *text);
+#endif
 
 /** @brief 退出文件浏览器 */
 void fb_quit(void);

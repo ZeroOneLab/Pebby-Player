@@ -13,10 +13,74 @@
 #include "lcd_wegui_driver.h"
 #include "lcd_wegui_menu_mlist.h"
 
+#if WEGUI_FB_EN || WEGUI_FONT_CHINESE_EN == 2
+#include "fs_svc.h"
+#endif
+
+#if WEGUI_FONT_CHINESE_EN == 2
+
+#define FB_FONT_BATCH_SIZE 8u
+#define FB_FONT_SLOT_COUNT 0x10000u
+
+typedef struct {
+    uint16_t unicode;
+    uint8_t bitmap[FB_EXT_FONT_BITMAP_BYTES];
+} fb_font_glyph_t;
+
+/* <8sHHI> 文件头，后接 65536 个定长的 12x12 字模槽位。 */
+static const uint8_t s_font_header[16] = {
+    'P','E','B','B','M','P','1','2', 12,0,12,0, 0,0,1,0
+};
+
+/* 字库文件适配：每批校验文件头及末槽位，读取与卸载互斥，无常驻句柄。 */
+static int fb_fs_font_read(fb_font_glyph_t *glyphs, uint32_t count)
+{
+    fs_read_span_t spans[FB_FONT_BATCH_SIZE + 2u];
+    uint8_t header[sizeof(s_font_header)], tail[FB_EXT_FONT_BITMAP_BYTES];
+    uint32_t i;
+    int rc;
+
+    if (count > FB_FONT_BATCH_SIZE || (count && !glyphs)) return ERR_PARAM;
+    spans[0].offset = 0u;
+    spans[0].buffer = header;
+    spans[0].size = sizeof(header);
+    spans[1].offset = sizeof(s_font_header) +
+                      (FB_FONT_SLOT_COUNT - 1u) * FB_EXT_FONT_BITMAP_BYTES;
+    spans[1].buffer = tail;
+    spans[1].size = sizeof(tail);
+    for (i = 0u; i < count; i++) {
+        uint16_t unicode = glyphs[i].unicode;
+        if (unicode < 0x80u || (unicode >= 0xD800u && unicode <= 0xDFFFu))
+            return ERR_RANGE;
+        spans[i + 2u].offset = sizeof(s_font_header) +
+                               (uint32_t)unicode * FB_EXT_FONT_BITMAP_BYTES;
+        spans[i + 2u].buffer = glyphs[i].bitmap;
+        spans[i + 2u].size = FB_EXT_FONT_BITMAP_BYTES;
+    }
+    rc = fs_svc_read_spans(WEGUI_FONT_FILE_PATH, spans, count + 2u);
+    if (rc == ERR_OK && memcmp(header, s_font_header, sizeof(header)) != 0)
+        return ERR_FS_CORRUPT;
+    return rc;
+}
+
+int fb_ext_font_get_bitmap(uint32_t unicode, uint8_t *bitmap, uint32_t size)
+{
+    fb_font_glyph_t glyph;
+    int rc;
+
+    if (!bitmap || size < FB_EXT_FONT_BITMAP_BYTES) return ERR_PARAM;
+    if (unicode < 0x80u || unicode >= FB_FONT_SLOT_COUNT ||
+        (unicode >= 0xD800u && unicode <= 0xDFFFu)) return ERR_RANGE;
+    glyph.unicode = (uint16_t)unicode;
+    rc = fb_fs_font_read(&glyph, 1u);
+    if (rc == ERR_OK) memcpy(bitmap, glyph.bitmap, FB_EXT_FONT_BITMAP_BYTES);
+    return rc;
+}
+
+#endif
+
 #if WEGUI_FB_EN
 
-#include "fs_svc.h"
-#include "wegui_font.h"
 #define LOG_TAG "wegui_fb"
 #include "log_svc.h"
 
@@ -47,7 +111,13 @@ static uint8_t fb_fs_back(char *path) {
 
 menu_t fb_slots[FB_SLOT_COUNT];                 /**< 菜单槽位数组（供菜单定义 .subMenu 引用） */
 static char   s_name_buf[FB_SLOT_COUNT][FB_NAME_LEN];    /**< 文件名显示缓冲区          */
-static wegui_font_text_t s_name_fonts[FB_SLOT_COUNT];
+#if WEGUI_FONT_CHINESE_EN == 2
+/* 按无字间距计算上限，包含右边缘可能只显示一部分的字形。 */
+#define FB_FONT_GLYPH_COUNT (FB_SLOT_COUNT * ((SCREEN_WIDTH + 11u) / 12u))
+static fb_font_glyph_t s_font_glyphs[FB_FONT_GLYPH_COUNT];
+static uint16_t s_font_count;
+static uint8_t s_font_notice;
+#endif
 static char   s_path[FB_PATH_LEN] = "0:";       /**< 当前浏览路径              */
 
 static uint16_t s_file_total;                   /**< 当前目录文件总数          */
@@ -67,6 +137,68 @@ static uint8_t   s_suspended;             /**< 挂起标志：1=状态保留中�
 /* ================================================================
  *  内部函数
  * ================================================================ */
+
+#if WEGUI_FONT_CHINESE_EN == 2
+static void fb_font_clear(void)
+{
+    s_font_count = 0u;
+}
+
+/* 只收集屏幕宽度内的字形，去重后写入固定容量的缓存。 */
+static uint16_t fb_font_collect(void)
+{
+    uint16_t count = 0u;
+
+    for (uint8_t i = 0u; i < FB_SLOT_COUNT; i++) {
+        const char *text = s_name_buf[i];
+        uint16_t width = 0u;
+
+        while (*text && width < SCREEN_WIDTH) {
+            uint16_t unicode = lcd_utf8_decode(&text);
+            uint16_t j;
+
+            if (unicode < 0x80u) {
+                width += lcd_driver.fonts_ASCII->width + lcd_driver.fonts_ASCII->scape;
+                continue;
+            }
+            width += 12u + lcd_driver.fonts_UTF8->scape;
+            for (j = 0u; j < count && s_font_glyphs[j].unicode != unicode; j++) {}
+            if (j < count) continue;
+            if (count >= FB_FONT_GLYPH_COUNT) return count;
+            s_font_glyphs[count++].unicode = unicode;
+        }
+    }
+    return count;
+}
+
+/* 名称刷新后读取字模；全部成功才发布缓存，绘制阶段不访问文件。 */
+static void fb_font_prepare(void)
+{
+    uint16_t count = fb_font_collect();
+    uint16_t first = 0u, batch;
+    int rc;
+
+    fb_font_clear();
+    /* 纯 ASCII 名称或空目录也校验字库，缺失时仍能给出提示。 */
+    do {
+        batch = count - first;
+        if (batch > FB_FONT_BATCH_SIZE) batch = FB_FONT_BATCH_SIZE;
+        rc = fb_fs_font_read(&s_font_glyphs[first], batch);
+        if (rc != ERR_OK) break;
+        first += batch;
+    } while (first < count);
+
+    if (rc == ERR_OK) {
+        s_font_count = count;
+        s_font_notice = 0u;
+    } else if (!s_font_notice) {
+        char *message = rc == ERR_FS_CORRUPT ? "字库损坏" : "无字库";
+        LOG_W("font unavailable: %d", rc);
+        wegui_push_message_tip(0, message, 2000);
+        s_font_notice = 1u;
+    }
+}
+#endif
 
 typedef struct {
     uint32_t first;
@@ -99,23 +231,21 @@ static void refresh_slots(void)
         valid = (left > FB_SLOT_COUNT) ? FB_SLOT_COUNT : (uint8_t)left;
     }
 
-    for (uint8_t i = 0; i < valid; i++)
-        strcpy(s_name_buf[i], "名称过长或读取失败");
+    memset(s_name_buf, 0, sizeof(s_name_buf));
     window.first = s_top_idx;
     window.count = valid;
     if (valid && fs_svc_dir_walk(s_path, fb_fill_names, &window) != ERR_OK) {
-        for (uint8_t i = 0; i < valid; i++)
-            strcpy(s_name_buf[i], "名称过长或读取失败");
+        memset(s_name_buf, 0, sizeof(s_name_buf));
     }
     for (uint8_t i = 0; i < FB_SLOT_COUNT; i++) {
         if (i < valid) {
+            char *name = s_name_buf[i][0] ? s_name_buf[i] : "名称过长或读取失败";
             /* 两种界面语言共用同一文件名。 */
-            fb_slots[i].titel.str_zh_CN    = s_name_buf[i];
-            fb_slots[i].titel.str_en_US    = s_name_buf[i];
-            fb_slots[i].discribe.str_zh_CN = s_name_buf[i];
-            fb_slots[i].discribe.str_en_US = s_name_buf[i];
+            fb_slots[i].titel.str_zh_CN    = name;
+            fb_slots[i].titel.str_en_US    = name;
+            fb_slots[i].discribe.str_zh_CN = name;
+            fb_slots[i].discribe.str_en_US = name;
         } else {
-            wegui_font_text_clear(&s_name_fonts[i]);
             fb_slots[i].titel.str_zh_CN    = "";
             fb_slots[i].titel.str_en_US    = "";
             fb_slots[i].discribe.str_zh_CN = "";
@@ -126,8 +256,10 @@ static void refresh_slots(void)
         fb_slots[i].nextMenu   = (i + 1 < valid) ? &fb_slots[i + 1] : 0x00;
     }
 
-    /* The directory visitor has released the FS mutex before glyph reads. */
-    fb_loop();
+    /* 目录遍历已释放文件系统锁，字形读取在绘制之前完成。 */
+#if WEGUI_FONT_CHINESE_EN == 2
+    if (fb_is_active()) fb_font_prepare();
+#endif
 
     /* 同步滚动条：告知 mList 真实条目数和虚拟偏移 */
     mList_par.ext_item_count = s_file_total;
@@ -197,6 +329,11 @@ void fb_begin(void)
     s_current_idx = 1;
     s_top_idx     = 1;
     s_file_total  = fb_fs_get_count(s_path);
+    s_active = 1;
+    s_suspended = 0;
+#if WEGUI_FONT_CHINESE_EN == 2
+    s_font_notice = 0u;
+#endif
     s_depth       = 0;
 
     refresh_slots();
@@ -205,25 +342,45 @@ void fb_begin(void)
     if (s_file_total > 0) {
         wegui_mlist_set_cursor_id(1);
     }
-    s_active = 1;
-    s_suspended = 0;
 }
 
-/* Pages prepare text here; menu drawing only sees these RAM caches. */
-void fb_loop(void)
+/* 只绘制文件名的已准备字形；浏览器错误文案始终使用片内字库。 */
+void fb_draw_utf8_string(int16_t x, int16_t y, char *text)
 {
-    for (uint8_t i = 0; i < FB_SLOT_COUNT; i++) {
-        int rc = wegui_font_text_update(&s_name_fonts[i], fb_slots[i].titel.str_zh_CN);
-        if (rc == ERR_NO_MEM) LOG_W("filename glyph cache allocation failed: %d", rc);
+#if WEGUI_FONT_CHINESE_EN == 2
+    uint8_t slot;
+
+    for (slot = 0u; slot < FB_SLOT_COUNT && text != s_name_buf[slot]; slot++) {}
+    if (slot < FB_SLOT_COUNT) {
+        const char *p = text;
+
+        while (*p && x < SCREEN_WIDTH) {
+            uint16_t unicode = lcd_utf8_decode(&p);
+            uint16_t i;
+
+            if (unicode < 0x80u) {
+                lcd_draw_ascii(x, y, (uint8_t)unicode);
+                x += lcd_driver.fonts_ASCII->width + lcd_driver.fonts_ASCII->scape;
+                continue;
+            }
+            for (i = 0u; i < s_font_count && s_font_glyphs[i].unicode != unicode; i++) {}
+            if (i < s_font_count)
+                lcd_draw_bitmap(x, y, 12u, 12u, s_font_glyphs[i].bitmap);
+            else
+                lcd_draw_box(x + 1, y + 1, x + 10, y + 10);
+            x += 12u + lcd_driver.fonts_UTF8->scape;
+        }
+        return;
     }
-    wegui_font_bind(s_name_fonts, FB_SLOT_COUNT);
+#endif
+    lcd_draw_utf8_string(x, y, text);
 }
 
 void fb_quit(void)
 {
-    wegui_font_bind(NULL, 0);
-    for (uint8_t i = 0; i < FB_SLOT_COUNT; i++)
-        wegui_font_text_clear(&s_name_fonts[i]);
+#if WEGUI_FONT_CHINESE_EN == 2
+    fb_font_clear();
+#endif
     s_active    = 0;
     s_depth     = 0;
     s_callback  = 0x00;
@@ -240,9 +397,9 @@ void fb_quit(void)
 /* 挂起：仅清除活跃标记，保留全部浏览状态 */
 void fb_suspend(void)
 {
-    wegui_font_bind(NULL, 0);
-    for (uint8_t i = 0; i < FB_SLOT_COUNT; i++)
-        wegui_font_text_clear(&s_name_fonts[i]);
+#if WEGUI_FONT_CHINESE_EN == 2
+    fb_font_clear();
+#endif
     s_active    = 0;
     s_owner     = 0x00;
     s_suspended = 1;
@@ -256,6 +413,9 @@ void fb_resume(void)
     s_owner     = wegui.menu;
     s_active    = 1;
     s_suspended = 0;
+#if WEGUI_FONT_CHINESE_EN == 2
+    s_font_notice = 0u;
+#endif
 
     /* 重新扫描目录（文件可能增减） */
     s_file_total = fb_fs_get_count(s_path);
@@ -433,10 +593,6 @@ void fb_set_callback(fb_callback_t cb)
 }
 
 void fb_begin(void)
-{
-}
-
-void fb_loop(void)
 {
 }
 
