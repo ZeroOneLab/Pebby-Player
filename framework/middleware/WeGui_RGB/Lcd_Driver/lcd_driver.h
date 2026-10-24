@@ -322,6 +322,12 @@ void lcd_draw_ascii(int16_t x,int16_t y,char chr);
 ----------------------------------------------------------------*/
 void lcd_draw_unicode(int16_t x,int16_t y,unicode_t unicode_id);
 
+/*
+ * 返回片内 UTF8 字体中该码点的点阵，未收录时返回 NULL。
+ * 仅用于“外置字库缺字时回退片内字库”的判断；绘制仍走 lcd_draw_unicode()。
+ */
+const uint8_t *lcd_get_builtin_glyph(uint16_t codepoint);
+
 /* Decode one BMP codepoint; out-of-BMP/malformed becomes U+FFFD.
  * A valid four-byte sequence is consumed once; malformed input consumes one byte. */
 uint16_t lcd_utf8_decode(const char **text);

@@ -1973,7 +1973,7 @@ void lcd_draw_int32(int16_t x,int16_t y,int32_t num)
 
 
 
-static const uint8_t *lcd_get_builtin_glyph(uint16_t codepoint)
+const uint8_t *lcd_get_builtin_glyph(uint16_t codepoint)
 {
     static const uint8_t *index_base;
     static uint16_t index_count;

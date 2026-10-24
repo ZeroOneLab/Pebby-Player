@@ -39,6 +39,28 @@
  *          UI 任务的文本准备阶段调用，调用方缓存结果，绘制回调不访问文件。
  */
 int fb_ext_font_get_bitmap(uint32_t unicode, uint8_t *bitmap, uint32_t size);
+
+/**
+ * @brief   为普通页面（播放页歌名/歌手等）准备外置字模
+ * @param   [in] first:  第一条 UTF-8 文本，可为 NULL
+ * @param   [in] second: 第二条 UTF-8 文本，可为 NULL
+ * @retval  ERR_OK 读取成功或无需外置字形（片内字库已覆盖）
+ * @retval  其他 ERR_* 字库不可用或读取失败，此时缓存为空，绘制回退片内字库
+ * @note    只在文本变化后调用，绘制阶段不访问文件。与文件浏览器缓存相互独立。
+ */
+int fb_text_prepare(const char *first, const char *second);
+
+/** @brief 清空普通页面的外置字模缓存 */
+void fb_text_clear(void);
+
+/**
+ * @brief   使用普通页面外置字模绘制 UTF-8 文本
+ * @param   [in] x: 左侧坐标，可为负（滚动）
+ * @param   [in] y: 上侧坐标
+ * @param   [in] text: UTF-8 文本
+ * @note    外置缓存未命中时逐字回退片内字库；本函数不访问文件。
+ */
+void fb_text_draw(int16_t x, int16_t y, const char *text);
 #endif
 
 /* ================================================================

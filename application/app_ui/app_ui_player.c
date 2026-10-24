@@ -86,6 +86,7 @@ static int s_power_result = ERR_NOT_READY;
 #endif
 static app_player_snapshot_t s_view; /**< 当前帧状态副本 */
 static char s_title[APP_PLAYER_NAME_LEN]; /**< 显示歌名或文件名 */
+static char s_artist[64];                 /**< 当前显示的歌手文本 */
 static uint32_t s_scroll_start;     /**< 当前歌曲滚动起点 */
 static uint8_t s_return_requested;  /**< 等待停止完成后返回 */
 static uint8_t s_browser_started;   /**< 浏览器已初始化 */
@@ -175,6 +176,17 @@ void app_player_ui_browser_quit(void)
     s_browser_started = 0u;
 }
 
+/* 当前快照对应的歌名/歌手显示文本（不含拷贝） */
+static const char *player_title_text(void)
+{
+    return s_view.meta.title[0] ? s_view.meta.title : s_view.name;
+}
+
+static const char *player_artist_text(void)
+{
+    return s_view.meta.artist[0] ? s_view.meta.artist : "未知歌手";
+}
+
 /* 进入播放页，按键残留由端口等待全键松开后统一清除 */
 void app_player_ui_play_begin(void)
 {
@@ -186,8 +198,19 @@ void app_player_ui_play_begin(void)
     s_return_requested = 0u;
     s_scroll_start = os_svc_get_tick_ms();
     s_title[0] = '\0';
+    s_artist[0] = '\0';
     memset(&s_view, 0, sizeof(s_view));
     app_player_get_snapshot(&s_view);
+#if WEGUI_FONT_CHINESE_EN == 2
+    /* 首帧绘制前准备好歌名/歌手字模，避免先闪一帧片内基础字库。 */
+    strcpy(s_title, player_title_text());
+    strcpy(s_artist, player_artist_text());
+    if (fb_text_prepare(s_title, s_artist) != ERR_OK) {
+        /* 首读失败时留空，让 loop 的文本变化检测再重试一次并记录错误码。 */
+        s_title[0] = '\0';
+        s_artist[0] = '\0';
+    }
+#endif
     lcd_clear_gram();
 }
 
@@ -224,10 +247,18 @@ void app_player_ui_play_loop(void)
 #if APP_POWER_EN
     s_power_result = app_power_get_status(&s_power);
 #endif
-    title = s_view.meta.title[0] ? s_view.meta.title : s_view.name;
-    if (strcmp(s_title, title) != 0) {
+    title = player_title_text();
+    if (strcmp(s_title, title) != 0 ||
+        strcmp(s_artist, player_artist_text()) != 0) {
         strcpy(s_title, title);
+        strcpy(s_artist, player_artist_text());
         s_scroll_start = os_svc_get_tick_ms();
+#if WEGUI_FONT_CHINESE_EN == 2
+        {
+            int font_rc = fb_text_prepare(s_title, s_artist);
+            if (font_rc != ERR_OK) LOG_W("player external font unavailable: %d", font_rc);
+        }
+#endif
     }
     if (s_view.state == APP_PLAYER_ERROR) {
         s_error_notice = s_view.error;
@@ -243,6 +274,9 @@ void app_player_ui_play_loop(void)
 void app_player_ui_play_quit(void)
 {
     memset(&s_seek, 0, sizeof(s_seek));
+#if WEGUI_FONT_CHINESE_EN == 2
+    fb_text_clear();
+#endif
 #if APP_STORAGE_PARAM_EN
     int rc = app_settings_player_save();
 
@@ -264,9 +298,15 @@ static void player_draw_scroll(char *text, uint16_t y, uint16_t width)
                             (length + PLAYER_UI_SCROLL_GAP));
     lcd_set_driver_box(0, y, width - 1u, y + 11u);
     lcd_set_driver_mode(write_1_inBox);
+#if WEGUI_FONT_CHINESE_EN == 2
+    fb_text_draw(-(int16_t)offset, (int16_t)y, text);
+    if (length > width)
+        fb_text_draw((int16_t)(length + PLAYER_UI_SCROLL_GAP - offset), (int16_t)y, text);
+#else
     lcd_draw_utf8_string(-(int16_t)offset, (int16_t)y, text);
     if (length > width)
         lcd_draw_utf8_string((int16_t)(length + PLAYER_UI_SCROLL_GAP - offset), (int16_t)y, text);
+#endif
     lcd_set_driver_mode(write_1);
     lcd_set_driver_box(0, 0, 127, 63);
 }

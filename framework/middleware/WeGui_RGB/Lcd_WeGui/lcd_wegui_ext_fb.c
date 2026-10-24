@@ -77,6 +77,84 @@ int fb_ext_font_get_bitmap(uint32_t unicode, uint8_t *bitmap, uint32_t size)
     return rc;
 }
 
+/* ================================================================
+ *  普通页面（播放页等）的外置字模缓存
+ *
+ *  与文件浏览器缓存分开，互不覆盖。只缓存片内基础字库没有的字形，
+ *  其余字符在绘制时回退 lcd_draw_unicode()，因此外置字库缺字时仍能
+ *  显示基础菜单字，而不是整行变框。
+ * ================================================================ */
+
+#define FB_TEXT_GLYPH_COUNT 64u
+
+static fb_font_glyph_t s_text_glyphs[FB_TEXT_GLYPH_COUNT];
+static uint16_t s_text_count;
+
+static uint16_t fb_text_collect_one(const char *text, uint16_t count)
+{
+    while (text && *text) {
+        uint16_t unicode = lcd_utf8_decode(&text);
+        uint16_t i;
+
+        if (unicode < 0x80u || lcd_get_builtin_glyph(unicode)) continue;
+        for (i = 0u; i < count && s_text_glyphs[i].unicode != unicode; i++) {}
+        if (i < count) continue;
+        if (count >= FB_TEXT_GLYPH_COUNT) return count;
+        s_text_glyphs[count++].unicode = unicode;
+    }
+    return count;
+}
+
+int fb_text_prepare(const char *first, const char *second)
+{
+    uint16_t count = 0u;
+    uint16_t at = 0u, batch;
+    int rc = ERR_OK;
+
+    s_text_count = 0u;
+    count = fb_text_collect_one(first, count);
+    count = fb_text_collect_one(second, count);
+    while (at < count) {
+        batch = count - at;
+        if (batch > FB_FONT_BATCH_SIZE) batch = FB_FONT_BATCH_SIZE;
+        rc = fb_fs_font_read(&s_text_glyphs[at], batch);
+        if (rc != ERR_OK) return rc;
+        at += batch;
+    }
+    s_text_count = count;
+    return ERR_OK;
+}
+
+void fb_text_clear(void)
+{
+    s_text_count = 0u;
+}
+
+void fb_text_draw(int16_t x, int16_t y, const char *text)
+{
+    if (!text) return;
+    while (*text && x < SCREEN_WIDTH) {
+        uint16_t unicode = lcd_utf8_decode(&text);
+        uint16_t i;
+
+        if (unicode < 0x80u) {
+            lcd_draw_ascii(x, y, (uint8_t)unicode);
+            x += lcd_driver.fonts_ASCII->width + lcd_driver.fonts_ASCII->scape;
+            continue;
+        }
+        for (i = 0u; i < s_text_count && s_text_glyphs[i].unicode != unicode; i++) {}
+        if (i < s_text_count) {
+            lcd_draw_bitmap(x, y, 12u, 12u, s_text_glyphs[i].bitmap);
+        } else {
+            unicode_t id;
+            id.u8[0] = (uint8_t)(unicode >> 8);
+            id.u8[1] = (uint8_t)unicode;
+            lcd_draw_unicode(x, y, id);
+        }
+        x += 12u + lcd_driver.fonts_UTF8->scape;
+    }
+}
+
 #endif
 
 #if WEGUI_FB_EN
@@ -344,7 +422,7 @@ void fb_begin(void)
     }
 }
 
-/* 只绘制文件名的已准备字形；浏览器错误文案始终使用片内字库。 */
+/* 浏览器行优先使用外置字形；未命中时逐字回退片内字库（含基础菜单字）。 */
 void fb_draw_utf8_string(int16_t x, int16_t y, char *text)
 {
 #if WEGUI_FONT_CHINESE_EN == 2
@@ -364,10 +442,15 @@ void fb_draw_utf8_string(int16_t x, int16_t y, char *text)
                 continue;
             }
             for (i = 0u; i < s_font_count && s_font_glyphs[i].unicode != unicode; i++) {}
-            if (i < s_font_count)
+            if (i < s_font_count) {
                 lcd_draw_bitmap(x, y, 12u, 12u, s_font_glyphs[i].bitmap);
-            else
-                lcd_draw_box(x + 1, y + 1, x + 10, y + 10);
+            } else {
+                /* 外置字库缺字或未加载时，回退片内基础字库。 */
+                unicode_t id;
+                id.u8[0] = (uint8_t)(unicode >> 8);
+                id.u8[1] = (uint8_t)unicode;
+                lcd_draw_unicode(x, y, id);
+            }
             x += 12u + lcd_driver.fonts_UTF8->scape;
         }
         return;
