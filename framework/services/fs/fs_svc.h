@@ -63,8 +63,10 @@ fs_vol_t *fs_svc_mount(const char *drive);
 /**
  * @brief   卸载卷
  * @param   [in] vol: 卷句柄
+ * @retval  ERR_OK 句柄关闭并卸载；其他错误码为关闭/卸载失败
+ * @note    无论关闭结果如何均释放卷；交给外部使用者前必须检查返回值。
  */
-void fs_svc_unmount(fs_vol_t *vol);
+int fs_svc_unmount(fs_vol_t *vol);
 
 /**
  * @brief   按盘符查找卷

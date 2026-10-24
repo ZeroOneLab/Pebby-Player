@@ -491,7 +491,7 @@ menu_t m_storage_browse = {
         },
 };
 
-// SD 读卡器（仅保留开关状态，尚未接入 MSC）
+// SD 读卡器（默认关闭，仅 RAM 状态）
 menu_t m_storage_sd_reader = {
     .fatherMenu = &m_storage, // 父菜单
     .titel =
@@ -508,7 +508,7 @@ menu_t m_storage_sd_reader = {
     .menuPar.wCheckBox_Par =
         {
             .pstr = &g_app_storage_usb_on, // 开关状态
-            .Change_Value = 0x00,          // 状态改变不执行操作
+            .Change_Value = app_storage_set_usb_mode,
         },
 };
 

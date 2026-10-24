@@ -48,34 +48,26 @@ static uint8_t  s_flash_ready; /**< 闪存信息已填充标志 */
 
 uint8_t g_app_storage_usb_on;   /**< 0=U盘模式关（默认）/ 1=开 */
 
-/* U 盘模式勾选变化：按 UI 变量启停 MSC 自动接管 */
+/* 读卡器开关：只调用 MSC 服务，卷/介质细节由服务处理。 */
 void app_storage_set_usb_mode(void)
 {
 #if APP_USB_MSC_EN
-    int err;
+    uint8_t desired = g_app_storage_usb_on ? 1u : 0u;
+    uint8_t actual = 0u;
+    int rc;
 
-    if (g_app_storage_usb_on) {
-        err = usb_msc_svc_start();
-    } else {
-        err = usb_msc_svc_stop();
+    rc = usb_msc_svc_set_enabled(desired);
+    (void)usb_msc_svc_get_enabled(&actual);
+    g_app_storage_usb_on = actual;
+
+    if (rc != ERR_OK) {
+        LOG_E("reader set %u failed: %d", (unsigned)desired, rc);
+        wegui_push_message_tip(0, "设置失败", 2000);
     }
-
-    /* ERR_BUSY = 已处于目标状态，属正常 */
-    if (err != ERR_OK && err != ERR_BUSY) {
-        LOG_E("usb mode set %u failed: %d", (unsigned)g_app_storage_usb_on, err);
-    }
-#endif
-}
-
-/* U 盘模式状态同步：从服务读取实际状态 */
-void app_storage_usb_sync(void)
-{
-#if APP_USB_MSC_EN
-    uint8_t on = 0u;
-
-    if (usb_msc_svc_get_enabled(&on) == ERR_OK) {
-        g_app_storage_usb_on = on;
-    }
+    s_tick_ms = os_svc_get_tick_ms() - 2000u;
+#else
+    g_app_storage_usb_on = 0u;
+    wegui_push_message_tip(0, "暂不支持", 2000);
 #endif
 }
 
@@ -107,6 +99,15 @@ static void storage_refresh_sd(void)
     uint8_t   mounted = 0;
     uint32_t  total_kb = 0;
     uint32_t  free_kb  = 0;
+#if APP_USB_MSC_EN
+    if (g_app_storage_usb_on) {
+        const char *text = usb_msc_svc_is_ejected() ? "Ejected" : "读卡器";
+        snprintf(g_app_storage_sd_stat, sizeof(g_app_storage_sd_stat), "%s", text);
+        snprintf(g_app_storage_sd_total, sizeof(g_app_storage_sd_total), "--");
+        snprintf(g_app_storage_sd_free, sizeof(g_app_storage_sd_free), "--");
+        return;
+    }
+#endif
 
     sd = sd_dev_registry_get(APP_SD0_DEV_NAME);
 
@@ -187,8 +188,10 @@ void app_storage_browse_begin(void)
     fb_set_callback(storage_file_selected);
     fb_begin();
 
-    if (!mounted) {
-        /* 未挂载时目录项必然为 0，明确提示原因，避免被误当作"卡里没文件" */
+    if (g_app_storage_usb_on) {
+        wegui_push_message_tip(0, "关USB读卡器", 2000);
+    } else if (!mounted) {
+        /* 未挂载时目录项为 0，明确提示原因。 */
         wegui_push_message_tip(0, "SD卡未就绪", 2000);
     }
 }

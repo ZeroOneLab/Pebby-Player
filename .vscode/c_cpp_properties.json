@@ -42,6 +42,7 @@
                 "${workspaceFolder}/framework/services/sensor",
                 "${workspaceFolder}/framework/services/shell",
                 "${workspaceFolder}/framework/services/time",
+                "${workspaceFolder}/framework/services/usb/msc",
                 "${workspaceFolder}/framework/services/wdt",
                 "${workspaceFolder}/application/app_power",
                 "${workspaceFolder}/application/app_player",
@@ -50,6 +51,8 @@
                 "${workspaceFolder}/framework/middleware/helix/real",
                 "${workspaceFolder}/framework/middleware/STM32_USB_Device/Core/Inc",
                 "${workspaceFolder}/framework/middleware/STM32_USB_Device/Class/CDC/Inc",
+                "${workspaceFolder}/framework/middleware/STM32_USB_Device/Class/MSC/Inc",
+                "${workspaceFolder}/framework/middleware/STM32_USB_Device/Class/CompositeBuilder/Inc",
                 "${workspaceFolder}/board/USB_DEVICE/App",
                 "${workspaceFolder}/board/USB_DEVICE/Target"
             ],

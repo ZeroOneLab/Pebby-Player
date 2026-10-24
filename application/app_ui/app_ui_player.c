@@ -18,6 +18,9 @@
 #include "app_ui.h"
 #include "app_ui_menu.h"
 #include "os_svc.h"
+#if APP_USB_MSC_EN
+#include "app_ui_storage.h"
+#endif
 
 #if APP_STORAGE_PARAM_EN
 #include "app_settings_player.h"
@@ -90,6 +93,7 @@ static char s_artist[64];                 /**< 当前显示的歌手文本 */
 static uint32_t s_scroll_start;     /**< 当前歌曲滚动起点 */
 static uint8_t s_return_requested;  /**< 等待停止完成后返回 */
 static uint8_t s_browser_started;   /**< 浏览器已初始化 */
+static uint8_t s_browser_blocked;   /**< 进入时读卡器占用，保留空页供手动返回 */
 static uint8_t s_resume_browser;    /**< 恢复挂起的目录 */
 static uint8_t s_open_player;       /**< 浏览回调已接受播放 */
 static int s_error_notice;          /**< 返回浏览器后的错误提示 */
@@ -124,6 +128,18 @@ void app_player_ui_browser_begin(void)
 {
     s_browser_started = 0u;
     s_open_player = 0u;
+    s_browser_blocked = 0u;
+#if APP_USB_MSC_EN
+    if (g_app_storage_usb_on) {
+        s_browser_blocked = 1u;
+        s_resume_browser = 0u;
+        fb_set_path(APP_SD0_DRIVE);
+        fb_set_callback(player_file_selected);
+        fb_begin();
+        s_browser_started = 1u;
+        wegui_push_message_tip(0, "关USB读卡器", PLAYER_UI_TIP_MS);
+    }
+#endif
 }
 
 /* 统一处理进入、恢复、播放跳转及介质离线 */
@@ -131,6 +147,7 @@ void app_player_ui_browser_loop(void)
 {
     app_player_media_t media;
     int rc;
+    if (s_browser_blocked) return;
 
     if (s_open_player) {
         wegui_enter_menu(&m_music_play);

@@ -7,30 +7,66 @@
 #include "usb_device.h"
 #include "usbd_desc.h"
 #include "usbd_cdc_if.h"
+#include "usbd_storage_if.h"
+#ifdef USE_USBD_COMPOSITE
+#include "usbd_composite_builder.h"
+#endif
 #include "os_svc.h"
 
 USBD_HandleTypeDef g_usb_device;
 static volatile uint8_t s_started;
 static volatile uint8_t s_fault;
 static volatile uint8_t s_disconnected;
+#ifdef USE_USBD_COMPOSITE
+static uint8_t s_cdc_endpoints[] = { CDC_IN_EP, CDC_OUT_EP, CDC_CMD_EP };
+static uint8_t s_msc_endpoints[] = { MSC_EPIN_ADDR, MSC_EPOUT_ADDR };
+#endif
 
 int usb_device_init(void)
 {
     USBD_StatusTypeDef ret;
-    int cdc_ret;
+#if APP_USB_VCP_EN
+    int port_ret;
+#endif
 
     if (os_svc_in_isr()) return ERR_WRONG_CONTEXT;
     if (s_started) return ERR_BUSY;
     /* 数据面先准备，随后枚举 ISR 才能安全访问回调和缓冲。 */
-    cdc_ret = usb_cdc_if_init();
-    if (cdc_ret != ERR_OK) return cdc_ret;
+#if APP_USB_VCP_EN
+    port_ret = usb_cdc_if_init();
+    if (port_ret != ERR_OK) return port_ret;
+#endif
     s_fault = 0u;
     s_disconnected = 0u;
     ret = USBD_Init(&g_usb_device, &g_usb_descriptors, 0u);
-    if (ret == USBD_OK)
+#if APP_USB_VCP_EN
+    if (ret == USBD_OK) {
+#ifdef USE_USBD_COMPOSITE
+        ret = USBD_RegisterClassComposite(&g_usb_device, USBD_CDC_CLASS, CLASS_TYPE_CDC, s_cdc_endpoints);
+#else
         ret = USBD_RegisterClass(&g_usb_device, USBD_CDC_CLASS);
-    if (ret == USBD_OK)
+#endif
+    }
+    if (ret == USBD_OK) {
+        g_usb_device.classId = USB_CDC_CLASS_ID;
         ret = (USBD_StatusTypeDef)USBD_CDC_RegisterInterface(&g_usb_device, &g_usb_cdc_fops);
+    }
+#endif
+#if APP_USB_MSC_EN
+    if (ret == USBD_OK) {
+        g_usb_device.classId = USB_MSC_CLASS_ID;
+#ifdef USE_USBD_COMPOSITE
+        ret = USBD_RegisterClassComposite(&g_usb_device, &USBD_MSC, CLASS_TYPE_MSC, s_msc_endpoints);
+#else
+        ret = USBD_RegisterClass(&g_usb_device, &USBD_MSC);
+#endif
+    }
+    if (ret == USBD_OK) {
+        g_usb_device.classId = USB_MSC_CLASS_ID;
+        ret = (USBD_StatusTypeDef)USBD_MSC_RegisterStorage(
+            &g_usb_device, &USBD_Storage_Interface_fops_FS);
+    }
+#endif
     if (ret == USBD_OK) {
         /* HAL 初始化保持软断开；给主机一个可见的重新枚举窗口。 */
         os_svc_task_delay(20u);
@@ -41,7 +77,7 @@ int usb_device_init(void)
     if (ret != USBD_OK || s_fault) {
         s_started = 0u;
         (void)USBD_DeInit(&g_usb_device);
-        usb_cdc_if_bus_reset();
+        usb_device_disconnected();
         return ERR_HW;
     }
     return ERR_OK;
@@ -54,9 +90,10 @@ int usb_device_deinit(void)
     if (!s_started) return ERR_OK;
     /* 先禁止任务侧继续提交；DeInit 首先停止控制器，再释放类与硬件。 */
     s_started = 0u;
+    os_svc_enter_critical();
+    usb_device_disconnected();
     ret = USBD_DeInit(&g_usb_device);
-    usb_cdc_if_bus_reset();
-    s_disconnected = 1u;
+    os_svc_exit_critical();
     return ret == USBD_OK ? ERR_OK : ERR_HW;
 }
 
@@ -74,13 +111,17 @@ void usb_device_bus_reset(void)
 {
     s_fault = 0u;
     s_disconnected = 0u;
+#if APP_USB_VCP_EN
     usb_cdc_if_bus_reset();
+#endif
 }
 
 void usb_device_disconnected(void)
 {
     s_disconnected = 1u;
+#if APP_USB_VCP_EN
     usb_cdc_if_bus_reset();
+#endif
 }
 
 int usb_device_ready(void)

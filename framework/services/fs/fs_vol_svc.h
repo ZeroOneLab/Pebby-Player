@@ -8,6 +8,7 @@
  *  - 可热插拔卷（SD 卡 / USB 存储）：监测任务轮询 is_available()，插拔时自动挂载/卸载
  *  - 挂载/卸载通过 fs_svc_mount / fs_svc_unmount 抽象接口完成
  *  - 卷状态变化发布 EVENT_VOL_INSERTED / EVENT_VOL_REMOVED（data = 盘符字符串）
+ *  - 可选 media_changed 回调通知介质在位状态；暂停本地挂载期间仍检测插拔
  *
  * 使用示例：
  *   static int  sd_init(void)     { return sd_dev_init(&s_sd_card.base); }
@@ -40,6 +41,12 @@ typedef struct fs_vol_dev {
     void (*deinit)(void);       /**< 介质去初始化 */
     int  (*is_available)(void); /**< 在不在位：ERR_OK=在位；固定设备恒 ERR_OK */
     uint8_t hotplug;            /**< 1=可热插拔（服务轮询监测）；0=固定（启动即挂载） */
+    /**
+     * 可选介质回调：present=确认在位，suspended=本地卷已暂停，均为 0/1。
+     * 在监测任务中于初始检测、插拔消抖确认及暂停/恢复后重新确认在位时调用；
+     * 此时持有卷表锁，不得调用注册、注销、暂停或恢复接口，也不得操作 UI。
+     */
+    void (*media_changed)(uint8_t present, uint8_t suspended);
 } fs_vol_dev_t;
 
 /* ================================================================
@@ -80,13 +87,15 @@ int fs_vol_svc_unregister(const char *drive);
  * ================================================================ */
 
 /**
- * @brief   暂停卷：卸载并停止监测，交介质给其他使用者
+ * @brief   暂停卷：卸载并停止本地挂载，交介质给其他使用者
  * @param   [in] drive: 盘符（如 "0:"）
  * @retval  ERR_OK         成功（重复调用幂等）
  * @retval  ERR_PARAM      drive 为空
  * @retval  ERR_NOT_FOUND  未注册
  * @note    已挂载时先发布 EVENT_VOL_REMOVED 让文件使用者释放，再卸载并去初始化介质；
- *          暂停期间监测任务不再挂载/监测该卷。
+ *          暂停期间继续检测热插拔并调用 media_changed，但不挂载本地卷。
+ *          文件关闭失败则返回错误，
+ *          不授予外部所有权，监测任务可重挂本地卷。
  */
 int fs_vol_svc_suspend(const char *drive);
 
@@ -96,6 +105,8 @@ int fs_vol_svc_suspend(const char *drive);
  * @retval  ERR_OK         成功
  * @retval  ERR_PARAM      drive 为空
  * @retval  ERR_NOT_FOUND  未注册
+ * @note    调用前外部使用者须停止介质访问；卷锁内先调用 deinit 释放介质，
+ *          再允许监测任务重新挂载，避免与介质回调并行交接。
  */
 int fs_vol_svc_resume(const char *drive);
 

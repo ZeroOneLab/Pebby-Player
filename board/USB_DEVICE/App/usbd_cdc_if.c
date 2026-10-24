@@ -58,8 +58,13 @@ static void cdc_tx_kick(void)
         packet[i] = s_tx_ring[(s_tx_read + i) & (CDC_TX_SIZE - 1u)];
 
     s_tx_inflight = 1u;
+#ifdef USE_USBD_COMPOSITE
+    if (USBD_CDC_SetTxBuffer(&g_usb_device, packet, count, USB_CDC_CLASS_ID) != USBD_OK ||
+        USBD_CDC_TransmitPacket(&g_usb_device, USB_CDC_CLASS_ID) != USBD_OK ||
+#else
     if (USBD_CDC_SetTxBuffer(&g_usb_device, packet, count) != USBD_OK ||
         USBD_CDC_TransmitPacket(&g_usb_device) != USBD_OK ||
+#endif
         usb_device_faulted()) {
         s_tx_inflight = 0u;
         s_tx_errors++;
@@ -72,11 +77,15 @@ static void cdc_tx_kick(void)
 
 static void cdc_rx_rearm(void)
 {
+    uint8_t class_id;
     if (!cdc_ready() || s_rx_armed ||
         CDC_RX_SIZE - (s_rx_write - s_rx_read) < CDC_PACKET_SIZE) return;
+    class_id = g_usb_device.classId;
+    g_usb_device.classId = USB_CDC_CLASS_ID;
     if (USBD_CDC_ReceivePacket(&g_usb_device) == USBD_OK &&
         !usb_device_faulted())
         s_rx_armed = 1u;
+    g_usb_device.classId = class_id;
 }
 
 void usb_cdc_if_bus_reset(void)
@@ -101,7 +110,11 @@ static int8_t cdc_class_init(void)
     usb_cdc_if_bus_reset();
     if (!s_initialized) return (int8_t)USBD_FAIL;
     (void)USBD_CDC_SetRxBuffer(&g_usb_device, (uint8_t *)s_rx_packet);
+#ifdef USE_USBD_COMPOSITE
+    (void)USBD_CDC_SetTxBuffer(&g_usb_device, (uint8_t *)s_tx_packet, 0u, USB_CDC_CLASS_ID);
+#else
     (void)USBD_CDC_SetTxBuffer(&g_usb_device, (uint8_t *)s_tx_packet, 0u);
+#endif
     s_active = 1u;
     /* 上游在 Init 回调返回后首次准备 OUT 端点。 */
     s_rx_armed = 1u;

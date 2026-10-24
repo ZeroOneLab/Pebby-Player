@@ -214,18 +214,20 @@ fs_vol_t *fs_svc_mount(const char *drive)
     return vol;
 }
 
-void fs_svc_unmount(fs_vol_t *vol)
+int fs_svc_unmount(fs_vol_t *vol)
 {
     fs_vol_t **pp;
     char drive[4];
     uint8_t i;
+    FRESULT fr, first_error = FR_OK;
 
-    if (!vol || !s_file_mutex) return;
+    if (!vol) return ERR_PARAM;
+    if (!s_file_mutex) return ERR_NOT_READY;
     os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER);
     for (pp = &s_vol_list; *pp && *pp != vol; pp = &(*pp)->next) {}
     if (!*pp) {
         os_svc_mutex_unlock(s_file_mutex);
-        return;
+        return ERR_NOT_FOUND;
     }
 
     strncpy(drive, vol->drive, sizeof(drive) - 1);
@@ -234,21 +236,24 @@ void fs_svc_unmount(fs_vol_t *vol)
     /* 关闭该卷上所有打开的文件 */
     for (i = 0; i < FS_MAX_OPEN_FILES; i++) {
         if (s_fds[i].used && s_fds[i].vol == vol) {
-            f_close(&s_fds[i].fil);
+            fr = f_close(&s_fds[i].fil);
+            if (first_error == FR_OK) first_error = fr;
             s_fds[i].used = 0;
         }
     }
 
     /* 关闭该卷的目录句柄 */
     if (vol->dir_opened) {
-        f_closedir(&vol->dir);
+        fr = f_closedir(&vol->dir);
+        if (first_error == FR_OK) first_error = fr;
         vol->dir_opened = 0;
     }
 
     if (s_dir_vol == vol) s_dir_vol = NULL;
 
     /* 卸载 FATFS */
-    f_mount(NULL, drive, 0);
+    fr = f_mount(NULL, drive, 0);
+    if (first_error == FR_OK) first_error = fr;
     vol->mounted = 0;
 
     /* 从全局链表中移除 */
@@ -268,7 +273,8 @@ void fs_svc_unmount(fs_vol_t *vol)
 
     os_svc_mutex_unlock(s_file_mutex);
 
-    LOG_I("fs_svc_unmount: %s done", drive);
+    LOG_I("fs_svc_unmount: %s released, result=%d", drive, fr_to_err(first_error));
+    return fr_to_err(first_error);
 }
 
 fs_vol_t *fs_svc_vol_find(const char *drive)

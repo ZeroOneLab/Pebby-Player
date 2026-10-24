@@ -41,6 +41,7 @@ typedef struct {
     uint8_t            debounce;  /**< 消抖计数                              */
     uint8_t            retry;     /**< 固定卷重试计数                        */
     uint8_t            suspended; /**< 1=已暂停（介质交给 USB 等外部使用者） */
+    uint8_t            media_pending; /**< 初次检测或所有权切换后待通知介质状态 */
 } fs_vol_entry_t;
 
 static fs_vol_entry_t s_vols[FS_VOL_MAX];
@@ -88,18 +89,20 @@ static int vol_mount(fs_vol_entry_t *e)
 }
 
 /** @brief 卸载：等订阅者清理 → 卸载 FS → 介质去初始化 */
-static void vol_unmount(fs_vol_entry_t *e)
+static int vol_unmount(fs_vol_entry_t *e)
 {
+    int rc = ERR_OK;
     /* 等待事件订阅者完成清理（音频停止、文件关闭等） */
     os_svc_task_delay(FS_VOL_UNMOUNT_DELAY_MS);
 
     if (e->vol) {
-        fs_svc_unmount(e->vol);
+        rc = fs_svc_unmount(e->vol);
         e->vol = NULL;
     }
     e->vdev->deinit();
 
     LOG_I("%s unmounted", e->vdev->drive);
+    return rc;
 }
 
 /** @brief 发布卷状态事件（data = 盘符字符串，值拷贝） */
@@ -107,6 +110,14 @@ static void vol_publish(event_type_t type, const fs_vol_entry_t *e)
 {
     event_svc_publish(type, e->vdev->drive,
                       (uint32_t)strlen(e->vdev->drive) + 1u);
+}
+
+/* 介质在位通知与卷挂载事件独立，回调始终在卷监测任务中执行。 */
+static void vol_media_changed(fs_vol_entry_t *e)
+{
+    e->media_pending = 0u;
+    if (e->vdev->media_changed)
+        e->vdev->media_changed(e->present, e->suspended);
 }
 
 /* ================================================================
@@ -119,20 +130,19 @@ static void fs_vol_svc_task(void *arg)
     uint8_t i;
 
     /* 启动：固定卷立即挂载；热插拔卷若在位立即挂载 */
+    os_svc_mutex_lock_recursive(s_mutex, OS_WAIT_FOREVER);
     for (i = 0; i < s_vol_cnt; i++) {
         fs_vol_entry_t *e = &s_vols[i];
 
-        if (e->suspended) continue;
-
-        if (e->vdev->hotplug) {
-            e->present = (e->vdev->is_available() == ERR_OK) ? 1 : 0;
-            if (e->present && vol_mount(e) == ERR_OK) {
-                vol_publish(EVENT_VOL_INSERTED, e);
-            }
-        } else if (vol_mount(e) == ERR_OK) {
+        e->present = (e->vdev->is_available() == ERR_OK) ? 1u : 0u;
+        vol_media_changed(e);
+        if (!e->suspended && (!e->vdev->hotplug || e->present) &&
+            vol_mount(e) == ERR_OK) {
             vol_publish(EVENT_VOL_INSERTED, e);
         }
     }
+
+    os_svc_mutex_unlock_recursive(s_mutex);
 
     while (1) {
         os_svc_task_delay(FS_VOL_POLL_MS);
@@ -141,12 +151,13 @@ static void fs_vol_svc_task(void *arg)
         for (i = 0; i < s_vol_cnt; i++) {
             fs_vol_entry_t *e = &s_vols[i];
 
-            /* 已暂停：介质交给外部使用者，不挂载/不监测 */
-            if (e->suspended) continue;
-
             /* 固定卷：失败退避重试 */
             if (!e->vdev->hotplug) {
-                if (!e->vol && (++e->retry >= FS_VOL_FIXED_RETRY)) {
+                if (e->media_pending) {
+                    e->present = (e->vdev->is_available() == ERR_OK) ? 1u : 0u;
+                    vol_media_changed(e);
+                }
+                if (!e->suspended && !e->vol && (++e->retry >= FS_VOL_FIXED_RETRY)) {
                     e->retry = 0;
                     if (vol_mount(e) == ERR_OK) {
                         vol_publish(EVENT_VOL_INSERTED, e);
@@ -159,8 +170,10 @@ static void fs_vol_svc_task(void *arg)
             uint8_t present = (e->vdev->is_available() == ERR_OK) ? 1 : 0;
             if (present == e->present) {
                 e->debounce = 0;
+                if (e->media_pending) vol_media_changed(e);
                 /* 在位但未挂载（插卡后挂载失败）→ 周期重试，避免单次失败锁死 */
-                if (present && !e->vol && (++e->retry >= FS_VOL_HOTPLUG_RETRY)) {
+                if (!e->suspended && present && !e->vol &&
+                    (++e->retry >= FS_VOL_HOTPLUG_RETRY)) {
                     e->retry = 0;
                     if (vol_mount(e) == ERR_OK) {
                         vol_publish(EVENT_VOL_INSERTED, e);
@@ -173,6 +186,9 @@ static void fs_vol_svc_task(void *arg)
             e->debounce = 0;
             e->present  = present;
             e->retry    = 0;
+
+            vol_media_changed(e);
+            if (e->suspended) continue;
 
             if (present) {
                 /* 插卡 → 挂载 + 发布事件 */
@@ -236,6 +252,7 @@ int fs_vol_svc_register(const fs_vol_dev_t *vdev)
         e->debounce = 0;
         e->retry    = 0;
         e->suspended = 0;
+        e->media_pending = 1u;
     }
 
     if (s_mutex) os_svc_mutex_unlock_recursive(s_mutex);
@@ -294,13 +311,16 @@ int fs_vol_svc_suspend(const char *drive)
     } else if (!e->suspended) {
         if (e->vol) {
             vol_publish(EVENT_VOL_REMOVED, e);   /* 通知订阅者释放文件 */
-            vol_unmount(e);                      /* FS 卸载 + 介质去初始化 */
+            rc = vol_unmount(e);                 /* 关闭失败时拒绝交给外部使用者 */
         }
-        e->suspended = 1u;
-        e->present   = 0u;
-        e->debounce  = 0u;
-        e->retry     = 0u;
-        LOG_I("%s suspended", drive);
+        if (rc == ERR_OK) {
+            e->suspended = 1u;
+            e->media_pending = 1u;
+            e->present   = 0u;
+            e->debounce  = 0u;
+            e->retry     = 0u;
+            LOG_I("%s suspended", drive);
+        }
     }
 
     if (s_mutex) os_svc_mutex_unlock_recursive(s_mutex);
@@ -320,7 +340,10 @@ int fs_vol_svc_resume(const char *drive)
     if (!e) {
         rc = ERR_NOT_FOUND;
     } else if (e->suspended) {
+        /* 与监测回调串行：外部使用者释放介质后才重新允许本地挂载。 */
+        e->vdev->deinit();
         e->suspended = 0u;
+        e->media_pending = 1u;
         e->present   = 0u;   /* 复位状态：监测任务下轮按在位重新挂载 */
         e->debounce  = 0u;
         e->retry     = 0u;

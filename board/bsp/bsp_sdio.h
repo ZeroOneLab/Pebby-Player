@@ -87,4 +87,32 @@ int bsp_sdio_read_blocks(uint8_t idx, uint8_t *buf, uint32_t lba,
 int bsp_sdio_write_blocks(uint8_t idx, const uint8_t *buf, uint32_t lba,
                           uint32_t block_cnt, uint32_t timeout_ms);
 
+/**
+ * @brief   独占通道时同步轮询读块，无 RTOS 等待
+ * @param   [in] idx: SDIO 逻辑通道
+ * @param   [out] buf: 数据缓冲区
+ * @param   [in] lba: 起始块号
+ * @param   [in] block_cnt: 块数，0 不执行传输
+ * @param   [in] timeout_ms: 本次传输及卡就绪等待预算（ms）
+ * @retval  ERR_OK 成功；错误码同任务块接口
+ * @note    允许 ISR 调用；调用者须保证无本地文件访问、DMA 或初始化并发。
+ *          轮询阶段临时限制 SDIO 时钟，返回前恢复原分频；不影响任务 DMA 档位。
+ *          返回前完成传输；不关闭全局中断。HAL_GetTick 必须在调用上下文持续计时。
+ */
+int bsp_sdio_read_blocks_polling(uint8_t idx, uint8_t *buf, uint32_t lba,
+                                 uint32_t block_cnt, uint32_t timeout_ms);
+
+/**
+ * @brief   独占通道时同步轮询写块，返回前等待卡完成编程
+ * @param   [in] idx: SDIO 逻辑通道
+ * @param   [in] buf: 数据缓冲区
+ * @param   [in] lba: 起始块号
+ * @param   [in] block_cnt: 块数，0 不执行传输
+ * @param   [in] timeout_ms: 本次传输及卡就绪等待预算（ms）
+ * @retval  ERR_OK 成功；错误码同任务块接口
+ * @note    上下文与独占要求同 bsp_sdio_read_blocks_polling。
+ */
+int bsp_sdio_write_blocks_polling(uint8_t idx, const uint8_t *buf, uint32_t lba,
+                                  uint32_t block_cnt, uint32_t timeout_ms);
+
 #endif /* BSP_SDIO_H */

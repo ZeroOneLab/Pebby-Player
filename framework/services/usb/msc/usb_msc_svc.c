@@ -1,233 +1,267 @@
 /**
  * @file    usb_msc_svc.c
- * @brief   USB MSC 服务（策略层）—— 主机接入自动接管 / 拔出自动归还
+ * @brief   USB MSC 介质服务 —— 读卡器模式状态机与介质交接
  *
- * 职责：
- *  - 主机枚举后自动接管 MSC 介质：按 usb_msc_if 的 LUN 表逐个
- *    “让出板端卷 → 接管介质”，任一步失败整体回滚
- *  - 总线挂起（拔线/主机停止访问）后自动归还，恢复板端文件系统挂载
- *  - 主机弹出介质（SCSI START STOP UNIT, LoEj=1）后立即归还，
- *    并对主机保持“无介质”应答直至总线断开
- *  - usb_msc_svc_start / usb_msc_svc_stop 控制自动接管开关
- *    （默认关闭：安全默认，不抢占板端卷）
- *
- * 分层约定：
- *  - 本文件不引用产品/板级宏与介质驱动类型（换介质 / 加 LUN / 换板零改动）
- *  - 设备级（上电 / 枚举状态）在 usb_device；介质绑定与 MSC 库契约在 usb_msc_if.c
- *  - 裁剪：整体由 APP_USB_MSC_EN 包裹（=0 时编译为空单元）
+ * 并发约定：
+ *  - enable/disable 与卷监测回调都通过 fs_vol_svc 的卷锁串行，
+ *    因此介质 init/deinit 不会并发执行
+ *  - USB 中断只读取 s_ready / s_ejected / 缓存的几何；状态切换在
+ *    短临界区内完成，保证中断看到一致的“可访问/不可访问”
  */
 
 #include "usb_msc_svc.h"
-
-#include "app_config.h"
 
 #if APP_USB_MSC_EN
 
 #define LOG_TAG "usb_msc_svc"
 
-#include "common.h"
 #include "error_code.h"
+#include "fs_vol_svc.h"
 #include "log_svc.h"
 #include "os_svc.h"
 
-#include "usb_device.h"
-#include "fs_vol_svc.h"
-#include "usb_msc_if.h"
-
 /* ================================================================
- *  可调参数
+ *  静态状态（单实例）
  * ================================================================ */
 
-#define USB_MSC_SVC_POLL_MS         50u             /**< 主机状态轮询周期（ms） */
-#define USB_MSC_SVC_RETRY_COOLDOWN  20u             /**< 接管失败退避（×轮询周期） */
+static const usb_msc_media_t *s_media;
+static volatile uint8_t  s_initialized;
+static volatile uint8_t  s_enabled;     /**< 读卡器模式已打开（本地卷暂停） */
+static volatile uint8_t  s_ready;       /**< USB 可访问（介质已识别）       */
+static volatile uint8_t  s_present;     /**< 上次确认的卡在位状态           */
+static volatile uint8_t  s_ejected;     /**< 主机已弹出，保持到手动重开     */
+static volatile uint32_t s_blocks;      /**< 缓存的介质总块数               */
+static volatile uint16_t s_block_size;  /**< 缓存的介质块大小               */
 
 /* ================================================================
- *  静态变量（单实例）
+ *  内部辅助
  * ================================================================ */
 
-static uint8_t  s_initialized;
-static uint8_t  s_active;           /**< 主机正在使用介质（已接管） */
-static uint8_t  s_auto;             /**< 自动接管使能（默认关闭） */
-static uint8_t  s_cooldown;         /**< 接管失败退避计数 */
-static uint32_t s_attached;         /**< 已接管介质位图（按 LUN 位编号） */
-static uint32_t s_suspended;        /**< 已暂停板端卷位图（按 LUN 位编号） */
-
-/* ================================================================
- *  介质交接（策略：让出共享卷 → 接管介质；失败整体回滚）
- * ================================================================ */
-
-/* 归还/回滚（幂等）：detach 已接管介质、resume 已暂停卷 */
-static void usb_msc_svc_release(const char *reason)
+/* 发布/撤销 USB 可访问状态；关中断保证与 MSC 回调互斥 */
+static void media_ready_set(uint8_t ready)
 {
-    uint8_t i, n = usb_msc_if_lun_count();
-
-    for (i = 0u; i < n; i++) {
-        const usb_medium_t *m = usb_msc_if_lun(i);
-        if (!m) continue;
-
-        if (s_attached & BIT(i)) {
-            m->detach();
-            LOG_I(m->fs_drive ? "%s -> FS" : "%s -> board", m->name);
-        }
-        if (s_suspended & BIT(i)) {
-            fs_vol_svc_resume(m->fs_drive);
-        }
-    }
-
-    s_attached  = 0u;
-    s_suspended = 0u;
-    s_active    = 0u;
-    LOG_I("MSC released (%s)", reason);
+    os_svc_enter_critical();
+    s_ready = ready ? 1u : 0u;
+    os_svc_exit_critical();
 }
 
-/* 接管：探测（无副作用）→ 逐个“让出共享卷 + 接管介质”；任一步失败整体回滚 */
-static int usb_msc_svc_takeover(void)
+/* 识别介质并缓存几何；失败时释放已取得的介质资源 */
+static int media_start(void)
 {
-    uint8_t i, n = usb_msc_if_lun_count();
-    int rc, any = 0;
+    uint32_t blocks = 0u;
+    uint16_t block_size = 0u;
+    int rc;
 
-    for (i = 0u; i < n; i++) {
-        const usb_medium_t *m = usb_msc_if_lun(i);
-        if (m && m->ready() == ERR_OK) { any = 1; break; }
-    }
-    if (!any) return ERR_NOT_READY;
+    rc = s_media->init();
+    if (rc != ERR_OK) return rc;
 
-    for (i = 0u; i < n; i++) {
-        const usb_medium_t *m = usb_msc_if_lun(i);
-        if (!m || m->ready() != ERR_OK) continue;
-
-        if (m->fs_drive) {
-            rc = fs_vol_svc_suspend(m->fs_drive);
-            if (rc != ERR_OK) {
-                LOG_E("suspend %s failed: %d", m->fs_drive, rc);
-                usb_msc_svc_release("rollback");
-                return rc;
-            }
-            s_suspended |= BIT(i);
-        }
-
-        rc = m->attach();
-        if (rc != ERR_OK) {
-            LOG_E("attach %s failed: %d", m->name, rc);
-            usb_msc_svc_release("rollback");
-            return rc;
-        }
-        s_attached |= BIT(i);
-        LOG_I("host attached: %s -> USB", m->name);
+    rc = s_media->capacity(&blocks, &block_size);
+    if (rc != ERR_OK || blocks == 0u || block_size == 0u) {
+        s_media->deinit();
+        return (rc != ERR_OK) ? rc : ERR_NOT_READY;
     }
 
-    s_active = 1u;
+    os_svc_enter_critical();
+    s_blocks = blocks;
+    s_block_size = block_size;
+    os_svc_exit_critical();
     return ERR_OK;
 }
 
-/* 单轮状态机：自动接管 / 归还 */
-static void usb_msc_svc_poll(void)
+static void media_stop(void)
+{
+    s_media->deinit();
+}
+
+/* 介质就绪发布：若期间已被关闭，则不发布并返回 0 */
+static uint8_t media_ready_publish(void)
+{
+    uint8_t enabled;
+
+    os_svc_enter_critical();
+    enabled = s_enabled;
+    if (enabled) s_ready = 1u;
+    os_svc_exit_critical();
+    return enabled;
+}
+
+/* ================================================================
+ *  生命周期与模式
+ * ================================================================ */
+
+int usb_msc_svc_init(const usb_msc_media_t *media)
+{
+    if (os_svc_in_isr()) return ERR_WRONG_CONTEXT;
+    if (!media || !media->fs_drive || !media->init || !media->deinit ||
+        !media->capacity || !media->read || !media->write)
+        return ERR_PARAM;
+    if (s_initialized) return ERR_BUSY;
+
+    s_media = media;
+    s_enabled = 0u;
+    s_ready = 0u;
+    s_present = 0u;
+    s_ejected = 0u;
+    s_blocks = 0u;
+    s_block_size = 0u;
+    s_initialized = 1u;
+
+    LOG_I("MSC service ready (drive=%s)", media->fs_drive);
+    return ERR_OK;
+}
+
+int usb_msc_svc_set_enabled(uint8_t enabled)
+{
+    uint8_t target = enabled ? 1u : 0u;
+    int rc;
+
+    if (os_svc_in_isr()) return ERR_WRONG_CONTEXT;
+    if (!s_initialized) return ERR_NOT_READY;
+    if (target == s_enabled) return ERR_OK;
+
+    if (target) {
+        /* 先进入读卡器模式；卷任务随后通过 media_changed 识别并发布介质。
+           主机在识别完成前看到“无介质”，不会与本地挂载并发访问。 */
+        os_svc_enter_critical();
+        s_enabled = 1u;
+        s_ready = 0u;
+        s_present = 0u;
+        s_ejected = 0u;
+        os_svc_exit_critical();
+
+        /* 归一化卷状态：若上次恢复失败导致卷仍暂停，先恢复一次，
+           保证随后的 suspend 一定会产生 media_changed 回调。 */
+        (void)fs_vol_svc_resume(s_media->fs_drive);
+
+        rc = fs_vol_svc_suspend(s_media->fs_drive);
+        if (rc != ERR_OK) {
+            os_svc_enter_critical();
+            s_enabled = 0u;
+            os_svc_exit_critical();
+            LOG_E("suspend %s failed: %d", s_media->fs_drive, rc);
+            return rc;
+        }
+
+        LOG_I("reader enabled; waiting for media");
+        return ERR_OK;
+    }
+
+    /* 先撤销 USB 访问，再恢复本地卷；卷恢复过程会 deinit 介质。 */
+    os_svc_enter_critical();
+    s_enabled = 0u;
+    s_ready = 0u;
+    s_present = 0u;
+    s_ejected = 0u;
+    os_svc_exit_critical();
+
+    rc = fs_vol_svc_resume(s_media->fs_drive);
+    if (rc != ERR_OK) {
+        LOG_E("resume %s failed: %d", s_media->fs_drive, rc);
+    } else {
+        LOG_I("reader disabled; local volume resumed");
+    }
+    return rc;
+}
+
+int usb_msc_svc_get_enabled(uint8_t *enabled)
+{
+    if (!enabled) return ERR_PARAM;
+
+    *enabled = s_enabled ? 1u : 0u;
+    return ERR_OK;
+}
+
+int usb_msc_svc_is_ejected(void)
+{
+    return s_ejected ? 1 : 0;
+}
+
+/* ================================================================
+ *  介质状态回调（卷任务，持有卷表锁）
+ * ================================================================ */
+
+void usb_msc_svc_on_media_changed(uint8_t present, uint8_t suspended)
 {
     int rc;
 
-    if (!s_auto) return;
+    if (!s_initialized || !s_enabled || !suspended) return;
 
-    if (usb_device_host_on_bus() == ERR_OK) {
-        if (usb_msc_if_is_ejected()) {
-            /* 主机已弹出介质：立即归还；拔出线缆前保持“无介质” */
-            if (s_active) usb_msc_svc_release("ejected");
-            return;
-        }
-        if (s_active) return;
-        if (s_cooldown > 0u) {
-            s_cooldown--;
-            return;
-        }
-        rc = usb_msc_svc_takeover();
-        if (rc != ERR_OK) {
-            if (rc != ERR_NOT_READY) LOG_E("takeover failed: %d", rc);
-            s_cooldown = USB_MSC_SVC_RETRY_COOLDOWN;
-        }
-    } else {
-        if (s_active) usb_msc_svc_release("detached");
-        /* 总线断开：本次会话结束，下次接入重新接管 */
-        usb_msc_if_reset_eject();
+    present = present ? 1u : 0u;
+    if (present == s_present) return;
+
+    s_present = present;
+    media_ready_set(0u);
+
+    if (!present) {
+        media_stop();
+        LOG_I("media removed; USB reports no medium");
+        return;
     }
-}
 
-static void usb_msc_svc_task(void *arg)
-{
-    UNUSED(arg);
+    rc = media_start();
+    if (rc != ERR_OK) {
+        media_stop();
+        LOG_E("media init failed: %d", rc);
+        return;
+    }
 
-    for (;;) {
-        os_svc_task_delay(USB_MSC_SVC_POLL_MS);
-        usb_msc_svc_poll();
+    if (media_ready_publish()) {
+        LOG_I("media inserted; USB media ready");
+    } else {
+        /* 识别期间用户已关闭读卡器：撤销刚识别的介质，卷恢复会再次 deinit。 */
+        media_stop();
+        LOG_I("reader disabled during media init");
     }
 }
 
 /* ================================================================
- *  生命周期
+ *  USB 存储适配层查询（USB 中断上下文）
  * ================================================================ */
 
-/* 初始化：启动主机接入监测任务（自动接管默认关闭，经 usb_msc_svc_start 开启） */
-int usb_msc_svc_init(void)
+int usb_msc_svc_media_ready(void)
 {
-    os_task_handle_t task;
-
-    if (s_initialized) return ERR_BUSY;
-
-    task = os_svc_task_create("usb_msc_svc", usb_msc_svc_task, NULL,
-                              256, OS_PRIO_NORMAL);
-    if (!task) {
-        LOG_E("usb_msc_svc task create failed");
-        return ERR_NO_MEM;
-    }
-
-    s_initialized = 1u;
-    LOG_I("MSC service started (auto attach off)");
-    return ERR_OK;
+    return (s_initialized && s_ready && !s_ejected) ? 1 : 0;
 }
 
-/* 恢复 MSC 自动接管（USB 连接常驻，主机无需重新枚举） */
-int usb_msc_svc_start(void)
+int usb_msc_svc_media_capacity(uint32_t *blocks, uint16_t *block_size)
 {
-    if (!s_initialized) return ERR_NOT_READY;
-    if (s_auto) return ERR_BUSY;
+    if (!blocks || !block_size || !usb_msc_svc_media_ready()) return -1;
 
-    s_cooldown = 0u;
-    usb_msc_if_reset_eject();
-    s_auto     = 1u;
-
-    LOG_I("MSC auto mode enabled");
-    return ERR_OK;
+    *blocks = s_blocks;
+    *block_size = s_block_size;
+    return 0;
 }
 
-/* 关闭 MSC 自动接管：归还介质（USB 连接保持可用） */
-int usb_msc_svc_stop(void)
+int usb_msc_svc_media_read(uint8_t *buf, uint32_t lba, uint32_t blocks)
 {
-    if (!s_initialized) return ERR_NOT_READY;
-    if (!s_auto) return ERR_BUSY;
+    if (!buf || !usb_msc_svc_media_ready()) return -1;
+    if (blocks == 0u) return 0;
+    if (lba >= s_blocks || blocks > s_blocks - lba) return -1;
 
-    s_auto = 0u;
-
-    if (s_active) usb_msc_svc_release("disabled");
-    usb_msc_if_reset_eject();
-
-    LOG_I("MSC auto mode disabled");
-    return ERR_OK;
+    return (s_media->read(buf, lba, blocks) == ERR_OK) ? 0 : -1;
 }
 
-/* 查询：USB 主机是否正在独占介质 */
-int usb_msc_svc_get_active(uint8_t *out_active)
+int usb_msc_svc_media_write(const uint8_t *buf, uint32_t lba, uint32_t blocks)
 {
-    if (!out_active) return ERR_PARAM;
+    if (!buf || !usb_msc_svc_media_ready()) return -1;
+    if (blocks == 0u) return 0;
+    if (lba >= s_blocks || blocks > s_blocks - lba) return -1;
 
-    *out_active = s_active ? 1u : 0u;
-    return ERR_OK;
+    return (s_media->write(buf, lba, blocks) == ERR_OK) ? 0 : -1;
 }
 
-/* 查询：自动模式是否开启 */
-int usb_msc_svc_get_enabled(uint8_t *out_enabled)
-{
-    if (!out_enabled) return ERR_PARAM;
+/* ================================================================
+ *  MSC 类弱回调（USB 中断上下文）
+ * ================================================================ */
 
-    *out_enabled = s_auto ? 1u : 0u;
-    return ERR_OK;
+/* 对应 usbd_msc.h 中的弱声明；此处提供强定义。 */
+void USBD_MSC_MediaEjectCallback(uint8_t lun);
+
+/* 主机弹出：只锁存状态，不在中断内操作 SD/卷/日志。 */
+void USBD_MSC_MediaEjectCallback(uint8_t lun)
+{
+    if (lun != 0u) return;
+    s_ejected = 1u;
 }
 
 #endif /* APP_USB_MSC_EN */

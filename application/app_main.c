@@ -136,11 +136,53 @@ static flash_internal_t s_flash0;
 
 #if APP_SD0_DEV_EN
 #include "sd_sdio.h"
+#include "bsp_sdio.h"
 static sd_sdio_t s_sd0;
 
 static int sd_vol_init(void)       { return sd_dev_init(&s_sd0.base); }
 static void sd_vol_deinit(void)    { sd_dev_deinit(&s_sd0.base); }
 static int sd_vol_available(void)  { return sd_dev_is_available(&s_sd0.base); }
+
+#if APP_USB_MSC_EN
+#define APP_USB_MSC_IO_TIMEOUT_MS  500u
+
+/* USB MSC 介质适配：init/deinit/capacity 在任务上下文，
+   read/write 运行在 USB 中断上下文，必须使用独占轮询接口。 */
+static int sd_usb_media_init(void) { return sd_dev_init(&s_sd0.base); }
+static void sd_usb_media_deinit(void) { sd_dev_deinit(&s_sd0.base); }
+
+static int sd_usb_media_capacity(uint32_t *blocks, uint16_t *block_size)
+{
+    if (blocks == NULL || block_size == NULL) return ERR_PARAM;
+    if (s_sd0.base.info.block_count == 0u || s_sd0.base.info.block_size == 0u)
+        return ERR_NOT_READY;
+
+    *blocks = s_sd0.base.info.block_count;
+    *block_size = (uint16_t)s_sd0.base.info.block_size;
+    return ERR_OK;
+}
+
+static int sd_usb_media_read(uint8_t *buf, uint32_t lba, uint32_t blocks)
+{
+    return bsp_sdio_read_blocks_polling(BOARD_SD_0_SDIO_CH, buf, lba, blocks,
+                                        APP_USB_MSC_IO_TIMEOUT_MS);
+}
+
+static int sd_usb_media_write(const uint8_t *buf, uint32_t lba, uint32_t blocks)
+{
+    return bsp_sdio_write_blocks_polling(BOARD_SD_0_SDIO_CH, buf, lba, blocks,
+                                         APP_USB_MSC_IO_TIMEOUT_MS);
+}
+
+static const usb_msc_media_t s_sd_usb_media = {
+    .fs_drive = APP_SD0_DRIVE,
+    .init     = sd_usb_media_init,
+    .deinit   = sd_usb_media_deinit,
+    .capacity = sd_usb_media_capacity,
+    .read     = sd_usb_media_read,
+    .write    = sd_usb_media_write,
+};
+#endif
 
 static const fs_vol_dev_t s_sd0_vol = {
     .drive = APP_SD0_DRIVE,
@@ -148,6 +190,9 @@ static const fs_vol_dev_t s_sd0_vol = {
     .deinit = sd_vol_deinit,
     .is_available = sd_vol_available,
     .hotplug = APP_SD0_HOTPLUG_EN,
+#if APP_USB_MSC_EN
+    .media_changed = usb_msc_svc_on_media_changed,
+#endif
 };
 #endif
 
@@ -211,10 +256,6 @@ static void app_main_task(void *arg)
 #if APP_USB_EN
     /* USB 在日志之前启动；初始化过程不输出普通日志，结果在此统一报告。 */
     app_boot_result("USB init", usb_ret);
-#if APP_USB_MSC_EN
-    if (usb_ret == ERR_OK)
-        app_boot_result("USB MSC init", usb_msc_svc_init());
-#endif
 #if APP_LOG_USB_CDC_EN
     if (usb_ret == ERR_OK) {
         if (usb_wait_ret == ERR_TIMEOUT)
@@ -264,9 +305,10 @@ static void app_main_task(void *arg)
                     APP_FLASH0_DEV_NAME, APP_FLASH0_KV_BASE, APP_FLASH0_KV_SIZE));
 #endif
 #if APP_SD0_DEV_EN
-    if (app_boot_result("SD create", sd_sdio_create(&s_sd0, APP_SD0_DEV_NAME,
-                        BOARD_SD_0_SDIO_CH, BOARD_SD_0_GPIO_CD_IDX)) == ERR_OK)
-        app_boot_result("SD volume register", fs_vol_svc_register(&s_sd0_vol));
+    int sd_ret = app_boot_result("SD create", sd_sdio_create(&s_sd0, APP_SD0_DEV_NAME,
+                        BOARD_SD_0_SDIO_CH, BOARD_SD_0_GPIO_CD_IDX));
+    if (sd_ret == ERR_OK)
+        sd_ret = app_boot_result("SD volume register", fs_vol_svc_register(&s_sd0_vol));
 #endif
 
 #if APP_PLAYER_EN
@@ -282,7 +324,13 @@ static void app_main_task(void *arg)
     }
 #endif
 #if APP_SD0_DEV_EN
-    app_boot_result("FS volume init", fs_vol_svc_init());
+    int fs_ret = app_boot_result("FS volume init", fs_vol_svc_init());
+#if APP_USB_MSC_EN
+    if (usb_ret == ERR_OK && sd_ret == ERR_OK && fs_ret == ERR_OK)
+        app_boot_result("USB MSC service init", usb_msc_svc_init(&s_sd_usb_media));
+#else
+    (void)fs_ret;
+#endif
 #endif
 #if APP_SENSOR_SERVICE_EN
     int sensor_ret = app_boot_result("sensor service init", sensor_svc_init());

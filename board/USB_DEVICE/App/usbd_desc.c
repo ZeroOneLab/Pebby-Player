@@ -1,6 +1,6 @@
 /**
  * @file    usbd_desc.c
- * @brief   FS CDC 设备描述符。VID/PID 为 ST 示例开发标识，非本产品的量产授权。
+ * @brief   FS CDC/MSC 设备描述符。VID/PID 为 ST 示例开发标识，非本产品的量产授权。
  */
 #include "app_config.h"
 #if APP_USB_EN
@@ -13,14 +13,27 @@
 #define USBD_PID                   0x5740u
 #define USBD_LANGID_STRING         0x0409u
 #define USBD_MANUFACTURER_STRING   "Pebby"
-#define USBD_PRODUCT_STRING        APP_PRODUCT_MODEL " CDC"
-#define USBD_CONFIGURATION_STRING  "CDC"
-#define USBD_INTERFACE_STRING      "CDC ACM"
+#ifdef USE_USBD_COMPOSITE
+#define USBD_FUNCTION_STRING       "CDC + SD Reader"
+#elif APP_USB_VCP_EN
+#define USBD_FUNCTION_STRING       "CDC ACM"
+#else
+#define USBD_FUNCTION_STRING       "SD Reader"
+#endif
+#define USBD_PRODUCT_STRING        APP_PRODUCT_MODEL " " USBD_FUNCTION_STRING
+#define USBD_CONFIGURATION_STRING  USBD_FUNCTION_STRING
+#define USBD_INTERFACE_STRING      USBD_FUNCTION_STRING
 
 static uint8_t s_device_desc[USB_LEN_DEV_DESC] = {
     USB_LEN_DEV_DESC, USB_DESC_TYPE_DEVICE,
     0x00u, 0x02u,                 /* USB 2.0 */
-    0x02u, 0x02u, 0x00u,         /* CDC ACM，单功能、两个接口 */
+#ifdef USE_USBD_COMPOSITE
+    0xefu, 0x02u, 0x01u,         /* IAD 复合设备 */
+#elif APP_USB_VCP_EN
+    0x02u, 0x02u, 0x00u,
+#else
+    0x00u, 0x00u, 0x00u,         /* 类由接口描述符声明 */
+#endif
     USB_MAX_EP0_SIZE,
     LOBYTE(USBD_VID), HIBYTE(USBD_VID),
     LOBYTE(USBD_PID), HIBYTE(USBD_PID),

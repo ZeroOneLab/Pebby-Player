@@ -1,6 +1,6 @@
 /**
  * @file    usbd_conf.h
- * @brief   ST USB Device v2.11.6 配置；仅启用 FS CDC，沿用现有 HAL 与时基。
+ * @brief   ST USB Device v2.11.6 FS CDC/MSC 配置，沿用现有 HAL 与时基。
  * @note    上游 Core/Class 保持原样；许可证见组件根目录 LICENSE.md。
  */
 #ifndef USBD_CONF_H
@@ -8,10 +8,27 @@
 #include <stdint.h>
 #include <string.h>
 #include "stm32f4xx_hal.h"
+#include "app_config.h"
 
-#define USBD_MAX_NUM_INTERFACES       2U
-#define USBD_MAX_NUM_CONFIGURATION    1U
+#if APP_USB_VCP_EN && APP_USB_MSC_EN
+#define USE_USBD_COMPOSITE
+#define USBD_MAX_SUPPORTED_CLASS      2U
+#define USBD_MAX_NUM_INTERFACES       3U
+#define USBD_CMPSIT_ACTIVATE_CDC      1U
+#define USBD_CMPSIT_ACTIVATE_MSC      1U
+#define USBD_COMPOSITE_USE_IAD        1U
+#define USBD_CMPST_MAX_CONFDESC_SZ    128U
+#else
 #define USBD_MAX_SUPPORTED_CLASS      1U
+#define USBD_MAX_NUM_INTERFACES       (APP_USB_VCP_EN ? 2U : 1U)
+#endif
+#define USB_CDC_CLASS_ID              0U
+#define USB_MSC_CLASS_ID              (APP_USB_VCP_EN ? 1U : 0U)
+#define MSC_EPIN_ADDR                 0x83U
+#define MSC_EPOUT_ADDR                0x03U
+#define MSC_BOT_MAX_LUN               0U
+#define MSC_MEDIA_PACKET              512U
+#define USBD_MAX_NUM_CONFIGURATION    1U
 #define USBD_MAX_STR_DESC_SIZ         128U
 /* 电池可独立供电；不能据此假定已完成 VBUS 接入合规验证。 */
 #define USBD_SELF_POWERED             1U
@@ -28,7 +45,7 @@
 #define USBD_CDC_TX_BUFFER_SIZE       256U
 #define USBD_CDC_RX_BUFFER_SIZE       256U
 
-/* 单 CDC 类的静态内存池；枚举发生在 ISR，不使用 RTOS/C 堆。 */
+/* 类静态内存池；枚举发生在 ISR，不使用 RTOS/C 堆。 */
 void *usb_device_static_alloc(uint32_t size);
 void usb_device_static_free(void *ptr);
 #define USBD_malloc usb_device_static_alloc

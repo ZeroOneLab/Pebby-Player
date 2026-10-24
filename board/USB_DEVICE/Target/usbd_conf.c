@@ -1,30 +1,59 @@
 /**
  * @file    usbd_conf.c
  * @brief   ST USB Device 与 STM32F4 HAL PCD 的 LL/中断适配。
- * @note    不切系统时钟、不进睡眠、不在 ISR 输出日志。FS FIFO 共使用 256 words。
+ * @note    不切系统时钟、不进睡眠、不在 ISR 输出日志。双功能 FS FIFO 使用 288 words。
  */
 #include "app_config.h"
 #if APP_USB_EN
 #include "usb_device.h"
 #include "usbd_cdc_if.h"
 #include "bsp_usb.h"
+#if APP_USB_MSC_EN
+#include "usbd_msc.h"
+#endif
 
 static PCD_HandleTypeDef s_pcd;
 static uint8_t s_hw_prepared;
 static uint8_t s_pcd_initialized;
-static uint8_t s_pool_used;
-static uint32_t s_class_pool[(sizeof(USBD_CDC_HandleTypeDef) + 3u) / 4u];
+#if APP_USB_VCP_EN
+static uint8_t s_cdc_pool_used;
+static USBD_CDC_HandleTypeDef s_cdc_pool;
+#endif
+#if APP_USB_MSC_EN
+static uint8_t s_msc_pool_used;
+static USBD_MSC_BOT_HandleTypeDef s_msc_pool;
+#endif
+#if APP_USB_VCP_EN && APP_USB_MSC_EN
+/* ST 分配回调只提供大小；升级类结构后仍须能区分两个静态池。 */
+typedef char usb_class_pool_sizes_differ[
+    sizeof(USBD_CDC_HandleTypeDef) != sizeof(USBD_MSC_BOT_HandleTypeDef) ? 1 : -1];
+#endif
 
 void *usb_device_static_alloc(uint32_t size)
 {
-    if (s_pool_used || size > sizeof(s_class_pool)) return NULL;
-    s_pool_used = 1u;
-    return s_class_pool;
+#if APP_USB_VCP_EN
+    if (size == sizeof(s_cdc_pool) && !s_cdc_pool_used) {
+        s_cdc_pool_used = 1u;
+        return &s_cdc_pool;
+    }
+#endif
+#if APP_USB_MSC_EN
+    if (size == sizeof(s_msc_pool) && !s_msc_pool_used) {
+        s_msc_pool_used = 1u;
+        return &s_msc_pool;
+    }
+#endif
+    return NULL;
 }
 
 void usb_device_static_free(void *ptr)
 {
-    if (ptr == s_class_pool) s_pool_used = 0u;
+#if APP_USB_VCP_EN
+    if (ptr == &s_cdc_pool) s_cdc_pool_used = 0u;
+#endif
+#if APP_USB_MSC_EN
+    if (ptr == &s_msc_pool) s_msc_pool_used = 0u;
+#endif
 }
 
 static USBD_StatusTypeDef usb_ll_result(HAL_StatusTypeDef ret)
@@ -57,12 +86,15 @@ USBD_StatusTypeDef USBD_LL_Init(USBD_HandleTypeDef *pdev)
     s_hw_prepared = 1u;
     if (HAL_PCD_Init(&s_pcd) != HAL_OK) return USBD_FAIL;
     s_pcd_initialized = 1u;
-    /* RX=128、EP0 IN=64、CDC bulk IN=48、notification IN=16。 */
+    /* RX=128、EP0 IN=64、CDC bulk IN=48、notification IN=16、MSC IN=32。 */
     if (HAL_PCDEx_SetRxFiFo(&s_pcd, 128u) != HAL_OK ||
         HAL_PCDEx_SetTxFiFo(&s_pcd, 0u, 64u) != HAL_OK ||
         HAL_PCDEx_SetTxFiFo(&s_pcd, 1u, 48u) != HAL_OK ||
         HAL_PCDEx_SetTxFiFo(&s_pcd, 2u, 16u) != HAL_OK)
         return USBD_FAIL;
+#if APP_USB_MSC_EN
+    if (HAL_PCDEx_SetTxFiFo(&s_pcd, 3u, 32u) != HAL_OK) return USBD_FAIL;
+#endif
     return USBD_OK;
 }
 
@@ -78,7 +110,12 @@ USBD_StatusTypeDef USBD_LL_DeInit(USBD_HandleTypeDef *pdev)
     }
     s_pcd_initialized = 0u;
     s_hw_prepared = 0u;
-    s_pool_used = 0u;
+#if APP_USB_VCP_EN
+    s_cdc_pool_used = 0u;
+#endif
+#if APP_USB_MSC_EN
+    s_msc_pool_used = 0u;
+#endif
     return ret == HAL_OK ? USBD_OK : USBD_FAIL;
 }
 
@@ -178,7 +215,9 @@ void HAL_PCD_SuspendCallback(PCD_HandleTypeDef *hpcd)
 void HAL_PCD_ResumeCallback(PCD_HandleTypeDef *hpcd)
 {
     (void)USBD_LL_Resume(hpcd->pData);
+#if APP_USB_VCP_EN
     usb_cdc_if_bus_resume();
+#endif
 }
 void HAL_PCD_ConnectCallback(PCD_HandleTypeDef *hpcd)
 {

@@ -42,18 +42,11 @@ extern char g_app_storage_flash_size[16]; /**< 闪存容量（如 "8MB"） */
 extern uint8_t g_app_storage_usb_on;   /**< U 盘模式开关：0=关（默认）/ 1=开 */
 
 /**
- * @brief   U 盘模式勾选变化——按开关启停 USB 自动接管
+ * @brief   读卡器勾选变化——调用 MSC 服务启停，并回读实际状态
  * @param   无
  * @retval  无
  */
 void app_storage_set_usb_mode(void);
-
-/**
- * @brief   U 盘模式状态同步——从 MSC 服务读取实际状态
- * @param   无
- * @retval  无
- */
-void app_storage_usb_sync(void);
 
 /* ================================================================
  *  回调（供菜单表取地址）
