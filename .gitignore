@@ -20,3 +20,6 @@ build/host-tools/
 
 # Python bytecode from local regression scripts
 __pycache__/
+
+# Local isolated environment, installer cache and reports for the LRC helper
+tools/.lrc-env/
