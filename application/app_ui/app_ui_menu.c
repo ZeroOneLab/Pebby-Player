@@ -276,120 +276,327 @@ menu_t m_music = {
     .fatherMenu = &m_main,
     .subMenu = &m_music_browse,
     .nextMenu = &m_storage,
-    .titel = { .str_zh_CN = "音乐播放器", .str_en_US = "Music Player" },
-    .discribe = { .str_zh_CN = "2.音乐播放器", .str_en_US = "2.Music Player" },
+    .titel =
+        {
+            .str_zh_CN = "音乐播放器",
+            .str_en_US = "Music Player",
+        },
+    .discribe =
+        {
+            .str_zh_CN = "2.音乐播放器",
+            .str_en_US = "2.Music Player",
+        },
     .menuType = mList,
 };
 
 menu_t m_music_browse = {
     .fatherMenu = &m_music,
     .subMenu = APP_STORAGE_FB_ROOT,
-    .nextMenu = &m_music_settings,
-    .titel = { .str_zh_CN = "音乐文件", .str_en_US = "Music Files" },
-    .discribe = { .str_zh_CN = "1.音乐文件", .str_en_US = "1.Music Files" },
+    .nextMenu = &m_music_now_playing,
+    .titel =
+        {
+            .str_zh_CN = "音乐文件",
+            .str_en_US = "Music Files",
+        },
+    .discribe =
+        {
+            .str_zh_CN = "1.音乐文件",
+            .str_en_US = "1.Music Files",
+        },
     .menuType = mList,
-    .menuPar.mList_Par = {
-        .begin_fun = app_player_ui_browser_begin,
-        .loop_fun = app_player_ui_browser_loop,
-        .quit_fun = app_player_ui_browser_quit,
-    },
+    .menuPar.mList_Par =
+        {
+            .begin_fun = app_player_ui_browser_begin,
+            .loop_fun = app_player_ui_browser_loop,
+            .quit_fun = app_player_ui_browser_quit,
+        },
+};
+
+menu_t m_music_now_playing = {
+    .fatherMenu = &m_music,
+    .nextMenu = &m_music_settings,
+    .titel =
+        {
+            .str_zh_CN = "正在播放",
+            .str_en_US = "Now Playing",
+        },
+    .discribe =
+        {
+            .str_zh_CN = "2.正在播放",
+            .str_en_US = "2.Now Playing",
+        },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par =
+        {
+            .Press_func = app_player_ui_now_playing,
+        },
+};
+
+menu_t m_music_stop = {
+    .fatherMenu = &m_music,
+    .titel =
+        {
+            .str_zh_CN = "停止播放",
+            .str_en_US = "Stop Playback",
+        },
+    .discribe =
+        {
+            .str_zh_CN = "4.停止播放",
+            .str_en_US = "4.Stop Playback",
+        },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par =
+        {
+            .Press_func = app_player_ui_stop,
+        },
 };
 
 menu_t m_music_settings = {
     .fatherMenu = &m_music,
     .subMenu = &m_music_mode,
-    .titel = { .str_zh_CN = "音乐设置", .str_en_US = "Music Settings" },
-    .discribe = { .str_zh_CN = "2.音乐设置", .str_en_US = "2.Music Settings" },
+    .nextMenu = &m_music_stop,
+    .titel =
+        {
+            .str_zh_CN = "音乐设置",
+            .str_en_US = "Music Settings",
+        },
+    .discribe =
+        {
+            .str_zh_CN = "3.音乐设置",
+            .str_en_US = "3.Music Settings",
+        },
     .menuType = mList,
-    .menuPar.mList_Par = {
-        .begin_fun = app_player_ui_settings_begin,
-        .quit_fun = app_player_ui_settings_save,
-    },
+    .menuPar.mList_Par =
+        {
+            .begin_fun = app_player_ui_settings_begin,
+            .quit_fun = app_player_ui_settings_save,
+        },
 };
 
 menu_t m_music_mode = {
     .fatherMenu = &m_music_settings,
     .subMenu = &m_music_mode_sequence,
     .nextMenu = &m_music_volume,
-    .titel = { .str_zh_CN = "播放模式", .str_en_US = "Play Mode" },
-    .discribe = { .str_zh_CN = "1.播放模式", .str_en_US = "1.Play Mode" },
+    .titel =
+        {
+            .str_zh_CN = "播放模式",
+            .str_en_US = "Play Mode",
+        },
+    .discribe =
+        {
+            .str_zh_CN = "1.播放模式",
+            .str_en_US = "1.Play Mode",
+        },
     .menuType = mList,
-    .menuPar.mList_Par = { .begin_fun = app_player_ui_settings_begin },
+    .menuPar.mList_Par =
+        {
+            .begin_fun = app_player_ui_settings_begin,
+        },
 };
 
 menu_t m_music_mode_sequence = {
     .fatherMenu = &m_music_mode,
     .nextMenu = &m_music_mode_directory,
-    .titel = { .str_zh_CN = "顺序播放", .str_en_US = "Sequential" },
-    .discribe = { .str_zh_CN = "1.顺序播放", .str_en_US = "1.Sequential" },
+    .titel =
+        {
+            .str_zh_CN = "顺序播放",
+            .str_en_US = "Sequential",
+        },
+    .discribe =
+        {
+            .str_zh_CN = "1.顺序播放",
+            .str_en_US = "1.Sequential",
+        },
     .menuType = wCheckBox,
-    .menuPar.wCheckBox_Par = {
-        .pstr = &g_app_player_mode_selected[APP_PLAYER_MODE_SEQUENCE],
-        .Change_Value = app_player_ui_mode_change,
-    },
+    .menuPar.wCheckBox_Par =
+        {
+            .pstr = &g_app_player_mode_selected[APP_PLAYER_MODE_SEQUENCE],
+            .Change_Value = app_player_ui_mode_change,
+        },
 };
 
 menu_t m_music_mode_directory = {
     .fatherMenu = &m_music_mode,
     .nextMenu = &m_music_mode_single,
-    .titel = { .str_zh_CN = "目录循环", .str_en_US = "Directory Loop" },
-    .discribe = { .str_zh_CN = "2.目录循环", .str_en_US = "2.Directory Loop" },
+    .titel =
+        {
+            .str_zh_CN = "目录循环",
+            .str_en_US = "Directory Loop",
+        },
+    .discribe =
+        {
+            .str_zh_CN = "2.目录循环",
+            .str_en_US = "2.Directory Loop",
+        },
     .menuType = wCheckBox,
-    .menuPar.wCheckBox_Par = {
-        .pstr = &g_app_player_mode_selected[APP_PLAYER_MODE_DIRECTORY_LOOP],
-        .Change_Value = app_player_ui_mode_change,
-    },
+    .menuPar.wCheckBox_Par =
+        {
+            .pstr = &g_app_player_mode_selected[APP_PLAYER_MODE_DIRECTORY_LOOP],
+            .Change_Value = app_player_ui_mode_change,
+        },
 };
 
 menu_t m_music_mode_single = {
     .fatherMenu = &m_music_mode,
     .nextMenu = &m_music_mode_random,
-    .titel = { .str_zh_CN = "单曲循环", .str_en_US = "Repeat One" },
-    .discribe = { .str_zh_CN = "3.单曲循环", .str_en_US = "3.Repeat One" },
+    .titel =
+        {
+            .str_zh_CN = "单曲循环",
+            .str_en_US = "Repeat One",
+        },
+    .discribe =
+        {
+            .str_zh_CN = "3.单曲循环",
+            .str_en_US = "3.Repeat One",
+        },
     .menuType = wCheckBox,
-    .menuPar.wCheckBox_Par = {
-        .pstr = &g_app_player_mode_selected[APP_PLAYER_MODE_SINGLE_LOOP],
-        .Change_Value = app_player_ui_mode_change,
-    },
+    .menuPar.wCheckBox_Par =
+        {
+            .pstr = &g_app_player_mode_selected[APP_PLAYER_MODE_SINGLE_LOOP],
+            .Change_Value = app_player_ui_mode_change,
+        },
 };
 
 menu_t m_music_mode_random = {
     .fatherMenu = &m_music_mode,
-    .titel = { .str_zh_CN = "随机播放", .str_en_US = "Random" },
-    .discribe = { .str_zh_CN = "4.随机播放", .str_en_US = "4.Random" },
+    .titel =
+        {
+            .str_zh_CN = "随机播放",
+            .str_en_US = "Random",
+        },
+    .discribe =
+        {
+            .str_zh_CN = "4.随机播放",
+            .str_en_US = "4.Random",
+        },
     .menuType = wCheckBox,
-    .menuPar.wCheckBox_Par = {
-        .pstr = &g_app_player_mode_selected[APP_PLAYER_MODE_RANDOM],
-        .Change_Value = app_player_ui_mode_change,
-    },
+    .menuPar.wCheckBox_Par =
+        {
+            .pstr = &g_app_player_mode_selected[APP_PLAYER_MODE_RANDOM],
+            .Change_Value = app_player_ui_mode_change,
+        },
 };
 
 menu_t m_music_volume = {
     .fatherMenu = &m_music_settings,
-    .titel = { .str_zh_CN = "音量", .str_en_US = "Volume" },
-    .discribe = { .str_zh_CN = "2.音量", .str_en_US = "2.Volume" },
+    .nextMenu = &m_music_timer,
+    .titel =
+        {
+            .str_zh_CN = "音量",
+            .str_en_US = "Volume",
+        },
+    .discribe =
+        {
+            .str_zh_CN = "2.音量",
+            .str_en_US = "2.Volume",
+        },
     .menuType = wSlider,
-    .menuPar.wSliderTip_Par = {
-        .min = 0,
-        .max = AUDIO_DEV_VOLUME_MAX,
-        .pvalue = &g_app_player_volume,
-        .Change_Value_func = app_player_ui_volume_change,
-        .End_tip_func = app_player_ui_settings_save,
-        .tip_string = { .str_zh_CN = "音量", .str_en_US = "Volume" },
-    },
+    .menuPar.wSliderTip_Par =
+        {
+            .min = 0,
+            .max = AUDIO_DEV_VOLUME_MAX,
+            .pvalue = &g_app_player_volume,
+            .Change_Value_func = app_player_ui_volume_change,
+            .End_tip_func = app_player_ui_settings_save,
+            .tip_string =
+                {
+                    .str_zh_CN = "音量",
+                    .str_en_US = "Volume",
+                },
+        },
+};
+
+menu_t m_music_timer = {
+    .fatherMenu = &m_music_settings,
+    .subMenu = &m_music_timer_remaining,
+    .titel =
+        {
+            .str_zh_CN = "定时停止",
+            .str_en_US = "Sleep Timer",
+        },
+    .discribe =
+        {
+            .str_zh_CN = "3.定时停止",
+            .str_en_US = "3.Sleep Timer",
+        },
+    .menuType = mList,
+    .menuPar.mList_Par =
+        {
+            .begin_fun = app_player_ui_timer_begin,
+            .loop_fun = app_player_ui_timer_loop,
+        },
+};
+
+menu_t m_music_timer_remaining = {
+    .fatherMenu = &m_music_timer,
+    .nextMenu = &m_music_timer_finish,
+    .titel =
+        {
+            .str_zh_CN = "剩余分钟",
+            .str_en_US = "Remaining Minutes",
+        },
+    .discribe =
+        {
+            .str_zh_CN = "1.剩余分钟",
+            .str_en_US = "1.Remaining Minutes",
+        },
+    .menuType = wSlider,
+    .menuPar.wSliderTip_Par =
+        {
+            .min = 0,
+            .max = APP_PLAYER_TIMER_MAX_MINUTES,
+            .pvalue = &g_app_player_timer_minutes,
+            .Push_tip_func = app_player_ui_timer_edit_begin,
+            .Change_Value_func = app_player_ui_timer_edit_change,
+            .End_tip_func = app_player_ui_timer_edit_save,
+            .tip_string =
+                {
+                    .str_zh_CN = "分钟(0关闭)",
+                    .str_en_US = "Minutes (0=off)",
+                },
+        },
+};
+
+menu_t m_music_timer_finish = {
+    .fatherMenu = &m_music_timer,
+    .titel =
+        {
+            .str_zh_CN = "到时播完本曲",
+            .str_en_US = "Finish Current Song",
+        },
+    .discribe =
+        {
+            .str_zh_CN = "2.到时播完本曲",
+            .str_en_US = "2.Finish Current Song",
+        },
+    .menuType = wCheckBox,
+    .menuPar.wCheckBox_Par =
+        {
+            .pstr = &g_app_player_finish_track,
+            .Change_Value = app_player_ui_finish_track_change,
+        },
 };
 
 menu_t m_music_play = {
     .fatherMenu = &m_music_browse,
-    .titel = { .str_zh_CN = "", .str_en_US = "" },
-    .discribe = { .str_zh_CN = "", .str_en_US = "" },
+    .titel =
+        {
+            .str_zh_CN = "",
+            .str_en_US = "",
+        },
+    .discribe =
+        {
+            .str_zh_CN = "",
+            .str_en_US = "",
+        },
     .menuType = mPorgram,
-    .menuPar.mPorgram_Par = {
-        .begin_fun = app_player_ui_play_begin,
-        .loop_fun = app_player_ui_play_loop,
-        .quit_fun = app_player_ui_play_quit,
-        .refresh_fun = app_player_ui_play_refresh,
-    },
+    .menuPar.mPorgram_Par =
+        {
+            .begin_fun = app_player_ui_play_begin,
+            .loop_fun = app_player_ui_play_loop,
+            .quit_fun = app_player_ui_play_quit,
+            .refresh_fun = app_player_ui_play_refresh,
+        },
 };
 #endif /* APP_PLAYER_EN */
 
@@ -907,10 +1114,6 @@ menu_t m_sys_reboot = {
         {
             .Press_func = &app_sys_reboot, // 按下执行一次：软件复位
             .Value_string = 0x00,          // 末尾显示的值
-            .Tip_string =
-                {
-                    .str_zh_CN = "重启中...",   // 中文描述
-                    .str_en_US = "Rebooting...", // 英文描述
-                },
+
         },
 };

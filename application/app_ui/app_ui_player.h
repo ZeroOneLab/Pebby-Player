@@ -10,6 +10,32 @@
 extern uint8_t g_app_player_mode_selected[APP_PLAYER_MODE_COUNT];
 extern int16_t g_app_player_volume;
 
+extern int16_t g_app_player_timer_minutes;
+extern uint8_t g_app_player_finish_track;
+
+/** @brief 同步一次性剩余分钟与到期状态，不重置计时。 */
+void app_player_ui_timer_begin(void);
+
+/** @brief 定时菜单周期同步；滑条编辑期间保留编辑值。 */
+void app_player_ui_timer_loop(void);
+
+/** @brief 打开剩余分钟滑条，仅确认实际修改后才重设计时。 */
+void app_player_ui_timer_edit_begin(void);
+void app_player_ui_timer_edit_change(void);
+void app_player_ui_timer_edit_save(void);
+
+/** @brief 修改到期策略，不重置剩余时间。 */
+void app_player_ui_finish_track_change(void);
+
+/** @return 1 已停止；0 会话仍占用并提示用户手动停止。不提交停止请求。 */
+uint8_t app_player_ui_require_stopped(void);
+
+/** @brief 返回当前播放页面；无会话时只提示，不启动播放。 */
+void app_player_ui_now_playing(void);
+
+/** @brief 音乐菜单显式停止播放并取消一次性定时，清理由音频任务完成。 */
+void app_player_ui_stop(void);
+
 /**
  * @brief   进入音乐设置时同步控件与播放器状态
  * @param   无
@@ -74,7 +100,7 @@ void app_player_ui_play_begin(void);
 void app_player_ui_play_loop(void);
 
 /**
- * @brief   请求停止并清理播放页面
+ * @brief   仅清理播放页面，保留播放会话和定时
  * @param   无
  * @retval  无
  */

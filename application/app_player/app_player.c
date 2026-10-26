@@ -30,6 +30,7 @@ typedef struct {
     volatile uint8_t removed;  /**< 介质移除请求 */
 } player_source_t;
 
+static char s_pending_path[PLAYER_PATH_LEN];     /**< 旧会话释放后切换的歌曲 */
 static player_source_t s_source;                 /**< 文件数据源 */
 static app_player_snapshot_t s_snapshot;          /**< 业务状态副本 */
 static audio_dev_base_t *s_dev;                   /**< 注入的输出设备 */
@@ -43,7 +44,35 @@ static uint32_t s_random = 0x6D2B79F5u;          /**< 仅解码任务使用的�
 static os_mutex_handle_t s_snapshot_mutex;       /**< 任务间保护业务状态 */
 static uint8_t s_initialized;                     /**< 业务模块已初始化 */
 
+/* 一次性定时；开始播放后按实际经过时间计时，换歌不重置。 */
+static struct {
+    uint32_t start_ms;
+    uint16_t minutes;
+    uint8_t running;
+    uint8_t finish_track;
+} s_stop_timer;
+
 static void player_audio_event(audio_event_t event, int value);
+
+/* 调用方持有快照锁；无符号差值兼容 tick 回绕。 */
+static uint8_t player_timer_expired(void)
+{
+    return s_stop_timer.running && s_stop_timer.minutes &&
+        (uint32_t)(os_svc_get_tick_ms() - s_stop_timer.start_ms) >=
+        (uint32_t)s_stop_timer.minutes * 60000u;
+}
+
+/* 调用方持锁；停止也覆盖切歌扫描与请求提交之间的间隙。 */
+static void player_stop_locked(void)
+{
+    s_stop_timer.minutes = 0u;
+    s_stop_timer.running = 0u;
+    s_cancel = 1u;
+    s_pending_path[0] = '\0';
+    s_direction = 0;
+    s_snapshot.state = APP_PLAYER_STOPPING;
+    audio_svc_stop();
+}
 
 /* 产品当前启用的格式集中登记，切歌与首次播放共用同一判断。 */
 static audio_format_t player_format(const char *path)
@@ -135,6 +164,7 @@ static int player_start(const char *path)
     int rc;
 
     os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    if (player_timer_expired()) s_cancel = 1u;
     if (s_cancel || s_source.removed) {
         os_svc_mutex_unlock(s_snapshot_mutex);
         return ERR_AGAIN;
@@ -374,7 +404,10 @@ static void player_finish(audio_event_t event, int rc)
     s_snapshot.state = rc != ERR_OK ? APP_PLAYER_ERROR :
         event == AUDIO_EVT_COMPLETED && !s_cancel ? APP_PLAYER_COMPLETED : APP_PLAYER_IDLE;
     s_direction = 0;
+    s_pending_path[0] = '\0';
     s_busy = 0u;
+    s_stop_timer.minutes = 0u;
+    s_stop_timer.running = 0u;
     os_svc_mutex_unlock(s_snapshot_mutex);
 }
 
@@ -385,6 +418,7 @@ static void player_audio_event(audio_event_t event, int value)
     uint32_t position;
     int rc = value, direction;
     app_player_mode_t mode;
+    uint8_t timer_expired, replace_track;
 
     if (event == AUDIO_EVT_META) {
         player_publish_meta();
@@ -399,19 +433,33 @@ static void player_audio_event(audio_event_t event, int value)
         if (value != ERR_OK) LOG_I("seek unavailable: %d", value);
         return;
     }
-    if (event == AUDIO_EVT_STARTED) return;
+    if (event == AUDIO_EVT_STARTED) {
+        os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+        if (player_timer_expired()) player_stop_locked();
+        else if (s_stop_timer.minutes && !s_stop_timer.running && !s_cancel && !s_source.removed) {
+            s_stop_timer.start_ms = os_svc_get_tick_ms();
+            s_stop_timer.running = 1u;
+        }
+        os_svc_mutex_unlock(s_snapshot_mutex);
+        return;
+    }
     audio_svc_get_position(&position);
     os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
     s_snapshot.position_ms = position;
     direction = s_direction;
     mode = s_mode;
+    timer_expired = player_timer_expired();
+    replace_track = s_pending_path[0] != '\0';
+    if (replace_track) strcpy(path, s_pending_path);
+    s_pending_path[0] = '\0';
     s_direction = 0;
     if (!s_cancel) s_snapshot.state = APP_PLAYER_PREPARING;
     os_svc_mutex_unlock(s_snapshot_mutex);
 
-    if (!s_cancel && !s_source.removed && (event == AUDIO_EVT_COMPLETED ||
-        (event == AUDIO_EVT_STOPPED && direction))) {
-        if (mode == APP_PLAYER_MODE_RANDOM) rc = player_find_random(path);
+    if (!s_cancel && !s_source.removed && !timer_expired && (event == AUDIO_EVT_COMPLETED ||
+        (event == AUDIO_EVT_STOPPED && (direction || replace_track)))) {
+        if (replace_track) rc = ERR_OK;
+        else if (mode == APP_PLAYER_MODE_RANDOM) rc = player_find_random(path);
         else if (direction) rc = player_find_adjacent(direction, 1u, path);
         else if (mode == APP_PLAYER_MODE_SINGLE_LOOP) {
             strcpy(path, s_source.path);
@@ -482,10 +530,11 @@ int app_player_get_media(app_player_media_t *media)
     return ERR_OK;
 }
 
-/* 校验格式与介质状态，预占整个播放序列。 */
+/* 同曲只恢复页面；新曲先暂存，等旧会话清理后再建立数据源。 */
 int app_player_play(const char *path)
 {
     app_player_media_t media;
+    audio_state_t state;
     int rc;
 
     if (!s_initialized) return ERR_NOT_READY;
@@ -499,9 +548,22 @@ int app_player_play(const char *path)
 
     os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
     if (s_busy) {
+        audio_svc_get_state(&state);
+        if (s_cancel || s_source.removed ||
+            (state != AUDIO_STATE_PLAYING && state != AUDIO_STATE_PAUSED)) rc = ERR_BUSY;
+        else if (strcmp(path, s_source.path) == 0) rc = ERR_OK;
+        else if (player_timer_expired()) rc = ERR_BUSY;
+        else {
+            rc = audio_svc_stop();
+            if (rc == ERR_OK) {
+                strcpy(s_pending_path, path);
+                s_direction = 0;
+            }
+        }
         os_svc_mutex_unlock(s_snapshot_mutex);
-        return ERR_BUSY;
+        return rc;
     }
+    s_pending_path[0] = '\0';
     s_busy = 1u;
     s_cancel = 0u;
     s_direction = 0;
@@ -512,19 +574,96 @@ int app_player_play(const char *path)
     return rc;
 }
 
+uint8_t app_player_is_busy(void)
+{
+    uint8_t busy;
+
+    if (!s_initialized) return 0u;
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    busy = s_busy;
+    os_svc_mutex_unlock(s_snapshot_mutex);
+    return busy;
+}
+
 /* 包括切歌间隙在内都记录取消请求，由音频任务确认结束 */
 int app_player_stop(void)
 {
     if (!s_initialized) return ERR_NOT_READY;
     os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
     if (!s_busy) {
+        s_stop_timer.minutes = 0u;
+        s_stop_timer.running = 0u;
         os_svc_mutex_unlock(s_snapshot_mutex);
         return ERR_NOT_READY;
     }
-    s_cancel = 1u;
-    s_direction = 0;
-    s_snapshot.state = APP_PLAYER_STOPPING;
-    audio_svc_stop();
+    player_stop_locked();
+    os_svc_mutex_unlock(s_snapshot_mutex);
+    return ERR_OK;
+}
+
+/* 由现有应用循环检查；暂停到期直接停止，不自动恢复播放。 */
+void app_player_update(void)
+{
+    audio_state_t state;
+
+    if (!s_initialized) return;
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    if (s_busy && !s_cancel && player_timer_expired()) {
+        audio_svc_get_state(&state);
+        if (!s_stop_timer.finish_track || state != AUDIO_STATE_PLAYING)
+            player_stop_locked();
+    }
+    os_svc_mutex_unlock(s_snapshot_mutex);
+}
+
+int app_player_set_stop_timer(uint16_t minutes, uint8_t finish_track)
+{
+    audio_state_t state;
+    uint8_t running;
+
+    if (minutes > APP_PLAYER_TIMER_MAX_MINUTES || finish_track > 1u) return ERR_RANGE;
+    if (!s_initialized) return ERR_NOT_READY;
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    if (s_busy && (s_cancel || s_source.removed)) {
+        os_svc_mutex_unlock(s_snapshot_mutex);
+        return ERR_BUSY;
+    }
+    audio_svc_get_state(&state);
+    running = minutes && s_busy && (s_stop_timer.running ||
+              state == AUDIO_STATE_PLAYING || state == AUDIO_STATE_PAUSED);
+    s_stop_timer.minutes = minutes;
+    s_stop_timer.finish_track = finish_track;
+    s_stop_timer.running = running;
+    s_stop_timer.start_ms = os_svc_get_tick_ms();
+    os_svc_mutex_unlock(s_snapshot_mutex);
+    LOG_I("stop timer: %u min, finish track=%u", (unsigned)minutes, (unsigned)finish_track);
+    return ERR_OK;
+}
+
+/* 只修改到期策略，不重置剩余时间。 */
+int app_player_set_finish_track(uint8_t finish_track)
+{
+    if (finish_track > 1u) return ERR_RANGE;
+    if (!s_initialized) return ERR_NOT_READY;
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    s_stop_timer.finish_track = finish_track;
+    os_svc_mutex_unlock(s_snapshot_mutex);
+    app_player_update();
+    return ERR_OK;
+}
+
+int app_player_get_stop_timer(app_player_timer_t *timer)
+{
+    uint32_t duration, elapsed;
+
+    if (!timer) return ERR_PARAM;
+    if (!s_initialized) return ERR_NOT_READY;
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    duration = (uint32_t)s_stop_timer.minutes * 60000u;
+    elapsed = s_stop_timer.running ? os_svc_get_tick_ms() - s_stop_timer.start_ms : 0u;
+    timer->minutes = elapsed < duration ? (uint16_t)((duration - elapsed + 59999u) / 60000u) : 0u;
+    timer->expired = duration && elapsed >= duration;
+    timer->finish_track = s_stop_timer.finish_track;
     os_svc_mutex_unlock(s_snapshot_mutex);
     return ERR_OK;
 }
@@ -561,6 +700,8 @@ int app_player_prev(void)
 int app_player_toggle_pause(void)
 {
     audio_state_t state;
+
+    app_player_update();
     audio_svc_get_state(&state);
     if (state == AUDIO_STATE_PLAYING) return audio_svc_pause();
     if (state == AUDIO_STATE_PAUSED) return audio_svc_resume();

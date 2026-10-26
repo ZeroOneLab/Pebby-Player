@@ -406,6 +406,9 @@ static void app_main_task(void *arg)
                       power.low_voltage ? " (below discharge limit)" : "");
         }
 #endif
+#if APP_PLAYER_EN
+        if ((tick % 100u) == 0u) app_player_update();
+#endif
         tick += 10u;
         os_svc_task_delay_until(&prev, 10u);
     }

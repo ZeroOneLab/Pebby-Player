@@ -7,6 +7,7 @@
 #include "audio_codec.h"
 
 #define APP_PLAYER_NAME_LEN  128u  /**< 播放文件名缓冲大小 */
+#define APP_PLAYER_TIMER_MAX_MINUTES 90u /**< 一次性定时上限，分钟 */
 
 typedef enum {
     APP_PLAYER_IDLE = 0,   /**< 未播放 */
@@ -46,6 +47,12 @@ typedef struct {
     int error;                            /**< 播放错误码 */
 } app_player_snapshot_t;
 
+typedef struct {
+    uint16_t minutes;     /**< 剩余分钟，向上取整；尚未播放时为设定时长 */
+    uint8_t finish_track; /**< 到时是否播完本曲 */
+    uint8_t expired;      /**< 已到时，与关闭区分 */
+} app_player_timer_t;
+
 /**
  * @brief   绑定输出设备和存储卷，订阅卷移除事件
  * @param   [in] dev: 已初始化的音频设备
@@ -62,9 +69,9 @@ int app_player_init(audio_dev_base_t *dev, const char *drive);
 int app_player_get_media(app_player_media_t *media);
 
 /**
- * @brief   从指定音频文件开始按当前模式播放，接受请求时复制路径
+ * @brief   播放指定文件；同曲不重播，其他曲目在旧会话释放后切换
  * @param   [in] path: 完整文件路径
- * @retval  ERR_OK 已接受；ERR_BUSY 上一会话未结束；ERR_NOT_SUPPORT 格式未启用
+ * @retval  ERR_OK 已接受；ERR_BUSY 正在准备、切换、停止或定时已到；ERR_NOT_SUPPORT 格式未启用
  * @retval  ERR_RANGE 路径过长；ERR_NOT_READY 设备或介质未就绪
  */
 int app_player_play(const char *path);
@@ -75,6 +82,43 @@ int app_player_play(const char *path);
  * @retval  ERR_OK 请求已接受；ERR_NOT_READY 未播放
  */
 int app_player_stop(void);
+
+/**
+ * @brief   查询播放会话是否仍占用，含准备、暂停、切歌与停止清理
+ * @param   无
+ * @return  1 占用；0 已释放或尚未初始化。仅为状态快照，不用于跨任务资源预占。
+ */
+uint8_t app_player_is_busy(void);
+
+/**
+ * @brief   检查一次性停止定时，由现有应用循环周期调用
+ * @param   无
+ * @retval  无
+ */
+void app_player_update(void);
+
+/**
+ * @brief   设置一次性剩余时间；播放中从本次设置计时，未播放时等首次开始
+ * @param   [in] minutes: 0 取消但不停止音乐，1~90 为剩余分钟
+ * @param   [in] finish_track: 0 到时立即停止，1 播完本曲；暂停到时仍立即停止
+ * @retval  ERR_OK 成功；ERR_RANGE 参数无效；ERR_BUSY 正在结束；ERR_NOT_READY 未初始化
+ * @note    不持久化；退出页面、换歌和暂停不重置，播放序列结束或停止后取消。
+ */
+int app_player_set_stop_timer(uint16_t minutes, uint8_t finish_track);
+
+/**
+ * @brief   修改到期策略，不重置计时；已到时切为立即停止会结束播放
+ * @param   [in] finish_track: 0 立即停止，1 播完本曲
+ * @retval  ERR_OK 成功；ERR_RANGE 参数无效；ERR_NOT_READY 未初始化
+ */
+int app_player_set_finish_track(uint8_t finish_track);
+
+/**
+ * @brief   读取一次性定时状态，区分关闭和已到时播完本曲
+ * @param   [out] timer: 状态副本
+ * @retval  ERR_OK 成功；ERR_PARAM 输出参数为空；ERR_NOT_READY 未初始化
+ */
+int app_player_get_stop_timer(app_player_timer_t *timer);
 
 /**
  * @brief   请求下一曲；随机模式重新随机，其他模式按目录顺序首尾回绕

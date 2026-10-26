@@ -16,6 +16,9 @@
 #include "app_settings_ui.h"
 #if APP_PLAYER_EN
 #include "app_player.h"
+#if APP_UI_EN
+#include "app_ui_player.h"
+#endif
 #if APP_STORAGE_PARAM_EN
 #include "app_settings_player.h"
 #endif
@@ -86,7 +89,12 @@ void app_sys_set_lang(void)
 /* 恢复出厂：逐组恢复并报告部分失败，不能假定多组操作是事务。 */
 void app_sys_factory_reset(void)
 {
-    int ret = app_settings_ui_reset();
+    int ret;
+
+#if APP_UI_EN && APP_PLAYER_EN
+    if (!app_player_ui_require_stopped()) return;
+#endif
+    ret = app_settings_ui_reset();
 #if APP_PLAYER_EN
 #if APP_STORAGE_PARAM_EN
     int player_ret = app_settings_player_reset();
@@ -95,6 +103,8 @@ void app_sys_factory_reset(void)
     int mode_ret = app_player_set_mode((app_player_mode_t)APP_PLAYER_MODE_DEFAULT);
     if (player_ret == ERR_OK) player_ret = mode_ret;
 #endif
+    int timer_ret = app_player_set_stop_timer(0u, 0u);
+    if (player_ret == ERR_OK) player_ret = timer_ret;
     if (ret == ERR_OK) ret = player_ret;
 #endif
     if (ret != ERR_OK) {
@@ -109,5 +119,8 @@ void app_sys_factory_reset(void)
 /* 重启：软件复位系统（不返回） */
 void app_sys_reboot(void)
 {
+#if APP_UI_EN && APP_PLAYER_EN
+    if (!app_player_ui_require_stopped()) return;
+#endif
     bsp_system_reset();
 }

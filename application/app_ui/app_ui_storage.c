@@ -6,6 +6,9 @@
 #include "app_ui_storage.h"
 
 #include "app_config.h"
+#if APP_UI_EN && APP_PLAYER_EN
+#include "app_ui_player.h"
+#endif
 
 #include "board_config.h"
 
@@ -48,7 +51,7 @@ static uint8_t  s_flash_ready; /**< 闪存信息已填充标志 */
 
 uint8_t g_app_storage_usb_on;   /**< 0=U盘模式关（默认）/ 1=开 */
 
-/* 读卡器开关：只调用 MSC 服务，卷/介质细节由服务处理。 */
+/* 读卡器需独占介质；播放仍占用时只提示，不代用户停止。 */
 void app_storage_set_usb_mode(void)
 {
 #if APP_USB_MSC_EN
@@ -56,6 +59,13 @@ void app_storage_set_usb_mode(void)
     uint8_t actual = 0u;
     int rc;
 
+#if APP_UI_EN && APP_PLAYER_EN
+    if (desired && !app_player_ui_require_stopped()) {
+        (void)usb_msc_svc_get_enabled(&actual);
+        g_app_storage_usb_on = actual;
+        return;
+    }
+#endif
     rc = usb_msc_svc_set_enabled(desired);
     (void)usb_msc_svc_get_enabled(&actual);
     g_app_storage_usb_on = actual;
