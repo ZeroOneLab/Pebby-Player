@@ -59,9 +59,24 @@ static const uint8_t s_image_play_triangle[] = {
     0x00,0x00,0x0F,0x0F,0x07,0x07,0x03,0x01,0x00,0x00,0x00,0x00,
 };
 
-static const uint8_t s_image_music_order[] = {
-    0x00,0xE0,0x10,0x08,0x88,0x08,0x08,0x3E,0x1C,0x08,0xF0,0x00,
-    0x00,0x01,0x02,0x07,0x0F,0x02,0x02,0x02,0x02,0x01,0x00,0x00,
+/* 按 app_player_mode_t 排列：目录循环、顺序、单曲循环、随机。 */
+static const uint8_t s_image_music_modes[APP_PLAYER_MODE_COUNT][24] = {
+    {
+        0x00,0xF0,0x08,0x04,0x04,0x04,0x04,0x04,0x0E,0x04,0xF8,0x00,
+        0x00,0x01,0x02,0x07,0x02,0x02,0x02,0x02,0x02,0x01,0x00,0x00,
+    },
+    {
+        0x00,0x24,0x24,0x24,0x24,0x24,0x00,0x20,0xA8,0x70,0x20,0x00,
+        0x00,0x01,0x01,0x01,0x01,0x01,0x00,0x00,0x00,0x00,0x00,0x00,
+    },
+    {
+        0x00,0xF0,0x08,0x04,0x04,0xA4,0xF4,0x84,0x0E,0x04,0xF8,0x00,
+        0x00,0x01,0x02,0x07,0x02,0x02,0x02,0x02,0x02,0x01,0x00,0x00,
+    },
+    {
+        0x00,0x08,0x08,0x08,0x90,0x60,0x60,0x90,0x08,0x9C,0x08,0x00,
+        0x00,0x01,0x01,0x01,0x00,0x00,0x00,0x00,0x01,0x03,0x01,0x00,
+    },
 };
 
 static const uint8_t s_image_music_volume[] = {
@@ -97,6 +112,82 @@ static uint8_t s_browser_blocked;   /**< 进入时读卡器占用，保留空页
 static uint8_t s_resume_browser;    /**< 恢复挂起的目录 */
 static uint8_t s_open_player;       /**< 浏览回调已接受播放 */
 static int s_error_notice;          /**< 返回浏览器后的错误提示 */
+
+uint8_t g_app_player_mode_selected[APP_PLAYER_MODE_COUNT];
+int16_t g_app_player_volume = APP_PLAYER_VOLUME_DEFAULT;
+
+static void player_settings_error(const char *operation, int rc)
+{
+    if (rc == ERR_OK) return;
+    LOG_W("%s failed: %d", operation, rc);
+    wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
+                           "设置失败" : "Settings failed", PLAYER_UI_TIP_MS);
+}
+
+static void player_mode_controls(app_player_mode_t mode)
+{
+    unsigned i;
+
+    for (i = 0u; i < APP_PLAYER_MODE_COUNT; i++)
+        g_app_player_mode_selected[i] = i == (unsigned)mode;
+}
+
+void app_player_ui_settings_begin(void)
+{
+    app_player_mode_t mode = (app_player_mode_t)APP_PLAYER_MODE_DEFAULT;
+    uint8_t volume;
+    int rc;
+
+    rc = app_player_get_mode(&mode);
+    player_mode_controls(mode);
+    player_settings_error("read play mode", rc);
+    rc = app_player_get_volume(&volume);
+    if (rc == ERR_OK) g_app_player_volume = volume;
+    player_settings_error("read player volume", rc);
+}
+
+void app_player_ui_settings_save(void)
+{
+#if APP_STORAGE_PARAM_EN
+    player_settings_error("save player settings", app_settings_player_save());
+#endif
+}
+
+/* 再次确认已选模式仍保持勾选；不允许全部取消或同时选择多个模式。 */
+void app_player_ui_mode_change(void)
+{
+    app_player_mode_t mode = (app_player_mode_t)APP_PLAYER_MODE_DEFAULT;
+    app_player_mode_t target;
+    unsigned i;
+    int rc = app_player_get_mode(&mode);
+
+    if (rc != ERR_OK) {
+        player_mode_controls(mode);
+        player_settings_error("read play mode", rc);
+        return;
+    }
+    target = mode;
+    for (i = 0u; i < APP_PLAYER_MODE_COUNT; i++) {
+        if (i != (unsigned)mode && g_app_player_mode_selected[i]) {
+            target = (app_player_mode_t)i;
+            break;
+        }
+    }
+    rc = app_player_set_mode(target);
+    player_mode_controls(rc == ERR_OK ? target : mode);
+    player_settings_error("set play mode", rc);
+    if (rc == ERR_OK && target != mode) app_player_ui_settings_save();
+}
+
+void app_player_ui_volume_change(void)
+{
+    uint8_t previous;
+    int rc = app_player_set_volume((uint8_t)g_app_player_volume);
+
+    if (rc != ERR_OK && app_player_get_volume(&previous) == ERR_OK)
+        g_app_player_volume = previous;
+    player_settings_error("set player volume", rc);
+}
 
 /* 将业务错误转换为界面提示 */
 static char *player_error_text(int rc)
@@ -282,8 +373,8 @@ void app_player_ui_play_loop(void)
         wegui_enter_menu(&m_music_browse);
         return;
     }
-    if (s_return_requested && (s_view.state == APP_PLAYER_IDLE ||
-                              s_view.state == APP_PLAYER_COMPLETED))
+    if (s_view.state == APP_PLAYER_COMPLETED ||
+        (s_return_requested && s_view.state == APP_PLAYER_IDLE))
         wegui_enter_menu(&m_music_browse);
 }
 
@@ -391,7 +482,7 @@ uint8_t app_player_ui_play_refresh(uint8_t frames, uint16_t time_count)
 
     /* 收藏、播放模式、播放控制与音量。 */
     lcd_draw_bitmap(4, 52, 12, 12, s_image_music_collect);
-    lcd_draw_bitmap(22, 52, 12, 12, s_image_music_order);
+    lcd_draw_bitmap(22, 52, 12, 12, s_image_music_modes[s_view.mode]);
     lcd_draw_bitmap(40, 52, 12, 12, s_image_music_pre);
     lcd_draw_bitmap(58, 52, 12, 12, s_view.state == APP_PLAYER_PLAYING ?
                     s_image_pause_bars : s_image_play_triangle);

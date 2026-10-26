@@ -1,6 +1,6 @@
 /**
  * @file    app_settings_player.c
- * @brief   播放器参数组 —— 音乐音量持久化
+ * @brief   播放器参数组 —— 音量与播放模式持久化
  */
 
 #include "app_settings_player.h"
@@ -16,10 +16,8 @@
 
 #if APP_STORAGE_PARAM_EN && APP_PLAYER_EN
 
-/* 参数表只放一项；后续播放模式等参数在这里追加 */
-#define APP_SETTING_PLAYER_VOLUME_INDEX  0u
-
 static uint8_t          s_volume = APP_PLAYER_VOLUME_DEFAULT;
+static uint8_t          s_mode = APP_PLAYER_MODE_DEFAULT;
 static settings_group_t s_player_group;
 
 static void volume_apply(const param_item_t *item)
@@ -28,9 +26,17 @@ static void volume_apply(const param_item_t *item)
     if (ret != ERR_OK) LOG_E("apply player volume failed: %d", ret);
 }
 
+static void mode_apply(const param_item_t *item)
+{
+    int ret = app_player_set_mode((app_player_mode_t)*(const uint8_t *)item->var);
+    if (ret != ERR_OK) LOG_E("apply player mode failed: %d", ret);
+}
+
 static const param_item_t s_player_settings[] = {
     PARAM_U8("player.volume", s_volume, APP_PLAYER_VOLUME_DEFAULT,
              0, AUDIO_DEV_VOLUME_MAX, volume_apply),
+    PARAM_U8("player.mode", s_mode, APP_PLAYER_MODE_DEFAULT,
+             0, APP_PLAYER_MODE_COUNT - 1, mode_apply),
 };
 
 int app_settings_player_init(void)
@@ -52,12 +58,14 @@ int app_settings_player_init(void)
 
 int app_settings_player_save(void)
 {
-    uint8_t current;
-    int ret = app_player_get_volume(&current);
+    app_player_mode_t mode;
+    int ret = app_player_get_volume(&s_volume);
 
     if (ret != ERR_OK) return ret;
-    s_volume = current;
-    return settings_svc_save(&s_player_group, APP_SETTING_PLAYER_VOLUME_INDEX);
+    ret = app_player_get_mode(&mode);
+    if (ret != ERR_OK) return ret;
+    s_mode = (uint8_t)mode;
+    return settings_svc_save_all(&s_player_group);
 }
 
 int app_settings_player_reset(void)

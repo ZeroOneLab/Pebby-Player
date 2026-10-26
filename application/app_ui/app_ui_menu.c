@@ -301,17 +301,66 @@ menu_t m_music_settings = {
     .titel = { .str_zh_CN = "音乐设置", .str_en_US = "Music Settings" },
     .discribe = { .str_zh_CN = "2.音乐设置", .str_en_US = "2.Music Settings" },
     .menuType = mList,
+    .menuPar.mList_Par = {
+        .begin_fun = app_player_ui_settings_begin,
+        .quit_fun = app_player_ui_settings_save,
+    },
 };
 
 menu_t m_music_mode = {
     .fatherMenu = &m_music_settings,
+    .subMenu = &m_music_mode_sequence,
     .nextMenu = &m_music_volume,
     .titel = { .str_zh_CN = "播放模式", .str_en_US = "Play Mode" },
     .discribe = { .str_zh_CN = "1.播放模式", .str_en_US = "1.Play Mode" },
-    .menuType = wMessage,
-    .menuPar.wMessage_Par = {
-        .Value_string = "暂未开放",
-        .Tip_string = { .str_zh_CN = "暂未开放", .str_en_US = "Coming later" },
+    .menuType = mList,
+    .menuPar.mList_Par = { .begin_fun = app_player_ui_settings_begin },
+};
+
+menu_t m_music_mode_sequence = {
+    .fatherMenu = &m_music_mode,
+    .nextMenu = &m_music_mode_directory,
+    .titel = { .str_zh_CN = "顺序播放", .str_en_US = "Sequential" },
+    .discribe = { .str_zh_CN = "1.顺序播放", .str_en_US = "1.Sequential" },
+    .menuType = wCheckBox,
+    .menuPar.wCheckBox_Par = {
+        .pstr = &g_app_player_mode_selected[APP_PLAYER_MODE_SEQUENCE],
+        .Change_Value = app_player_ui_mode_change,
+    },
+};
+
+menu_t m_music_mode_directory = {
+    .fatherMenu = &m_music_mode,
+    .nextMenu = &m_music_mode_single,
+    .titel = { .str_zh_CN = "目录循环", .str_en_US = "Directory Loop" },
+    .discribe = { .str_zh_CN = "2.目录循环", .str_en_US = "2.Directory Loop" },
+    .menuType = wCheckBox,
+    .menuPar.wCheckBox_Par = {
+        .pstr = &g_app_player_mode_selected[APP_PLAYER_MODE_DIRECTORY_LOOP],
+        .Change_Value = app_player_ui_mode_change,
+    },
+};
+
+menu_t m_music_mode_single = {
+    .fatherMenu = &m_music_mode,
+    .nextMenu = &m_music_mode_random,
+    .titel = { .str_zh_CN = "单曲循环", .str_en_US = "Repeat One" },
+    .discribe = { .str_zh_CN = "3.单曲循环", .str_en_US = "3.Repeat One" },
+    .menuType = wCheckBox,
+    .menuPar.wCheckBox_Par = {
+        .pstr = &g_app_player_mode_selected[APP_PLAYER_MODE_SINGLE_LOOP],
+        .Change_Value = app_player_ui_mode_change,
+    },
+};
+
+menu_t m_music_mode_random = {
+    .fatherMenu = &m_music_mode,
+    .titel = { .str_zh_CN = "随机播放", .str_en_US = "Random" },
+    .discribe = { .str_zh_CN = "4.随机播放", .str_en_US = "4.Random" },
+    .menuType = wCheckBox,
+    .menuPar.wCheckBox_Par = {
+        .pstr = &g_app_player_mode_selected[APP_PLAYER_MODE_RANDOM],
+        .Change_Value = app_player_ui_mode_change,
     },
 };
 
@@ -319,10 +368,14 @@ menu_t m_music_volume = {
     .fatherMenu = &m_music_settings,
     .titel = { .str_zh_CN = "音量", .str_en_US = "Volume" },
     .discribe = { .str_zh_CN = "2.音量", .str_en_US = "2.Volume" },
-    .menuType = wMessage,
-    .menuPar.wMessage_Par = {
-        .Value_string = "暂未开放",
-        .Tip_string = { .str_zh_CN = "暂未开放", .str_en_US = "Coming later" },
+    .menuType = wSlider,
+    .menuPar.wSliderTip_Par = {
+        .min = 0,
+        .max = AUDIO_DEV_VOLUME_MAX,
+        .pvalue = &g_app_player_volume,
+        .Change_Value_func = app_player_ui_volume_change,
+        .End_tip_func = app_player_ui_settings_save,
+        .tip_string = { .str_zh_CN = "音量", .str_en_US = "Volume" },
     },
 };
 

@@ -4,6 +4,39 @@
 #include <stdint.h>
 
 #include "wegui_4key_port.h"
+#include "app_player.h"
+
+/* 菜单控件数据源，只在 UI 任务访问；模式数组按 app_player_mode_t 索引。 */
+extern uint8_t g_app_player_mode_selected[APP_PLAYER_MODE_COUNT];
+extern int16_t g_app_player_volume;
+
+/**
+ * @brief   进入音乐设置时同步控件与播放器状态
+ * @param   无
+ * @retval  无
+ */
+void app_player_ui_settings_begin(void);
+
+/**
+ * @brief   保存音乐设置；持久化关闭时只保留运行期状态
+ * @param   无
+ * @retval  无
+ */
+void app_player_ui_settings_save(void);
+
+/**
+ * @brief   将模式勾选变化解释为互斥选择并保存
+ * @param   无
+ * @retval  无
+ */
+void app_player_ui_mode_change(void);
+
+/**
+ * @brief   将音量滑条变化应用到播放器
+ * @param   无
+ * @retval  无
+ */
+void app_player_ui_volume_change(void);
 
 /**
  * @brief   初始化音乐浏览页面的导航状态

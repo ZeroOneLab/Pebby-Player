@@ -14,7 +14,7 @@
 #include "board_config.h"
 
 /* 固件标识 */
-#define APP_FIRMWARE_VERSION            "0.0.12"
+#define APP_FIRMWARE_VERSION            "0.0.13"
 #define APP_PRODUCT_MODEL               "Pebby-Player"
 
 /* 通用基础功能 */
@@ -67,6 +67,7 @@
 #define APP_AUDIO0_DEV_NAME             "es8388"
 #define APP_PLAYER_EN                   1
 #define APP_PLAYER_VOLUME_DEFAULT       10u             /**< 逻辑音量 0~33 */
+#define APP_PLAYER_MODE_DEFAULT         0u              /**< 目录循环 */
 
 /* 存储服务聚合入口；仅 MSC 将 USB 作为存储。 */
 #define APP_STORAGE_EN                  (APP_FLASH0_DEV_EN || APP_SD0_DEV_EN || APP_USB_MSC_EN || APP_STORAGE_PARAM_EN)
@@ -168,6 +169,9 @@
     APP_UI_SCREEN_FPS_DEFAULT < 30u || APP_UI_SCREEN_FPS_DEFAULT > 120u || \
     APP_UI_FPS_DEFAULT < 30u || APP_UI_FPS_DEFAULT > 120u)
 #error "Default UI settings are outside the supported range"
+#endif
+#if APP_PLAYER_EN && APP_PLAYER_MODE_DEFAULT > 3u
+#error "Default player mode must be in 0..3"
 #endif
 #if APP_PLAYER_EN && APP_PLAYER_VOLUME_DEFAULT > 33u
 #error "Default player volume must be in 0..33"

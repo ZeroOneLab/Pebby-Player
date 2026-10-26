@@ -14,10 +14,11 @@
 #include "app_config.h"
 
 #include "app_settings_ui.h"
-#if APP_PLAYER_EN && APP_STORAGE_PARAM_EN
-#include "app_settings_player.h"
-#elif APP_PLAYER_EN
+#if APP_PLAYER_EN
 #include "app_player.h"
+#if APP_STORAGE_PARAM_EN
+#include "app_settings_player.h"
+#endif
 #endif
 
 #include "lcd_wegui_driver.h"
@@ -91,6 +92,8 @@ void app_sys_factory_reset(void)
     int player_ret = app_settings_player_reset();
 #else
     int player_ret = app_player_set_volume(APP_PLAYER_VOLUME_DEFAULT);
+    int mode_ret = app_player_set_mode((app_player_mode_t)APP_PLAYER_MODE_DEFAULT);
+    if (player_ret == ERR_OK) player_ret = mode_ret;
 #endif
     if (ret == ERR_OK) ret = player_ret;
 #endif

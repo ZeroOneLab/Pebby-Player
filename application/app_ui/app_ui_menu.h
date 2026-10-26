@@ -24,6 +24,10 @@ extern menu_t m_music;
 extern menu_t m_music_browse;
 extern menu_t m_music_settings;
 extern menu_t m_music_mode;
+extern menu_t m_music_mode_sequence;
+extern menu_t m_music_mode_directory;
+extern menu_t m_music_mode_single;
+extern menu_t m_music_mode_random;
 extern menu_t m_music_volume;
 extern menu_t m_music_play;
 
