@@ -50,6 +50,16 @@ int fb_ext_font_get_bitmap(uint32_t unicode, uint8_t *bitmap, uint32_t size);
  */
 int fb_text_prepare(const char *first, const char *second);
 
+/**
+ * @brief   为一组普通页面文本统一准备外置字模
+ * @param   [in] texts: UTF-8 文本数组，元素可为 NULL
+ * @param   [in] count: 元素个数
+ * @retval  ERR_OK 读取成功或无需外置字形（片内字库已覆盖）
+ * @retval  其他 ERR_* 字库不可用或读取失败，此时缓存为空，绘制回退片内字库
+ * @note    歌名、歌手和当前歌词共用同一组缓存；超过缓存上限的后续字符回退片内字库。
+ */
+int fb_text_prepare_list(const char *const *texts, uint8_t count);
+
 /** @brief 清空普通页面的外置字模缓存 */
 void fb_text_clear(void);
 

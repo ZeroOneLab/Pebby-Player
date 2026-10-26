@@ -2,7 +2,7 @@
  * @file    app_settings_player.h
  * @brief   播放器参数组 —— 音量与播放模式
  *
- * 存储键：player.volume / player.mode
+ * 存储键：player.volume / player.mode / player.display / player.lyric_offset
  * 保存时机：设置确认、离开音乐设置或退出播放页时由 UI 调用。
  */
 

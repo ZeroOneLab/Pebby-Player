@@ -1122,13 +1122,9 @@ void lcd_set_driver_box(uint16_t x_min ,uint16_t y_min ,uint16_t x_max,uint16_t 
 		lcd_driver.Box.ypage_min_temp |= 0x80;
 	}
 	y_max = y_max%8;
-	lcd_driver.Box.ypage_max_temp = 0;
-
-	while (y_max--)
-	{
-		lcd_driver.Box.ypage_max_temp = lcd_driver.Box.ypage_max_temp <<1;
-		lcd_driver.Box.ypage_max_temp |= 0x01;
-	}
+	/* 包含 y_max 所在行；少算一位会裁掉 12px 字形的最后一行。 */
+	lcd_driver.Box.ypage_max_temp =
+		(uint8_t)((1u << (y_max + 1u)) - 1u);
 }
 
 /*--------------------------------------------------------------

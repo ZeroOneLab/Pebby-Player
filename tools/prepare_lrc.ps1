@@ -150,8 +150,14 @@ try {
         $inputRoot = $inputRoot.Trim().Trim('"')
         if (-not $inputRoot) { $inputRoot = $defaultRoot }
         $arguments = @($inputRoot)
-        Write-Host '默认 QQ 音乐优先、LRCLIB 兜底；正确匹配的歌词中简体优先，只有繁体时保留繁体。'
-        if (Confirm-Install '是否把最终歌词文字转为简体（可选，不改变时间戳）') { $arguments += '--simplify' }
+        Write-Host '默认 QQ 音乐优先、LRCLIB 兜底；优先简体来源，找不到时用繁体；不强制转换。'
+        Write-Host '默认移除片头信息，长句按 18 字拆分，已有 LRC 跳过。'
+        $prefer = [string](Read-Host '优先简体还是繁体？输入 S 或 T（默认 S）')
+        if ($prefer.Trim() -ieq 'T') {
+            $arguments += @('--prefer', 'traditional')
+        } else {
+            $arguments += @('--prefer', 'simplified')
+        }
     }
     $hasReport = @($arguments | Where-Object { $_ -eq '--report' -or $_ -like '--report=*' }).Count -gt 0
     if (-not $hasReport -and '-h' -notin $arguments -and '--help' -notin $arguments) {

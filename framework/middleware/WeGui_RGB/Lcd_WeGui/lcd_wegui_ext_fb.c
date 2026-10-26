@@ -105,24 +105,34 @@ static uint16_t fb_text_collect_one(const char *text, uint16_t count)
     return count;
 }
 
-int fb_text_prepare(const char *first, const char *second)
+int fb_text_prepare_list(const char *const *texts, uint8_t count)
 {
-    uint16_t count = 0u;
+    uint16_t glyph_count = 0u;
     uint16_t at = 0u, batch;
+    uint8_t i;
     int rc = ERR_OK;
 
     s_text_count = 0u;
-    count = fb_text_collect_one(first, count);
-    count = fb_text_collect_one(second, count);
-    while (at < count) {
-        batch = count - at;
+    if (texts) {
+        for (i = 0u; i < count; i++)
+            glyph_count = fb_text_collect_one(texts[i], glyph_count);
+    }
+    while (at < glyph_count) {
+        batch = glyph_count - at;
         if (batch > FB_FONT_BATCH_SIZE) batch = FB_FONT_BATCH_SIZE;
         rc = fb_fs_font_read(&s_text_glyphs[at], batch);
         if (rc != ERR_OK) return rc;
         at += batch;
     }
-    s_text_count = count;
+    s_text_count = glyph_count;
     return ERR_OK;
+}
+
+int fb_text_prepare(const char *first, const char *second)
+{
+    const char *texts[2] = {first, second};
+
+    return fb_text_prepare_list(texts, 2u);
 }
 
 void fb_text_clear(void)

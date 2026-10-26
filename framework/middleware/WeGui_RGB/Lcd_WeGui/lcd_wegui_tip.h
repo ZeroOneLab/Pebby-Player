@@ -51,6 +51,6 @@ void wegui_push_message_tip(int16_t y, char* string, uint16_t time);//(推送y�
   * 传入8: *Finish_func 滑条数据确认后执行一次的函数指针
   * 功能: 向wegui屏幕推送一条滑条控制窗
 ----------------------------------------------------------------*/
-void wegui_push_slider_tip(int16_t y, char* string, int16_t *p_value,int16_t value_min ,uint16_t value_max,value_change_t change_way,void(*Change_func)(),void(*Finish_func)());
+void wegui_push_slider_tip(int16_t y, char* string, int16_t *p_value,int16_t value_min ,uint16_t value_max,int16_t step,value_change_t change_way,void(*Change_func)(),void(*Finish_func)());
 
 #endif

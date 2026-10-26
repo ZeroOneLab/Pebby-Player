@@ -292,7 +292,7 @@ menu_t m_music = {
 menu_t m_music_browse = {
     .fatherMenu = &m_music,
     .subMenu = APP_STORAGE_FB_ROOT,
-    .nextMenu = &m_music_now_playing,
+    .nextMenu = &m_music_settings,
     .titel =
         {
             .str_zh_CN = "音乐文件",
@@ -314,16 +314,16 @@ menu_t m_music_browse = {
 
 menu_t m_music_now_playing = {
     .fatherMenu = &m_music,
-    .nextMenu = &m_music_settings,
+    .nextMenu = &m_music_stop,
     .titel =
         {
-            .str_zh_CN = "正在播放",
-            .str_en_US = "Now Playing",
+            .str_zh_CN = "返回播放",
+            .str_en_US = "Back to Player",
         },
     .discribe =
         {
-            .str_zh_CN = "2.正在播放",
-            .str_en_US = "2.Now Playing",
+            .str_zh_CN = "3.返回播放",
+            .str_en_US = "3.Back to Player",
         },
     .menuType = wMessage,
     .menuPar.wMessage_Par =
@@ -354,7 +354,7 @@ menu_t m_music_stop = {
 menu_t m_music_settings = {
     .fatherMenu = &m_music,
     .subMenu = &m_music_mode,
-    .nextMenu = &m_music_stop,
+    .nextMenu = &m_music_now_playing,
     .titel =
         {
             .str_zh_CN = "音乐设置",
@@ -362,8 +362,8 @@ menu_t m_music_settings = {
         },
     .discribe =
         {
-            .str_zh_CN = "3.音乐设置",
-            .str_en_US = "3.Music Settings",
+            .str_zh_CN = "2.音乐设置",
+            .str_en_US = "2.Music Settings",
         },
     .menuType = mList,
     .menuPar.mList_Par =
@@ -479,7 +479,7 @@ menu_t m_music_mode_random = {
 
 menu_t m_music_volume = {
     .fatherMenu = &m_music_settings,
-    .nextMenu = &m_music_timer,
+    .nextMenu = &m_music_display,
     .titel =
         {
             .str_zh_CN = "音量",
@@ -506,6 +506,98 @@ menu_t m_music_volume = {
         },
 };
 
+menu_t m_music_display = {
+    .fatherMenu = &m_music_settings,
+    .subMenu = &m_music_display_lyric,
+    .nextMenu = &m_music_lyric_offset,
+    .titel =
+        {
+            .str_zh_CN = "显示模式",
+            .str_en_US = "Display Mode",
+        },
+    .discribe =
+        {
+            .str_zh_CN = "3.显示模式",
+            .str_en_US = "3.Display Mode",
+        },
+    .menuType = mList,
+    .menuPar.mList_Par =
+        {
+            .begin_fun = app_player_ui_settings_begin,
+        },
+};
+
+menu_t m_music_display_lyric = {
+    .fatherMenu = &m_music_display,
+    .nextMenu = &m_music_display_spectrum,
+    .titel =
+        {
+            .str_zh_CN = "歌词",
+            .str_en_US = "Lyrics",
+        },
+    .discribe =
+        {
+            .str_zh_CN = "1.歌词",
+            .str_en_US = "1.Lyrics",
+        },
+    .menuType = wCheckBox,
+    .menuPar.wCheckBox_Par =
+        {
+            .pstr = &g_app_player_display_selected[APP_PLAYER_DISPLAY_LYRIC],
+            .Change_Value = app_player_ui_display_change,
+        },
+};
+
+menu_t m_music_display_spectrum = {
+    .fatherMenu = &m_music_display,
+    .titel =
+        {
+            .str_zh_CN = "频谱",
+            .str_en_US = "Spectrum",
+        },
+    .discribe =
+        {
+            .str_zh_CN = "2.频谱",
+            .str_en_US = "2.Spectrum",
+        },
+    .menuType = wCheckBox,
+    .menuPar.wCheckBox_Par =
+        {
+            .pstr = &g_app_player_display_selected[APP_PLAYER_DISPLAY_SPECTRUM],
+            .Change_Value = app_player_ui_display_change,
+        },
+};
+
+menu_t m_music_lyric_offset = {
+    .fatherMenu = &m_music_settings,
+    .nextMenu = &m_music_timer,
+    .titel =
+        {
+            .str_zh_CN = "歌词偏移",
+            .str_en_US = "Lyric Offset",
+        },
+    .discribe =
+        {
+            .str_zh_CN = "4.歌词偏移",
+            .str_en_US = "4.Lyric Offset",
+        },
+    .menuType = wSlider,
+    .menuPar.wSliderTip_Par =
+        {
+            .min = -APP_PLAYER_LYRIC_OFFSET_MAX_MS,
+            .max = APP_PLAYER_LYRIC_OFFSET_MAX_MS,
+            .step = 100,
+            .pvalue = &g_app_player_lyric_offset,
+            .Change_Value_func = app_player_ui_lyric_offset_change,
+            .End_tip_func = app_player_ui_settings_save,
+            .tip_string =
+                {
+                    .str_zh_CN = "偏移(ms)",
+                    .str_en_US = "Offset (ms)",
+                },
+        },
+};
+
 menu_t m_music_timer = {
     .fatherMenu = &m_music_settings,
     .subMenu = &m_music_timer_remaining,
@@ -516,8 +608,8 @@ menu_t m_music_timer = {
         },
     .discribe =
         {
-            .str_zh_CN = "3.定时停止",
-            .str_en_US = "3.Sleep Timer",
+            .str_zh_CN = "5.定时停止",
+            .str_en_US = "5.Sleep Timer",
         },
     .menuType = mList,
     .menuPar.mList_Par =

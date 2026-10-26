@@ -145,6 +145,7 @@ typedef struct wSliderTip_Propertys
 	wegui_string_t tip_string;    //提示框字符串
 	int16_t min;  //整数最小值
 	int16_t max;  //整数最大值
+	int16_t step; //每次按键的变化量，0 按 1 处理
 
 }wSliderTip_Par_t;
 
@@ -229,6 +230,7 @@ typedef struct Wegui_tip
 	int16_t show_Value;//弹窗显示值
 	int16_t pvalue_min;//待修改的参数的最小值(调值弹窗有效)
 	int16_t pvalue_max;//待修改的参数的最大值(调值弹窗有效)
+	int16_t step;//每次按键的变化量
 	value_change_t change_way;//改值方式
 
 	void (*Change_Value)();

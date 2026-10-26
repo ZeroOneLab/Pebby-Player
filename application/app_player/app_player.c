@@ -40,6 +40,8 @@ static volatile uint8_t s_cancel;                 /**< 停止整个播放序列 
 static int8_t s_direction;                      /**< 待执行的切歌方向 */
 static uint32_t s_track_id;                      /**< 每次建立新曲目递增 */
 static app_player_mode_t s_mode = (app_player_mode_t)APP_PLAYER_MODE_DEFAULT;
+static app_player_display_t s_display = APP_PLAYER_DISPLAY_LYRIC;
+static int16_t s_lyric_offset_ms;
 static uint32_t s_random = 0x6D2B79F5u;          /**< 仅解码任务使用的选曲伪随机状态 */
 static os_mutex_handle_t s_snapshot_mutex;       /**< 任务间保护业务状态 */
 static uint8_t s_initialized;                     /**< 业务模块已初始化 */
@@ -774,6 +776,72 @@ int app_player_get_mode(app_player_mode_t *mode)
     return ERR_OK;
 }
 
+int app_player_set_display_mode(app_player_display_t mode)
+{
+    app_player_display_t previous;
+
+    if ((unsigned)mode >= APP_PLAYER_DISPLAY_COUNT) return ERR_RANGE;
+    if (!s_initialized) return ERR_NOT_READY;
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    previous = s_display;
+    s_display = mode;
+    os_svc_mutex_unlock(s_snapshot_mutex);
+    if (previous != mode) LOG_I("display mode: %u", (unsigned)mode);
+    return ERR_OK;
+}
+
+int app_player_get_display_mode(app_player_display_t *mode)
+{
+    if (!mode) return ERR_PARAM;
+    if (!s_initialized) return ERR_NOT_READY;
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    *mode = s_display;
+    os_svc_mutex_unlock(s_snapshot_mutex);
+    return ERR_OK;
+}
+
+int app_player_set_lyric_offset(int16_t offset_ms)
+{
+    if (offset_ms < -APP_PLAYER_LYRIC_OFFSET_MAX_MS ||
+        offset_ms > APP_PLAYER_LYRIC_OFFSET_MAX_MS) return ERR_RANGE;
+    if (!s_initialized) return ERR_NOT_READY;
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    s_lyric_offset_ms = offset_ms;
+    os_svc_mutex_unlock(s_snapshot_mutex);
+    return ERR_OK;
+}
+
+int app_player_get_lyric_offset(int16_t *offset_ms)
+{
+    if (!offset_ms) return ERR_PARAM;
+    if (!s_initialized) return ERR_NOT_READY;
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    *offset_ms = s_lyric_offset_ms;
+    os_svc_mutex_unlock(s_snapshot_mutex);
+    return ERR_OK;
+}
+
+int app_player_copy_path(char *path, uint32_t size)
+{
+    uint32_t length;
+
+    if (!path || !size) return ERR_PARAM;
+    if (!s_initialized) return ERR_NOT_READY;
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    length = (uint32_t)strlen(s_source.path);
+    if (!length) {
+        os_svc_mutex_unlock(s_snapshot_mutex);
+        return ERR_NOT_FOUND;
+    }
+    if (length >= size) {
+        os_svc_mutex_unlock(s_snapshot_mutex);
+        return ERR_RANGE;
+    }
+    memcpy(path, s_source.path, length + 1u);
+    os_svc_mutex_unlock(s_snapshot_mutex);
+    return ERR_OK;
+}
+
 /* 任务锁保护快照复制，复制期间保持中断响应。 */
 int app_player_get_snapshot(app_player_snapshot_t *snapshot)
 {
@@ -784,6 +852,8 @@ int app_player_get_snapshot(app_player_snapshot_t *snapshot)
     os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
     *snapshot = s_snapshot;
     snapshot->mode = s_mode;
+    snapshot->display_mode = s_display;
+    snapshot->lyric_offset_ms = s_lyric_offset_ms;
     audio_svc_get_volume(&snapshot->volume);
     audio_svc_get_state(&state);
     if (s_busy && !s_cancel && state != AUDIO_STATE_IDLE) {

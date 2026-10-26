@@ -7,6 +7,7 @@
 #include "audio_codec.h"
 
 #define APP_PLAYER_NAME_LEN  128u  /**< 播放文件名缓冲大小 */
+#define APP_PLAYER_LYRIC_OFFSET_MAX_MS 2000 /**< 用户歌词偏移上限（ms） */
 #define APP_PLAYER_TIMER_MAX_MINUTES 90u /**< 一次性定时上限，分钟 */
 
 typedef enum {
@@ -34,6 +35,13 @@ typedef enum {
     APP_PLAYER_MODE_COUNT
 } app_player_mode_t;
 
+/* 播放页显示模式；频谱模式当前只保留占位区域。 */
+typedef enum {
+    APP_PLAYER_DISPLAY_LYRIC = 0,
+    APP_PLAYER_DISPLAY_SPECTRUM,
+    APP_PLAYER_DISPLAY_COUNT
+} app_player_display_t;
+
 typedef struct {
     app_player_state_t state;             /**< 当前播放状态 */
     char name[APP_PLAYER_NAME_LEN];        /**< 文件名副本 */
@@ -44,6 +52,8 @@ typedef struct {
     audio_meta_t meta;                     /**< UTF-8 元数据副本 */
     uint8_t volume;                        /**< 音量（0~33） */
     app_player_mode_t mode;                /**< 当前播放模式 */
+    app_player_display_t display_mode;     /**< 歌词/频谱显示模式 */
+    int16_t lyric_offset_ms;               /**< 用户歌词偏移（ms，正=提前） */
     int error;                            /**< 播放错误码 */
 } app_player_snapshot_t;
 
@@ -176,6 +186,44 @@ int app_player_set_mode(app_player_mode_t mode);
  * @retval  ERR_OK 成功；ERR_PARAM 输出参数为空；ERR_NOT_READY 尚未初始化
  */
 int app_player_get_mode(app_player_mode_t *mode);
+
+/**
+ * @brief   设置播放页显示模式，不中断当前歌曲
+ * @param   [in] mode: 歌词或频谱
+ * @retval  ERR_OK 成功；ERR_RANGE 模式无效；ERR_NOT_READY 尚未初始化
+ */
+int app_player_set_display_mode(app_player_display_t mode);
+
+/**
+ * @brief   读取播放页显示模式
+ * @param   [out] mode: 显示模式
+ * @retval  ERR_OK 成功；ERR_PARAM 输出参数为空；ERR_NOT_READY 尚未初始化
+ */
+int app_player_get_display_mode(app_player_display_t *mode);
+
+/**
+ * @brief   设置用户歌词偏移，不重载歌词
+ * @param   [in] offset_ms: -2000~2000 ms，正值让歌词提前
+ * @retval  ERR_OK 成功；ERR_RANGE 超出范围；ERR_NOT_READY 尚未初始化
+ */
+int app_player_set_lyric_offset(int16_t offset_ms);
+
+/**
+ * @brief   读取用户歌词偏移
+ * @param   [out] offset_ms: 偏移毫秒
+ * @retval  ERR_OK 成功；ERR_PARAM 输出参数为空；ERR_NOT_READY 尚未初始化
+ */
+int app_player_get_lyric_offset(int16_t *offset_ms);
+
+/**
+ * @brief   复制当前播放文件路径，供歌词侧车文件定位
+ * @param   [out] path: 输出缓冲区
+ * @param   [in]  size: 缓冲区字节数
+ * @retval  ERR_OK 成功；ERR_PARAM 参数无效；ERR_NOT_FOUND 当前无路径；
+ *          ERR_RANGE 缓冲区不足；ERR_NOT_READY 尚未初始化
+ * @note    只在曲目切换/歌词加载时调用，避免在绘制回调中复制长路径。
+ */
+int app_player_copy_path(char *path, uint32_t size);
 
 /**
  * @brief   复制播放状态，不暴露内部对象

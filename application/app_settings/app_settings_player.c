@@ -18,6 +18,8 @@
 
 static uint8_t          s_volume = APP_PLAYER_VOLUME_DEFAULT;
 static uint8_t          s_mode = APP_PLAYER_MODE_DEFAULT;
+static uint8_t          s_display = APP_PLAYER_DISPLAY_LYRIC;
+static int16_t          s_lyric_offset_ms;
 static settings_group_t s_player_group;
 
 static void volume_apply(const param_item_t *item)
@@ -32,11 +34,28 @@ static void mode_apply(const param_item_t *item)
     if (ret != ERR_OK) LOG_E("apply player mode failed: %d", ret);
 }
 
+static void display_apply(const param_item_t *item)
+{
+    int ret = app_player_set_display_mode((app_player_display_t)*(const uint8_t *)item->var);
+    if (ret != ERR_OK) LOG_E("apply player display failed: %d", ret);
+}
+
+static void lyric_offset_apply(const param_item_t *item)
+{
+    int ret = app_player_set_lyric_offset(*(const int16_t *)item->var);
+    if (ret != ERR_OK) LOG_E("apply lyric offset failed: %d", ret);
+}
+
 static const param_item_t s_player_settings[] = {
     PARAM_U8("player.volume", s_volume, APP_PLAYER_VOLUME_DEFAULT,
              0, AUDIO_DEV_VOLUME_MAX, volume_apply),
     PARAM_U8("player.mode", s_mode, APP_PLAYER_MODE_DEFAULT,
              0, APP_PLAYER_MODE_COUNT - 1, mode_apply),
+    PARAM_U8("player.display", s_display, APP_PLAYER_DISPLAY_LYRIC,
+             0, APP_PLAYER_DISPLAY_COUNT - 1, display_apply),
+    PARAM_I16("player.lyric_offset", s_lyric_offset_ms, 0,
+              -APP_PLAYER_LYRIC_OFFSET_MAX_MS, APP_PLAYER_LYRIC_OFFSET_MAX_MS,
+              lyric_offset_apply),
 };
 
 int app_settings_player_init(void)
@@ -59,12 +78,18 @@ int app_settings_player_init(void)
 int app_settings_player_save(void)
 {
     app_player_mode_t mode;
+    app_player_display_t display;
     int ret = app_player_get_volume(&s_volume);
 
     if (ret != ERR_OK) return ret;
     ret = app_player_get_mode(&mode);
     if (ret != ERR_OK) return ret;
     s_mode = (uint8_t)mode;
+    ret = app_player_get_display_mode(&display);
+    if (ret != ERR_OK) return ret;
+    s_display = (uint8_t)display;
+    ret = app_player_get_lyric_offset(&s_lyric_offset_ms);
+    if (ret != ERR_OK) return ret;
     return settings_svc_save_all(&s_player_group);
 }
 

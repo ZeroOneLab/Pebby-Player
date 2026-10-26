@@ -95,7 +95,7 @@ void wegui_push_message_tip(int16_t y, char* string, uint16_t time)//(推送y位
   * 传入8: *Finish_func 滑条数据确认后执行一次的函数指针
   * 功能: 向wegui屏幕推送一条滑条控制窗
 ----------------------------------------------------------------*/
-void wegui_push_slider_tip(int16_t y, char* string, int16_t *p_value,int16_t value_min ,uint16_t value_max,value_change_t change_way,void(*Change_func)(),void(*Finish_func)())
+void wegui_push_slider_tip(int16_t y, char* string, int16_t *p_value,int16_t value_min ,uint16_t value_max,int16_t step,value_change_t change_way,void(*Change_func)(),void(*Finish_func)())
 {
 	uint16_t string_yline = lcd_get_utf8_yline(wegui.tip.string);//字符串分了多少行
 	//--更新文字高度--
@@ -131,6 +131,7 @@ void wegui_push_slider_tip(int16_t y, char* string, int16_t *p_value,int16_t val
 	wegui.tip.Change_Value = Change_func;
 	wegui.tip.Finish_Value = Finish_func;
 	wegui.tip.change_way = change_way;
+	wegui.tip.step = step > 0 ? step : 1;
 
 	if(p_value==0x00)
 	{
@@ -140,6 +141,7 @@ void wegui_push_slider_tip(int16_t y, char* string, int16_t *p_value,int16_t val
 		wegui.tip.show_Value=0;
 		wegui.tip.pvalue_min = 0;
 		wegui.tip.pvalue_max = 0;
+		wegui.tip.step = 1;
 	}
 	else
 	{
@@ -204,7 +206,9 @@ uint8_t wegui_tip_value_add()
 		{
 			if(wegui.tip.show_Value<wegui.tip.pvalue_max)
 			{
-				wegui.tip.show_Value += 1;
+				int32_t next = (int32_t)wegui.tip.show_Value + wegui.tip.step;
+				if(next > wegui.tip.pvalue_max) next = wegui.tip.pvalue_max;
+				wegui.tip.show_Value = (int16_t)next;
 				if(wegui.tip.change_way == VALUE_CHANGE_AND_UPDATE)//实时更新值
 				{
 					*wegui.tip.pvalue = wegui.tip.show_Value;
@@ -231,7 +235,9 @@ uint8_t wegui_tip_value_dec()
 		{
 			if(wegui.tip.show_Value>wegui.tip.pvalue_min)
 			{
-				wegui.tip.show_Value -= 1;
+				int32_t next = (int32_t)wegui.tip.show_Value - wegui.tip.step;
+				if(next < wegui.tip.pvalue_min) next = wegui.tip.pvalue_min;
+				wegui.tip.show_Value = (int16_t)next;
 				if(wegui.tip.change_way == VALUE_CHANGE_AND_UPDATE)//实时更新值
 				{
 					*wegui.tip.pvalue = wegui.tip.show_Value;

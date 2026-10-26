@@ -8,7 +8,9 @@
 
 /* 菜单控件数据源，只在 UI 任务访问；模式数组按 app_player_mode_t 索引。 */
 extern uint8_t g_app_player_mode_selected[APP_PLAYER_MODE_COUNT];
+extern uint8_t g_app_player_display_selected[APP_PLAYER_DISPLAY_COUNT];
 extern int16_t g_app_player_volume;
+extern int16_t g_app_player_lyric_offset;
 
 extern int16_t g_app_player_timer_minutes;
 extern uint8_t g_app_player_finish_track;
@@ -56,6 +58,20 @@ void app_player_ui_settings_save(void);
  * @retval  无
  */
 void app_player_ui_mode_change(void);
+
+/**
+ * @brief   将歌词/频谱勾选变化解释为互斥选择并保存
+ * @param   无
+ * @retval  无
+ */
+void app_player_ui_display_change(void);
+
+/**
+ * @brief   将歌词偏移滑条值应用到播放器；正值为提前
+ * @param   无
+ * @retval  无
+ */
+void app_player_ui_lyric_offset_change(void);
 
 /**
  * @brief   将音量滑条变化应用到播放器

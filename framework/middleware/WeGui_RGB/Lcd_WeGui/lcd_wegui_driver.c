@@ -182,6 +182,7 @@ void wegui_enter_menu(menu_t* p)
 				                         p->menuPar.wSliderTip_Par.pvalue, //参数指针
 				                         p->menuPar.wSliderTip_Par.min ,//最小值
 				                         p->menuPar.wSliderTip_Par.max,//最大值
+				                         p->menuPar.wSliderTip_Par.step,//每次变化量
 				                         VALUE_CHANGE_AND_UPDATE,//实时更新值
 				                         p->menuPar.wSliderTip_Par.Change_Value_func,//改变数值执行的函数的指针
 				                         p->menuPar.wSliderTip_Par.End_tip_func);//确定数值执行的函数的指针
