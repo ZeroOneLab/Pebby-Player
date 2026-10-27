@@ -142,6 +142,25 @@ __attribute__((weak)) uint8_t LCD_Refresh(void)
 	#endif
 }
 
+/*--------------------------------------------------------------
+  * 名称: lcd_display_off() / lcd_display_on()
+  * 功能: 关闭/打开屏幕显示输出，不清显存
+  * 说明: OLED 使用 0xAE/0xAF；其他屏幕类型当前为空操作。
+---------------------------------------------------------------*/
+void lcd_display_off(void)
+{
+#if (LCD_TYPE == LCD_OLED) || (LCD_TYPE == LCD_GRAY)
+	lcd_send_1Cmd(0xAE);
+#endif
+}
+
+void lcd_display_on(void)
+{
+#if (LCD_TYPE == LCD_OLED) || (LCD_TYPE == LCD_GRAY)
+	lcd_send_1Cmd(0xAF);
+#endif
+}
+
 #if ((LCD_MODE == _FULL_BUFF_DYNA_UPDATE) || (LCD_MODE == _PAGE_BUFF_DYNA_UPDATE))//动态刷新
 
 /*--------------------------------------------------------------

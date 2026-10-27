@@ -17,6 +17,7 @@
 
 #include "app_ui_menu.h"
 #include "app_ui_clock.h"
+#include "app_ui_screen.h"
 #if APP_PLAYER_EN
 #include "app_ui_player.h"
 #endif
@@ -110,6 +111,8 @@ static void ui_app_task(void *arg)
     if (rc != ERR_OK)
         LOG_W("UI settings unavailable: %d; continuing with defaults, persistence unavailable", rc);
 
+    app_ui_screen_init();
+
     /* 开机首页：时钟显示（mProgram 自绘页面） */
     wegui_enter_menu(&m_clock_show);
 
@@ -119,6 +122,7 @@ static void ui_app_task(void *arg)
         for (uint8_t i = 0; i < 10; i++)
             wegui_1ms_stick();
 
+        app_ui_screen_tick(os_svc_get_tick_ms());
         wegui_loop_func();
 
         os_svc_task_delay_until(&prev_ms, 10);

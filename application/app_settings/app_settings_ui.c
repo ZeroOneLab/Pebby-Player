@@ -7,6 +7,7 @@
  *   - sys.brightness  -> wegui.setting.brightness，apply 写屏幕对比度
  *   - sys.screen_fps  -> wegui.setting.screen_fps（wegui 每帧直接读取，无需 apply）
  *   - sys.ui_fps      -> wegui.setting.ui_fps（同上）
+ *   - sys.dim_min / sys.off_min / sys.dim_bright -> 熄屏状态机直接读取
  */
 
 #include "app_settings_ui.h"
@@ -56,6 +57,10 @@ static const param_item_t s_ui_settings[] = {
     PARAM_I16("sys.brightness", wegui.setting.brightness, APP_UI_BRIGHTNESS_DEFAULT, 0,  255, bright_apply),
     PARAM_I16("sys.screen_fps", wegui.setting.screen_fps, APP_UI_SCREEN_FPS_DEFAULT,   30, 120, NULL),
     PARAM_I16("sys.ui_fps",     wegui.setting.ui_fps,     APP_UI_FPS_DEFAULT,   30, 120, NULL),
+    PARAM_I16("sys.dim_min",    g_app_sys_dim_minutes, 0, 0, APP_UI_SCREEN_DIM_MAX_MINUTES, NULL),
+    PARAM_I16("sys.off_min",    g_app_sys_off_minutes, 0, 0, APP_UI_SCREEN_OFF_MAX_MINUTES, NULL),
+    PARAM_I16("sys.dim_bright", g_app_sys_dim_brightness, APP_UI_SCREEN_DIM_BRIGHTNESS_DEFAULT,
+              1, 255, NULL),
 };
 
 /* ================================================================
@@ -70,6 +75,9 @@ static int ui_value_of(app_setting_id_t id)
     case APP_SETTING_BRIGHTNESS: return (int)wegui.setting.brightness;
     case APP_SETTING_SCREEN_FPS: return (int)wegui.setting.screen_fps;
     case APP_SETTING_UI_FPS:     return (int)wegui.setting.ui_fps;
+    case APP_SETTING_DIM_MINUTES: return (int)g_app_sys_dim_minutes;
+    case APP_SETTING_OFF_MINUTES: return (int)g_app_sys_off_minutes;
+    case APP_SETTING_DIM_BRIGHTNESS: return (int)g_app_sys_dim_brightness;
     default:                     return 0;
     }
 }

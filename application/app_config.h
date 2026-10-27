@@ -14,7 +14,7 @@
 #include "board_config.h"
 
 /* 固件标识 */
-#define APP_FIRMWARE_VERSION            "0.0.17"
+#define APP_FIRMWARE_VERSION            "0.0.18"
 #define APP_PRODUCT_MODEL               "Pebby-Player"
 
 /* 通用基础功能 */
@@ -38,11 +38,14 @@
 #define APP_UI_LANGUAGE_EN_US           0u
 #define APP_UI_LANGUAGE_ZH_CN           1u
 #define APP_UI_LANGUAGE_DEFAULT         APP_UI_LANGUAGE_ZH_CN
+#define APP_UI_FONT_MODE                2               /**< 0=片内基础菜单，1=片内常用，2=基础菜单+浏览器外置字库 */
+#define APP_UI_FONT_FILE_PATH           "0:/SYSTEM/FONT12.BIN" /**< 单实例文件字库，不限定存储介质 */
 #define APP_UI_BRIGHTNESS_DEFAULT       0xCFu           /**< 0~255 */
 #define APP_UI_SCREEN_FPS_DEFAULT       60u
 #define APP_UI_FPS_DEFAULT              60u
-#define APP_UI_FONT_MODE                2               /**< 0=片内基础菜单，1=片内常用，2=基础菜单+浏览器外置字库 */
-#define APP_UI_FONT_FILE_PATH           "0:/SYSTEM/FONT12.BIN" /**< 单实例文件字库，不限定存储介质 */
+#define APP_UI_SCREEN_DIM_MAX_MINUTES   60u             /**< 暗屏时间上限，分钟 */
+#define APP_UI_SCREEN_OFF_MAX_MINUTES   60u             /**< 熄屏时间上限，分钟 */
+#define APP_UI_SCREEN_DIM_BRIGHTNESS_DEFAULT 5u        /**< 暗屏对比度目标，1~255 */
 
 /* 按键设备注册名 */
 #define APP_KEY_EN                      1
@@ -169,6 +172,14 @@
     APP_UI_SCREEN_FPS_DEFAULT < 30u || APP_UI_SCREEN_FPS_DEFAULT > 120u || \
     APP_UI_FPS_DEFAULT < 30u || APP_UI_FPS_DEFAULT > 120u)
 #error "Default UI settings are outside the supported range"
+#endif
+#if APP_UI_SCREEN_DIM_MAX_MINUTES == 0 || APP_UI_SCREEN_DIM_MAX_MINUTES > 60u || \
+    APP_UI_SCREEN_OFF_MAX_MINUTES == 0 || APP_UI_SCREEN_OFF_MAX_MINUTES > 60u
+#error "Screen-off time limits must be in 1..60 minutes"
+#endif
+#if APP_UI_SCREEN_DIM_BRIGHTNESS_DEFAULT < 1u || \
+    APP_UI_SCREEN_DIM_BRIGHTNESS_DEFAULT > 255u
+#error "Default dim brightness must be in 1..255"
 #endif
 #if APP_PLAYER_EN && APP_PLAYER_MODE_DEFAULT > 3u
 #error "Default player mode must be in 0..3"

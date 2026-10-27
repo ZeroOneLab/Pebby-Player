@@ -33,6 +33,8 @@
 #define LOG_TAG "app_ui_system"
 #include "log_svc.h"
 
+#define APP_UI_TIME_TIP_MS  2000u
+
 /* ================================================================
  *  显示缓冲与控件数据源
  * ================================================================ */
@@ -42,6 +44,14 @@ char g_app_sys_version[16] = APP_FIRMWARE_VERSION;
 
 /* 语言勾选数据源（"中文"复选框直接绑定；勾选=中文，取消=English） */
 uint8_t g_app_sys_lang = APP_UI_LANGUAGE_DEFAULT;
+
+/* 熄屏设置数据源；时间单位分钟，亮度为 1~255 对比度目标。 */
+int16_t g_app_sys_dim_minutes = 0;
+int16_t g_app_sys_off_minutes = 0;
+int16_t g_app_sys_dim_brightness = APP_UI_SCREEN_DIM_BRIGHTNESS_DEFAULT;
+
+static int16_t s_dim_time_edit;
+static int16_t s_off_time_edit;
 
 /* ================================================================
  *  设置回调
@@ -58,6 +68,58 @@ void app_sys_save_brightness(void)
 {
 #if APP_STORAGE_PARAM_EN
     app_settings_ui_save(APP_SETTING_BRIGHTNESS);
+#endif
+}
+
+/* 两个时间点都非 0 时，熄屏必须晚于降亮；非法输入恢复进入前的值。 */
+static void app_sys_time_error(void)
+{
+    wegui_push_message_tip(0, "时间设置失败", APP_UI_TIME_TIP_MS);
+}
+
+/* 时间滑条仅确认时更新运行参数，取消不修改。 */
+void app_sys_dim_time_edit_begin(void)
+{
+    s_dim_time_edit = g_app_sys_dim_minutes;
+    wegui.tip.change_way = VALUE_DONE_AND_UPDATE;
+}
+
+void app_sys_off_time_edit_begin(void)
+{
+    s_off_time_edit = g_app_sys_off_minutes;
+    wegui.tip.change_way = VALUE_DONE_AND_UPDATE;
+}
+
+void app_sys_save_dim_time(void)
+{
+    if (g_app_sys_off_minutes > 0 &&
+        g_app_sys_dim_minutes >= g_app_sys_off_minutes) {
+        g_app_sys_dim_minutes = s_dim_time_edit;
+        app_sys_time_error();
+        return;
+    }
+#if APP_STORAGE_PARAM_EN
+    app_settings_ui_save(APP_SETTING_DIM_MINUTES);
+#endif
+}
+
+void app_sys_save_off_time(void)
+{
+    if (g_app_sys_dim_minutes > 0 && g_app_sys_off_minutes > 0 &&
+        g_app_sys_off_minutes <= g_app_sys_dim_minutes) {
+        g_app_sys_off_minutes = s_off_time_edit;
+        app_sys_time_error();
+        return;
+    }
+#if APP_STORAGE_PARAM_EN
+    app_settings_ui_save(APP_SETTING_OFF_MINUTES);
+#endif
+}
+
+void app_sys_save_dim_brightness(void)
+{
+#if APP_STORAGE_PARAM_EN
+    app_settings_ui_save(APP_SETTING_DIM_BRIGHTNESS);
 #endif
 }
 

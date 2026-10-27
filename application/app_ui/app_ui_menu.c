@@ -1,4 +1,4 @@
-#include "app_ui_menu.h"
+﻿#include "app_ui_menu.h"
 
 #include "app_ui_clock.h"
 #include "app_ui_storage.h"
@@ -909,8 +909,8 @@ menu_t m_sys_display = {
 
 // 屏幕亮度
 menu_t m_sys_brightness = {
-    .fatherMenu = &m_sys_display,  // 父菜单
-    .nextMenu = &m_sys_screen_fps, // 同级下一个菜单
+    .fatherMenu = &m_sys_display,          // 父菜单
+    .nextMenu = &m_sys_screen_settings,    // 同级下一个菜单
     .titel =
         {
             .str_zh_CN = "屏幕亮度",   // 中文标题
@@ -937,6 +937,115 @@ menu_t m_sys_brightness = {
         },
 };
 
+// 熄屏设置
+menu_t m_sys_screen_settings = {
+    .fatherMenu = &m_sys_display,       // 父菜单
+    .subMenu = &m_sys_dim_time,         //(首个)子菜单
+    .nextMenu = &m_sys_screen_fps,      // 同级下一个菜单
+    .titel =
+        {
+            .str_zh_CN = "熄屏设置", // 中文标题
+            .str_en_US = "Screen Off", // 英文标题
+        },
+    .discribe =
+        {
+            .str_zh_CN = "2.熄屏设置",      // 中文描述
+            .str_en_US = "2.Screen Off", // 英文描述
+        },
+    .menuType = mList, // 菜单类型
+};
+
+// 暗屏时间（到点降亮；是否随后熄屏由熄屏时间决定）
+menu_t m_sys_dim_time = {
+    .fatherMenu = &m_sys_screen_settings, // 父菜单
+    .nextMenu = &m_sys_off_time,          // 同级下一个菜单
+    .titel =
+        {
+            .str_zh_CN = "暗屏时间", // 中文标题
+            .str_en_US = "Dim Time", // 英文标题
+        },
+    .discribe =
+        {
+            .str_zh_CN = "1.暗屏时间", // 中文描述
+            .str_en_US = "1.Dim Time",   // 英文描述
+        },
+    .menuType = wSlider, // 菜单类型
+    .menuPar.wSliderTip_Par =
+        {
+            .min = 0,                                // 整数最小值
+            .max = APP_UI_SCREEN_DIM_MAX_MINUTES,    // 整数最大值
+            .step = 1,                               // 每次按键变化 1 分钟
+            .pvalue = &g_app_sys_dim_minutes,        // 当前值
+            .Push_tip_func = &app_sys_dim_time_edit_begin, // 进入时记录旧值
+            .End_tip_func = &app_sys_save_dim_time,  // 确认退出 执行一次（校验并保存）
+            .tip_string =
+                {
+                    .str_zh_CN = "分钟(0关闭)",     // 中文描述
+                    .str_en_US = "Minutes (0=off)", // 英文描述
+                },
+        },
+};
+
+// 熄屏时间（到点关闭显示输出）
+menu_t m_sys_off_time = {
+    .fatherMenu = &m_sys_screen_settings, // 父菜单
+    .nextMenu = &m_sys_dim_brightness,    // 同级下一个菜单
+    .titel =
+        {
+            .str_zh_CN = "熄屏时间", // 中文标题
+            .str_en_US = "Off Time", // 英文标题
+        },
+    .discribe =
+        {
+            .str_zh_CN = "2.熄屏时间", // 中文描述
+            .str_en_US = "2.Off Time", // 英文描述
+        },
+    .menuType = wSlider, // 菜单类型
+    .menuPar.wSliderTip_Par =
+        {
+            .min = 0,                                // 整数最小值
+            .max = APP_UI_SCREEN_OFF_MAX_MINUTES,    // 整数最大值
+            .step = 1,                               // 每次按键变化 1 分钟
+            .pvalue = &g_app_sys_off_minutes,        // 当前值
+            .Push_tip_func = &app_sys_off_time_edit_begin, // 进入时记录旧值
+            .End_tip_func = &app_sys_save_off_time,  // 确认退出 执行一次（校验并保存）
+            .tip_string =
+                {
+                    .str_zh_CN = "分钟(0关闭)",     // 中文描述
+                    .str_en_US = "Minutes (0=off)", // 英文描述
+                },
+        },
+};
+
+// 暗屏亮度（降亮阶段使用的对比度目标）
+menu_t m_sys_dim_brightness = {
+    .fatherMenu = &m_sys_screen_settings, // 父菜单
+    .titel =
+        {
+            .str_zh_CN = "暗屏亮度", // 中文标题
+            .str_en_US = "Dim Level",  // 英文标题
+        },
+    .discribe =
+        {
+            .str_zh_CN = "3.暗屏亮度", // 中文描述
+            .str_en_US = "3.Dim Level",  // 英文描述
+        },
+    .menuType = wSlider, // 菜单类型
+    .menuPar.wSliderTip_Par =
+        {
+            .min = 1,                               // 整数最小值
+            .max = 255,                             // 整数最大值
+            .step = 1,                               // 每次按键变化 1
+            .pvalue = &g_app_sys_dim_brightness,     // 当前值
+            .End_tip_func = &app_sys_save_dim_brightness, // 确认退出 执行一次（保存）
+            .tip_string =
+                {
+                    .str_zh_CN = "亮度",     // 中文描述
+                    .str_en_US = "Level", // 英文描述
+                },
+        },
+};
+
 // 屏幕帧率
 menu_t m_sys_screen_fps = {
     .fatherMenu = &m_sys_display, // 父菜单
@@ -948,8 +1057,8 @@ menu_t m_sys_screen_fps = {
         },
     .discribe =
         {
-            .str_zh_CN = "2.屏幕帧率",    // 中文描述
-            .str_en_US = "2.Screen FPS", // 英文描述
+            .str_zh_CN = "3.屏幕帧率",    // 中文描述
+            .str_en_US = "3.Screen FPS", // 英文描述
         },
     .menuType = wSlider, // 菜单类型
     .menuPar.wSliderTip_Par =
@@ -976,8 +1085,8 @@ menu_t m_sys_ui_fps = {
         },
     .discribe =
         {
-            .str_zh_CN = "3.UI帧率",   // 中文描述
-            .str_en_US = "3.UI FPS", // 英文描述
+            .str_zh_CN = "4.UI帧率",   // 中文描述
+            .str_en_US = "4.UI FPS", // 英文描述
         },
     .menuType = wSlider, // 菜单类型
     .menuPar.wSliderTip_Par =

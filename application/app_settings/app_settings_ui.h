@@ -5,7 +5,8 @@
  * 本组参数绑定 UI 实际使用的变量（wegui.setting / 复选框数据源），
  * 由 UI 在自身初始化时机（lcd_wegui_init 之后）注册并加载。
  *
- * 存储键：sys.language / sys.brightness / sys.screen_fps / sys.ui_fps
+ * 存储键：sys.language / sys.brightness / sys.screen_fps / sys.ui_fps /
+ *         sys.dim_min / sys.off_min / sys.dim_bright
  */
 
 #ifndef APP_SETTINGS_UI_H
@@ -22,6 +23,9 @@ typedef enum {
     APP_SETTING_BRIGHTNESS,     /**< 屏幕亮度：0~255 */
     APP_SETTING_SCREEN_FPS,     /**< 屏幕帧率：30~120 */
     APP_SETTING_UI_FPS,         /**< UI 帧率：30~120 */
+    APP_SETTING_DIM_MINUTES,    /**< 暗屏时间：0~60 分钟，0=不降亮 */
+    APP_SETTING_OFF_MINUTES,    /**< 熄屏时间：0~60 分钟，0=不熄屏 */
+    APP_SETTING_DIM_BRIGHTNESS, /**< 暗屏亮度：1~255 */
     APP_SETTING_COUNT,          /**< 参数项数量（哨兵，勿作为 ID 使用） */
 } app_setting_id_t;
 

@@ -108,6 +108,16 @@ typedef void (*wegui_program_key_cb_t)(uint8_t key, Key_return_t event);
 /** @brief 在 UI 任务初始化时注册自绘页面的按键处理函数。 */
 void wegui_set_program_key_callback(wegui_program_key_cb_t callback);
 
+/**
+ * @brief 按键输入门禁：在原有五键状态机之前调用
+ * @param [in] any_pressed: 当前是否有任意键按下
+ * @return 非 0 表示消费本轮按键并等待全部松开；0 表示继续正常处理
+ */
+typedef uint8_t (*wegui_input_gate_t)(uint8_t any_pressed);
+
+/** @brief 注册按键输入门禁；传 NULL 取消。 */
+void wegui_set_input_gate(wegui_input_gate_t gate);
+
 //-----------------------------蜂鸣器拓展-----------------------------
 typedef struct
 {

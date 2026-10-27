@@ -31,6 +31,11 @@ extern char g_app_sys_version[16]; /**< 固件版本     */
 
 extern uint8_t g_app_sys_lang;   /**< 语言勾选：0=English(en_US) / 1=中文(zh_CN) */
 
+/* 熄屏设置：两个时间点为分钟，0 表示该阶段关闭；亮度为 1~255 对比度目标。 */
+extern int16_t g_app_sys_dim_minutes;
+extern int16_t g_app_sys_off_minutes;
+extern int16_t g_app_sys_dim_brightness;
+
 /* ================================================================
  *  回调（供菜单表取地址）
  * ================================================================ */
@@ -48,6 +53,31 @@ void app_sys_set_brightness(void);
  * @retval  无
  */
 void app_sys_save_brightness(void);
+
+/**
+ * @brief   暗屏时间滑条进入——记录旧值并设为确认更新
+ */
+void app_sys_dim_time_edit_begin(void);
+
+/**
+ * @brief   熄屏时间滑条进入——记录旧值并设为确认更新
+ */
+void app_sys_off_time_edit_begin(void);
+
+/**
+ * @brief   暗屏时间滑条确认——校验先后关系并保存
+ */
+void app_sys_save_dim_time(void);
+
+/**
+ * @brief   熄屏时间滑条确认——校验先后关系并保存
+ */
+void app_sys_save_off_time(void);
+
+/**
+ * @brief   暗屏亮度滑条确认——保存
+ */
+void app_sys_save_dim_brightness(void);
 
 /**
  * @brief   屏幕帧率滑条确认回调——保存屏幕帧率

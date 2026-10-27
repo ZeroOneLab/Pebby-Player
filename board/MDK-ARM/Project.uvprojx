@@ -633,6 +633,11 @@
               <FilePath>..\..\application\app_ui\app_ui_system.c</FilePath>
             </File>
             <File>
+              <FileName>app_ui_screen.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\application\app_ui\app_ui_screen.c</FilePath>
+            </File>
+            <File>
               <FileName>app_ui_player.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\..\application\app_ui\app_ui_player.c</FilePath>

@@ -48,11 +48,24 @@ static uint8_t key_left_is_pressed(void)  { return s_key_left ? key_is_pressed(s
 
 static uint8_t key_center_is_pressed(void) { return s_key_center ? key_is_pressed(s_key_center) : 0; }
 
+static uint8_t key_any_pressed(void)
+{
+    return key_up_is_pressed() || key_down_is_pressed() || key_left_is_pressed() ||
+           key_right_is_pressed() || key_center_is_pressed();
+}
+
 static wegui_program_key_cb_t s_program_key;
 
 void wegui_set_program_key_callback(wegui_program_key_cb_t callback)
 {
     s_program_key = callback;
+}
+
+static wegui_input_gate_t s_input_gate;
+
+void wegui_set_input_gate(wegui_input_gate_t gate)
+{
+    s_input_gate = gate;
 }
 
 static void program_key_event(uint8_t key, Key_return_t event)
@@ -400,6 +413,16 @@ void key_par_init(mykey_t *p)
 	p->keysw_state = key_state_none;
 	p->keysw_det_count = 0;
 	p->keysw_det_count2 = 0;
+}
+
+/* 统一清除五键检测状态，供页面切换和熄屏唤醒等待使用。 */
+static void key_port_reset_all(void)
+{
+	key_par_init(&key_up);
+	key_par_init(&key_down);
+	key_par_init(&key_left);
+	key_par_init(&key_right);
+	key_par_init(&s_key_center_state);
 }
 
 /*--------------------------------------------------------------
@@ -756,11 +779,7 @@ static uint8_t key_port_wait_release(void)
 		    (s_key_menu && s_key_menu->menuType == mPorgram))
 		{
 			s_wait_release = 1;
-			key_par_init(&key_up);
-			key_par_init(&key_down);
-			key_par_init(&key_left);
-			key_par_init(&key_right);
-			key_par_init(&s_key_center_state);
+			key_port_reset_all();
 		}
 		s_key_menu = wegui.menu;
 	}
@@ -809,7 +828,14 @@ void wegui_4key_port_task(uint16_t ms)
 	};
 	uint8_t i;
 
-	if (!wegui.menu || key_port_wait_release()) return;
+	if (!wegui.menu) return;
+	if (s_input_gate && s_input_gate(key_any_pressed()))
+	{
+		s_wait_release = 1;
+		key_port_reset_all();
+		return;
+	}
+	if (key_port_wait_release()) return;
 	for (i = 0; i < sizeof(handlers) / sizeof(handlers[0]); i++)
 	{
 		handlers[i](ms);
