@@ -1,0 +1,26 @@
+{
+  "folder": "C:\\Users\\Administrator\\Desktop\\音乐",
+  "scope": "file",
+  "prefer": "simplified",
+  "overwrite": true,
+  "credits": false,
+  "convert": false,
+  "preview": true,
+  "duration": 8.0,
+  "end_tolerance": 15.0,
+  "max_line": 18,
+  "source": "auto",
+  "encoding": "utf-8",
+  "name_format": "same",
+  "formats": [
+    ".mp3",
+    ".wav",
+    ".flac",
+    ".m4a",
+    ".ogg",
+    ".opus"
+  ],
+  "check_updates": false,
+  "last_check": "",
+  "disclaimer": true
+}

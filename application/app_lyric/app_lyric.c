@@ -196,9 +196,9 @@ static int lyric_parse_line(uint32_t *time, char *text, uint32_t size)
         p = end + 1;
     }
     while (*p == ' ' || *p == '\t') p++;
-    if (!*p) return 0;
+    /* 带时间戳的空行用于结束上一句，不能当作无效行跳过。 */
     lyric_copy_text(text, p, size);
-    return text[0] ? 1 : 0;
+    return 1;
 }
 
 /* 读到下一条有效歌词；offset 在首行前生效。 */
@@ -253,6 +253,8 @@ static int lyric_rewind(uint32_t position, uint8_t *changed)
     rc = fs_svc_seek(s_lyric.fd, 0u);
     if (rc != ERR_OK) return ERR_IO;
     lyric_reset_stream();
+    /* 回到首句之前也要通知 UI 清除旧文本。 */
+    if (changed) *changed = 1u;
     if (!lyric_read_next()) {
         return s_lyric.io_error ? ERR_IO : ERR_FRAME;
     }
@@ -348,4 +350,22 @@ int app_lyric_update(uint32_t position_ms, uint8_t *changed)
 const char *app_lyric_current(void)
 {
     return s_lyric.has_current ? s_lyric.current : "";
+}
+
+/* 以选句使用的时间轴计算本句进度，不推进文件游标。 */
+int app_lyric_get_timing(uint32_t position_ms, app_lyric_timing_t *timing)
+{
+    int64_t elapsed;
+
+    if (!timing) return ERR_PARAM;
+    if (!s_lyric.open) return ERR_NOT_READY;
+    if (s_lyric.io_error) return ERR_IO;
+    if (!s_lyric.has_current) return ERR_NOT_READY;
+    elapsed = (int64_t)position_ms + s_lyric.offset_ms - (int64_t)s_lyric.current_time;
+    if (elapsed < 0) elapsed = 0;
+    if (elapsed > (int64_t)UINT32_MAX) elapsed = UINT32_MAX;
+    timing->elapsed_ms = (uint32_t)elapsed;
+    timing->duration_ms = s_lyric.has_next && s_lyric.next_time > s_lyric.current_time ?
+                          s_lyric.next_time - s_lyric.current_time : 0u;
+    return ERR_OK;
 }

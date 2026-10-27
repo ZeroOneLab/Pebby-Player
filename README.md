@@ -159,7 +159,7 @@ tools\make_update_bin.cmd build\output\Project.bin
 
 ## 电脑端歌词准备
 
-双击 [prepare_lrc.cmd](<tools/prepare_lrc.cmd>)，缺少 Python 或依赖时会提示用途和安装位置，只有按 `Y` 才安装；依赖放在工具旁的隔离环境，不修改全局 Python 包。也可将音乐目录拖到入口。默认 QQ 音乐优先、LRCLIB 兜底，按 `--prefer simplified/traditional` 选择首选文字，找不到时用另一种，不强制转换；`--simplify` 可选强制转简体。默认移除 QQ 片头信息，并把超过 18 字的长句拆成短句；`--max-line-chars` 调整行长。输出为同目录、同名的标准 LRC，默认 UTF-8、可选 GBK，已有文件不覆盖（`--overwrite` 可覆盖）。安装、匹配规则与失败状态见 [音乐播放器说明](<docs/开发资料/音乐播放器.md#电脑端-lrc-准备工具>)。图形界面源码可双击 [lrc_gui.cmd](<tools/lrc_gui.cmd>) 或运行 `python tools/lrc_gui.py`；已用 PyInstaller 6.16.0 在隔离环境生成单文件 EXE `build/output/Pebby-LRC.exe`（不提交），无需 Python 即可运行。单文件版会解压到 exe 同目录，请放在可写目录，不要放 Program Files。设备端歌词/频谱显示代码已加入，支持“显示模式 → 歌词/频谱”和 ±2000ms 歌词偏移（100ms 步进，掉电保存），待 Keil 编译和实板验证；固件版本更新为 0.0.16，不修改音频或字库。
+电脑端歌词工具已独立成仓库：[ZeroOneLab/pebby-lyrics](https://github.com/ZeroOneLab/pebby-lyrics)，从 QQ 音乐（优先）和 LRCLIB（兜底）批量生成与音频同名的标准 `.lrc`，提供图形界面、命令行和单文件 EXE，安装与参数见该仓库 README。设备端保留“显示模式 → 歌词/频谱”和 ±2000ms 歌词偏移（100ms 步进，掉电保存）；长歌词按本句时长滚动到尾部后停留，长时间行最多额外重播一次；歌名/歌手采用首尾停留的往返滚动，超长文本到尾后回到开头。固件版本更新为 0.0.17，默认工程已通过 AC5 命令行编译和链接，歌词读取及滚动已执行主机回归；未执行升级打包和实板验证，不修改音频或字库。
 
 ## 计划接入能力
 

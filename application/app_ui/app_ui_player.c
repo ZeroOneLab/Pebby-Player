@@ -35,10 +35,18 @@
 #define PLAYER_UI_TIP_MS       2000u /**< 提示显示时长 */
 #define PLAYER_UI_BAR_WIDTH    118u  /**< 进度条内部宽度 */
 #define PLAYER_UI_SCROLL_MS    40u   /**< 滚动一像素所需时间 */
-#define PLAYER_UI_SCROLL_WAIT  1000u /**< 歌名滚动前的停留时间 */
 #define PLAYER_UI_SEEK_STEP_MS   5000u /**< 每次预览步进五秒 */
 #define PLAYER_UI_SEEK_REPEAT_MS 300u  /**< 长按预览节流周期 */
-#define PLAYER_UI_SCROLL_GAP   20u   /**< 循环滚动文字间隔 */
+#define PLAYER_UI_TEXT_HEAD_MS        2500u /**< 标题/歌手句首停留 */
+#define PLAYER_UI_TEXT_TAIL_MS        2000u /**< 标题/歌手句尾停留 */
+#define PLAYER_UI_TEXT_MOVE_MIN_MS    600u  /**< 轻微溢出时的最短滑动时间 */
+#define PLAYER_UI_TEXT_BOUNCE_MAX_MS  6000u /**< 往返模式的单程时长上限 */
+#define PLAYER_UI_LYRIC_HEAD_MS       800u  /**< 歌词句首最长停留 */
+#define PLAYER_UI_LYRIC_TAIL_MS       1200u /**< 换句前预留的句尾停留 */
+#define PLAYER_UI_LYRIC_MOVE_MIN_MS   600u  /**< 轻微溢出时的最短滑动时间 */
+#define PLAYER_UI_LYRIC_REPEAT_MS     3000u /**< 再次展示前的句尾停留 */
+#define PLAYER_UI_LYRIC_HEAD_PERCENT  15u   /**< 短句句首停留占比 */
+#define PLAYER_UI_LYRIC_TAIL_PERCENT  20u   /**< 短句句尾停留占比 */
 
 static const uint8_t s_image_music_pre[] = {
     0x00,0x00,0xFF,0xFF,0xF0,0xF8,0xFC,0xFE,0xFF,0xFF,0x00,0x00,
@@ -108,9 +116,10 @@ static char s_title[APP_PLAYER_NAME_LEN]; /**< 显示歌名或文件名 */
 static char s_artist[64];                 /**< 当前显示的歌手文本 */
 static char s_lyric_line[APP_LYRIC_LINE_BYTES]; /**< 当前歌词行 */
 static uint32_t s_lyric_track_id;         /**< 已加载歌词的曲目会话 */
-static uint32_t s_lyric_scroll_start;     /**< 当前歌词行滚动起点 */
+static app_lyric_timing_t s_lyric_timing; /**< 最近一次选句的播放时间 */
 static int s_lyric_status = ERR_NOT_READY; /**< 侧车歌词加载状态 */
-static uint32_t s_scroll_start;     /**< 当前歌曲滚动起点 */
+static uint32_t s_title_scroll_start;  /**< 标题滚动起点，使用 UI tick */
+static uint32_t s_artist_scroll_start; /**< 歌手滚动起点，使用 UI tick */
 static uint8_t s_browser_started;   /**< 浏览器已初始化 */
 static uint8_t s_browser_blocked;   /**< 进入时读卡器占用，保留空页供手动返回 */
 static uint8_t s_resume_browser;    /**< 恢复挂起的目录 */
@@ -470,6 +479,26 @@ static void player_prepare_texts(void)
 #endif
 }
 
+/* 两行分别重置计时；换曲时即使文本相同，也从句首重新展示。 */
+static void player_update_texts(uint8_t track_changed)
+{
+    const char *title = player_title_text();
+    const char *artist = player_artist_text();
+    uint8_t changed = 0u;
+
+    if (track_changed || strcmp(s_title, title) != 0) {
+        strcpy(s_title, title);
+        s_title_scroll_start = os_svc_get_tick_ms();
+        changed = 1u;
+    }
+    if (track_changed || strcmp(s_artist, artist) != 0) {
+        strcpy(s_artist, artist);
+        s_artist_scroll_start = os_svc_get_tick_ms();
+        changed = 1u;
+    }
+    if (changed) player_prepare_texts();
+}
+
 static void player_lyric_sync(void)
 {
     char path[128];
@@ -477,6 +506,7 @@ static void player_lyric_sync(void)
     int rc;
 
     app_lyric_close();
+    memset(&s_lyric_timing, 0, sizeof(s_lyric_timing));
     s_lyric_line[0] = '\0';
     s_lyric_status = ERR_NOT_READY;
     if (!s_view.track_id) return;
@@ -493,10 +523,7 @@ static void player_lyric_sync(void)
         return;
     }
     line = app_lyric_current();
-    if (line && line[0]) {
-        player_copy_lyric(line);
-        s_lyric_scroll_start = os_svc_get_tick_ms();
-    }
+    if (line && line[0]) player_copy_lyric(line);
     player_prepare_texts();
 }
 
@@ -504,12 +531,15 @@ static void player_lyric_update(void)
 {
     uint8_t changed = 0u;
     const char *line;
-    int32_t position;
+    int64_t position;
+    uint64_t duration;
     int rc;
 
+    memset(&s_lyric_timing, 0, sizeof(s_lyric_timing));
     if (s_lyric_status != ERR_OK) return;
-    position = (int32_t)s_view.position_ms + s_view.lyric_offset_ms;
+    position = (int64_t)s_view.position_ms + s_view.lyric_offset_ms;
     if (position < 0) position = 0;
+    if (position > (int64_t)UINT32_MAX) position = UINT32_MAX;
     rc = app_lyric_update((uint32_t)position, &changed);
     if (rc != ERR_OK) {
         if (rc == ERR_IO) {
@@ -518,10 +548,17 @@ static void player_lyric_update(void)
         }
         return;
     }
+    rc = app_lyric_get_timing((uint32_t)position, &s_lyric_timing);
+    if (rc == ERR_OK && !s_lyric_timing.duration_ms &&
+        s_view.meta.duration_ms > s_view.position_ms) {
+        /* 末句用音频剩余时间作边界，避免混用文件/用户偏移后的时间戳。 */
+        duration = (uint64_t)s_lyric_timing.elapsed_ms +
+                   s_view.meta.duration_ms - s_view.position_ms;
+        s_lyric_timing.duration_ms = duration > UINT32_MAX ? UINT32_MAX : (uint32_t)duration;
+    }
     if (!changed) return;
     line = app_lyric_current();
     player_copy_lyric(line);
-    s_lyric_scroll_start = os_svc_get_tick_ms();
     player_prepare_texts();
 }
 
@@ -533,8 +570,8 @@ void app_player_ui_play_begin(void)
     s_power_result = ERR_NOT_READY;
 #endif
     s_open_player = 0u;
-    s_scroll_start = os_svc_get_tick_ms();
-    s_lyric_scroll_start = s_scroll_start;
+    s_title_scroll_start = os_svc_get_tick_ms();
+    s_artist_scroll_start = s_title_scroll_start;
     s_title[0] = '\0';
     s_artist[0] = '\0';
     s_lyric_line[0] = '\0';
@@ -569,7 +606,7 @@ static void player_update_seek_preview(void)
 void app_player_ui_play_loop(void)
 {
     app_player_media_t media;
-    const char *title;
+    uint32_t track_id = s_view.track_id;
     int rc = app_player_get_media(&media);
 
     if (rc == ERR_OK && media != APP_PLAYER_MEDIA_READY) {
@@ -581,14 +618,7 @@ void app_player_ui_play_loop(void)
 #if APP_POWER_EN
     s_power_result = app_power_get_status(&s_power);
 #endif
-    title = player_title_text();
-    if (strcmp(s_title, title) != 0 ||
-        strcmp(s_artist, player_artist_text()) != 0) {
-        strcpy(s_title, title);
-        strcpy(s_artist, player_artist_text());
-        s_scroll_start = os_svc_get_tick_ms();
-        player_prepare_texts();
-    }
+    player_update_texts(s_view.track_id != track_id);
     if (s_view.track_id != s_lyric_track_id) {
         s_lyric_track_id = s_view.track_id;
         player_lyric_sync();
@@ -610,6 +640,7 @@ void app_player_ui_play_quit(void)
 {
     memset(&s_seek, 0, sizeof(s_seek));
     app_lyric_close();
+    memset(&s_lyric_timing, 0, sizeof(s_lyric_timing));
     s_lyric_status = ERR_NOT_READY;
     s_lyric_line[0] = '\0';
     s_lyric_track_id = 0u;
@@ -624,34 +655,92 @@ void app_player_ui_play_quit(void)
     lcd_clear_gram();
 }
 
-/* 使用现有裁剪区域滚动文字，避免覆盖右侧时间和电量 */
-static void player_draw_scroll_at(char *text, uint16_t y, uint16_t width, uint32_t start)
+/* 普通溢出往返，超长文本停在句尾后复位；首尾均留出静止阅读时间。 */
+static uint16_t player_text_scroll_offset(uint16_t length, uint16_t width, uint32_t elapsed)
+{
+    uint32_t distance;
+    uint32_t move;
+    uint32_t cycle;
+
+    if (length <= width) return 0u;
+    distance = (uint32_t)length - width;
+    move = MAX(distance * PLAYER_UI_SCROLL_MS, PLAYER_UI_TEXT_MOVE_MIN_MS);
+    cycle = PLAYER_UI_TEXT_HEAD_MS + move + PLAYER_UI_TEXT_TAIL_MS;
+    if (move <= PLAYER_UI_TEXT_BOUNCE_MAX_MS) cycle += move;
+    elapsed %= cycle;
+    if (elapsed <= PLAYER_UI_TEXT_HEAD_MS) return 0u;
+    elapsed -= PLAYER_UI_TEXT_HEAD_MS;
+    if (elapsed < move) return (uint16_t)((uint64_t)distance * elapsed / move);
+    elapsed -= move;
+    if (move > PLAYER_UI_TEXT_BOUNCE_MAX_MS || elapsed <= PLAYER_UI_TEXT_TAIL_MS)
+        return (uint16_t)distance;
+    elapsed -= PLAYER_UI_TEXT_TAIL_MS;
+    return (uint16_t)(distance - (uint64_t)distance * elapsed / move);
+}
+
+/* 每行只绘制一份文字，裁剪区域不覆盖右侧时间、电量或相邻行。 */
+static void player_draw_scroll(char *text, uint16_t y, uint16_t width, uint32_t start)
 {
     uint16_t length = lcd_get_utf8_string_xlen(text);
-    uint32_t elapsed = os_svc_get_tick_ms() - start;
-    uint16_t offset = 0;
+    uint16_t offset = player_text_scroll_offset(length, width, os_svc_get_tick_ms() - start);
 
-    if (length > width && elapsed > PLAYER_UI_SCROLL_WAIT)
-        offset = (uint16_t)(((elapsed - PLAYER_UI_SCROLL_WAIT) / PLAYER_UI_SCROLL_MS) %
-                            (length + PLAYER_UI_SCROLL_GAP));
     lcd_set_driver_box(0, y, width - 1u, y + 11u);
     lcd_set_driver_mode(write_1_inBox);
 #if WEGUI_FONT_CHINESE_EN == 2
     fb_text_draw(-(int16_t)offset, (int16_t)y, text);
-    if (length > width)
-        fb_text_draw((int16_t)(length + PLAYER_UI_SCROLL_GAP - offset), (int16_t)y, text);
 #else
     lcd_draw_utf8_string(-(int16_t)offset, (int16_t)y, text);
-    if (length > width)
-        lcd_draw_utf8_string((int16_t)(length + PLAYER_UI_SCROLL_GAP - offset), (int16_t)y, text);
 #endif
     lcd_set_driver_mode(write_1);
     lcd_set_driver_box(0, 0, 127, 63);
 }
 
-static void player_draw_scroll(char *text, uint16_t y, uint16_t width)
+/* 只计算可见窗口的位移；按播放进度求值，暂停和定位不依赖系统 tick。 */
+static uint16_t player_lyric_scroll_offset(uint16_t length, uint16_t width,
+                                         const app_lyric_timing_t *timing)
 {
-    player_draw_scroll_at(text, y, width, s_scroll_start);
+    uint32_t distance;
+    uint32_t head = PLAYER_UI_LYRIC_HEAD_MS;
+    uint32_t tail = PLAYER_UI_LYRIC_TAIL_MS;
+    uint32_t move;
+    uint32_t elapsed = timing->elapsed_ms;
+    uint32_t repeat;
+
+    if (length <= width) return 0u;
+    distance = length - width;
+    move = MAX(distance * PLAYER_UI_SCROLL_MS, PLAYER_UI_LYRIC_MOVE_MIN_MS);
+    if (timing->duration_ms) {
+        head = MIN(head, (uint32_t)((uint64_t)timing->duration_ms *
+                                   PLAYER_UI_LYRIC_HEAD_PERCENT / 100u));
+        tail = MIN(tail, (uint32_t)((uint64_t)timing->duration_ms *
+                                   PLAYER_UI_LYRIC_TAIL_PERCENT / 100u));
+        move = MIN(move, timing->duration_ms - head - tail);
+        repeat = head + move + PLAYER_UI_LYRIC_REPEAT_MS;
+        /* 不为重播加速；能完整容纳第二轮及句尾停留时，才复位一次。 */
+        if (timing->duration_ms >= repeat + head + move + tail && elapsed >= repeat)
+            elapsed -= repeat;
+    }
+    if (elapsed <= head) return 0u;
+    elapsed -= head;
+    if (elapsed >= move) return (uint16_t)distance;
+    return (uint16_t)((uint64_t)distance * elapsed / move);
+}
+
+/* 歌词仅绘制一份，末字进入窗口后保留句尾，不再首尾衔接。 */
+static void player_draw_lyric(void)
+{
+    uint16_t length = lcd_get_utf8_string_xlen(s_lyric_line);
+    uint16_t offset = player_lyric_scroll_offset(length, 128u, &s_lyric_timing);
+
+    lcd_set_driver_box(0, 24, 127, 35);
+    lcd_set_driver_mode(write_1_inBox);
+#if WEGUI_FONT_CHINESE_EN == 2
+    fb_text_draw(-(int16_t)offset, 24, s_lyric_line);
+#else
+    lcd_draw_utf8_string(-(int16_t)offset, 24, s_lyric_line);
+#endif
+    lcd_set_driver_mode(write_1);
+    lcd_set_driver_box(0, 0, 127, 63);
 }
 
 /* 长音频改用时:分，保持计时字段宽度 */
@@ -681,7 +770,7 @@ uint8_t app_player_ui_play_refresh(uint8_t frames, uint16_t time_count)
     lcd_set_driver_mode(write_1);
 
     /* 歌名、时钟、电量、歌手与歌词。 */
-    player_draw_scroll(s_title, 0, 74u);
+    player_draw_scroll(s_title, 0, 74u, s_title_scroll_start);
     if (time_svc_get_time(&hour, &minute, &second) == ERR_OK)
         snprintf(text, sizeof(text), "%02u:%02u", (unsigned)hour, (unsigned)minute);
     else
@@ -691,15 +780,15 @@ uint8_t app_player_ui_play_refresh(uint8_t frames, uint16_t time_count)
     app_ui_draw_power(APP_UI_POWER_X, APP_UI_POWER_Y,
                       s_power_result == ERR_OK ? &s_power : NULL);
 #endif
-    player_draw_scroll(s_view.meta.artist[0] ? s_view.meta.artist : "未知歌手", 12, 128);
+    player_draw_scroll(s_artist, 12, 128u, s_artist_scroll_start);
     if (s_view.display_mode == APP_PLAYER_DISPLAY_SPECTRUM) {
         /* 频谱暂未接入：保留空框和文字占位，不绘制假数据。 */
         lcd_draw_box(0, 24, 127, 35);
         lcd_draw_utf8_string(52, 24, "频谱");
     } else if (s_lyric_line[0]) {
-        player_draw_scroll_at(s_lyric_line, 24, 128, s_lyric_scroll_start);
+        player_draw_lyric();
     } else if (s_lyric_status == ERR_OK) {
-        /* 前奏阶段尚未到第一行，保留空白。 */
+        /* 前奏或带时间戳的空行保留空白。 */
     } else if (s_lyric_status == ERR_FRAME) {
         lcd_draw_utf8_string(0, 24, "歌词格式错误");
     } else if (s_lyric_status == ERR_IO) {
