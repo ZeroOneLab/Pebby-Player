@@ -1,6 +1,6 @@
 /**
  * @file    app_settings_player.c
- * @brief   播放器参数组 —— 音量与播放模式持久化
+ * @brief   播放器参数组 —— 音量、显示与播放模式持久化
  */
 
 #include "app_settings_player.h"
@@ -18,7 +18,7 @@
 
 static uint8_t          s_volume = APP_PLAYER_VOLUME_DEFAULT;
 static uint8_t          s_mode = APP_PLAYER_MODE_DEFAULT;
-static uint8_t          s_display = APP_PLAYER_DISPLAY_LYRIC;
+static uint8_t          s_display_flags = APP_PLAYER_DISPLAY_LYRIC;
 static int16_t          s_lyric_offset_ms;
 static settings_group_t s_player_group;
 
@@ -36,7 +36,7 @@ static void mode_apply(const param_item_t *item)
 
 static void display_apply(const param_item_t *item)
 {
-    int ret = app_player_set_display_mode((app_player_display_t)*(const uint8_t *)item->var);
+    int ret = app_player_set_display_flags(*(const uint8_t *)item->var);
     if (ret != ERR_OK) LOG_E("apply player display failed: %d", ret);
 }
 
@@ -51,8 +51,8 @@ static const param_item_t s_player_settings[] = {
              0, AUDIO_DEV_VOLUME_MAX, volume_apply),
     PARAM_U8("player.mode", s_mode, APP_PLAYER_MODE_DEFAULT,
              0, APP_PLAYER_MODE_COUNT - 1, mode_apply),
-    PARAM_U8("player.display", s_display, APP_PLAYER_DISPLAY_LYRIC,
-             0, APP_PLAYER_DISPLAY_COUNT - 1, display_apply),
+    PARAM_U8("player.display_flags", s_display_flags, APP_PLAYER_DISPLAY_LYRIC,
+             0, APP_PLAYER_DISPLAY_MASK, display_apply),
     PARAM_I16("player.lyric_offset", s_lyric_offset_ms, 0,
               -APP_PLAYER_LYRIC_OFFSET_MAX_MS, APP_PLAYER_LYRIC_OFFSET_MAX_MS,
               lyric_offset_apply),
@@ -72,22 +72,32 @@ int app_settings_player_init(void)
 
     ret = settings_svc_load(&s_player_group);
     if (ret != ERR_OK) return ret;
+    if (store) {
+        uint32_t value;
+
+        /* 仅新记录缺失时迁移旧的互斥选择；初始化不写 Flash。 */
+        ret = nvs_svc_get_u32(store, "player.display_flags", &value, 0u);
+        if (ret == ERR_NOT_FOUND &&
+            nvs_svc_get_u32(store, "player.display", &value, 0u) == ERR_OK && value <= 1u) {
+            s_display_flags = value ? APP_PLAYER_DISPLAY_SPECTRUM : APP_PLAYER_DISPLAY_LYRIC;
+            ret = app_player_set_display_flags(s_display_flags);
+            if (ret != ERR_OK) return ret;
+        }
+    }
     return store ? ERR_OK : ERR_NOT_READY;
 }
 
 int app_settings_player_save(void)
 {
     app_player_mode_t mode;
-    app_player_display_t display;
     int ret = app_player_get_volume(&s_volume);
 
     if (ret != ERR_OK) return ret;
     ret = app_player_get_mode(&mode);
     if (ret != ERR_OK) return ret;
     s_mode = (uint8_t)mode;
-    ret = app_player_get_display_mode(&display);
+    ret = app_player_get_display_flags(&s_display_flags);
     if (ret != ERR_OK) return ret;
-    s_display = (uint8_t)display;
     ret = app_player_get_lyric_offset(&s_lyric_offset_ms);
     if (ret != ERR_OK) return ret;
     return settings_svc_save_all(&s_player_group);
@@ -95,7 +105,14 @@ int app_settings_player_save(void)
 
 int app_settings_player_reset(void)
 {
-    int ret = settings_svc_reset_all(&s_player_group);
+    int ret;
+
+    /* 先删除旧键，避免复位后下次启动再次迁移旧选择。 */
+    if (s_player_group.store) {
+        ret = nvs_svc_del(s_player_group.store, "player.display");
+        if (ret != ERR_OK && ret != ERR_NOT_FOUND) return ret;
+    }
+    ret = settings_svc_reset_all(&s_player_group);
     if (ret == ERR_OK && !s_player_group.store) return ERR_NOT_READY;
     return ret;
 }

@@ -35,12 +35,11 @@ typedef enum {
     APP_PLAYER_MODE_COUNT
 } app_player_mode_t;
 
-/* 播放页显示模式；频谱模式当前只保留占位区域。 */
-typedef enum {
-    APP_PLAYER_DISPLAY_LYRIC = 0,
-    APP_PLAYER_DISPLAY_SPECTRUM,
-    APP_PLAYER_DISPLAY_COUNT
-} app_player_display_t;
+/** 播放页显示标志，可组合；分行时歌词和频谱互斥。 */
+#define APP_PLAYER_DISPLAY_LYRIC    0x01u
+#define APP_PLAYER_DISPLAY_SPECTRUM 0x02u
+#define APP_PLAYER_DISPLAY_INLINE   0x04u
+#define APP_PLAYER_DISPLAY_MASK     0x07u
 
 typedef struct {
     app_player_state_t state;             /**< 当前播放状态 */
@@ -52,7 +51,7 @@ typedef struct {
     audio_meta_t meta;                     /**< UTF-8 元数据副本 */
     uint8_t volume;                        /**< 音量（0~33） */
     app_player_mode_t mode;                /**< 当前播放模式 */
-    app_player_display_t display_mode;     /**< 歌词/频谱显示模式 */
+    uint8_t display_flags;                 /**< APP_PLAYER_DISPLAY_* 组合 */
     int16_t lyric_offset_ms;               /**< 用户歌词偏移（ms，正=提前） */
     int error;                            /**< 播放错误码 */
 } app_player_snapshot_t;
@@ -188,18 +187,19 @@ int app_player_set_mode(app_player_mode_t mode);
 int app_player_get_mode(app_player_mode_t *mode);
 
 /**
- * @brief   设置播放页显示模式，不中断当前歌曲
- * @param   [in] mode: 歌词或频谱
- * @retval  ERR_OK 成功；ERR_RANGE 模式无效；ERR_NOT_READY 尚未初始化
+ * @brief   设置播放页显示标志，不中断当前歌曲
+ * @param   [in] flags: APP_PLAYER_DISPLAY_* 组合；0 表示仅显示曲目信息
+ * @retval  ERR_OK 成功；ERR_RANGE 含未知标志；ERR_NOT_READY 尚未初始化
+ * @note    分行且同时请求歌词与频谱时保留歌词，清除频谱标志。
  */
-int app_player_set_display_mode(app_player_display_t mode);
+int app_player_set_display_flags(uint8_t flags);
 
 /**
- * @brief   读取播放页显示模式
- * @param   [out] mode: 显示模式
+ * @brief   读取播放页显示标志
+ * @param   [out] flags: 已归一化的 APP_PLAYER_DISPLAY_* 组合
  * @retval  ERR_OK 成功；ERR_PARAM 输出参数为空；ERR_NOT_READY 尚未初始化
  */
-int app_player_get_display_mode(app_player_display_t *mode);
+int app_player_get_display_flags(uint8_t *flags);
 
 /**
  * @brief   设置用户歌词偏移，不重载歌词

@@ -508,7 +508,7 @@ menu_t m_music_volume = {
 
 menu_t m_music_display = {
     .fatherMenu = &m_music_settings,
-    .subMenu = &m_music_display_lyric,
+    .subMenu = &m_music_display_inline,
     .nextMenu = &m_music_lyric_offset,
     .titel =
         {
@@ -527,23 +527,44 @@ menu_t m_music_display = {
         },
 };
 
+menu_t m_music_display_inline = {
+    .fatherMenu = &m_music_display,
+    .nextMenu = &m_music_display_lyric,
+    .titel =
+        {
+            .str_zh_CN = "歌名歌手同行",
+            .str_en_US = "Title + Artist",
+        },
+    .discribe =
+        {
+            .str_zh_CN = "1.歌名歌手同行",
+            .str_en_US = "1.Title + Artist",
+        },
+    .menuType = wCheckBox,
+    .menuPar.wCheckBox_Par =
+        {
+            .pstr = &g_app_player_inline_selected,
+            .Change_Value = app_player_ui_display_change,
+        },
+};
+
 menu_t m_music_display_lyric = {
     .fatherMenu = &m_music_display,
     .nextMenu = &m_music_display_spectrum,
     .titel =
         {
-            .str_zh_CN = "歌词",
-            .str_en_US = "Lyrics",
+            .str_zh_CN = "显示歌词",
+            .str_en_US = "Show Lyrics",
         },
     .discribe =
         {
-            .str_zh_CN = "1.歌词",
-            .str_en_US = "1.Lyrics",
+            .str_zh_CN = "2.显示歌词",
+            .str_en_US = "2.Show Lyrics",
         },
     .menuType = wCheckBox,
     .menuPar.wCheckBox_Par =
         {
-            .pstr = &g_app_player_display_selected[APP_PLAYER_DISPLAY_LYRIC],
+            .pstr = &g_app_player_lyric_selected,
             .Change_Value = app_player_ui_display_change,
         },
 };
@@ -552,18 +573,18 @@ menu_t m_music_display_spectrum = {
     .fatherMenu = &m_music_display,
     .titel =
         {
-            .str_zh_CN = "频谱",
-            .str_en_US = "Spectrum",
+            .str_zh_CN = "显示频谱",
+            .str_en_US = "Show Spectrum",
         },
     .discribe =
         {
-            .str_zh_CN = "2.频谱",
-            .str_en_US = "2.Spectrum",
+            .str_zh_CN = "3.显示频谱",
+            .str_en_US = "3.Show Spectrum",
         },
     .menuType = wCheckBox,
     .menuPar.wCheckBox_Par =
         {
-            .pstr = &g_app_player_display_selected[APP_PLAYER_DISPLAY_SPECTRUM],
+            .pstr = &g_app_player_spectrum_selected,
             .Change_Value = app_player_ui_display_change,
         },
 };

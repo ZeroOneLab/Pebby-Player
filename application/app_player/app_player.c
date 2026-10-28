@@ -40,7 +40,7 @@ static volatile uint8_t s_cancel;                 /**< 停止整个播放序列 
 static int8_t s_direction;                      /**< 待执行的切歌方向 */
 static uint32_t s_track_id;                      /**< 每次建立新曲目递增 */
 static app_player_mode_t s_mode = (app_player_mode_t)APP_PLAYER_MODE_DEFAULT;
-static app_player_display_t s_display = APP_PLAYER_DISPLAY_LYRIC;
+static uint8_t s_display_flags = APP_PLAYER_DISPLAY_LYRIC;
 static int16_t s_lyric_offset_ms;
 static uint32_t s_random = 0x6D2B79F5u;          /**< 仅解码任务使用的选曲伪随机状态 */
 static os_mutex_handle_t s_snapshot_mutex;       /**< 任务间保护业务状态 */
@@ -776,26 +776,30 @@ int app_player_get_mode(app_player_mode_t *mode)
     return ERR_OK;
 }
 
-int app_player_set_display_mode(app_player_display_t mode)
+/* 更新布局选择；分行时仅保留一种内容。 */
+int app_player_set_display_flags(uint8_t flags)
 {
-    app_player_display_t previous;
+    uint8_t previous;
 
-    if ((unsigned)mode >= APP_PLAYER_DISPLAY_COUNT) return ERR_RANGE;
+    if (flags & ~APP_PLAYER_DISPLAY_MASK) return ERR_RANGE;
     if (!s_initialized) return ERR_NOT_READY;
+    if (!(flags & APP_PLAYER_DISPLAY_INLINE) && (flags & APP_PLAYER_DISPLAY_LYRIC))
+        flags &= (uint8_t)~APP_PLAYER_DISPLAY_SPECTRUM;
     os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
-    previous = s_display;
-    s_display = mode;
+    previous = s_display_flags;
+    s_display_flags = flags;
     os_svc_mutex_unlock(s_snapshot_mutex);
-    if (previous != mode) LOG_I("display mode: %u", (unsigned)mode);
+    if (previous != flags) LOG_I("display flags: %u", (unsigned)flags);
     return ERR_OK;
 }
 
-int app_player_get_display_mode(app_player_display_t *mode)
+/* 读取归一化后的显示选择。 */
+int app_player_get_display_flags(uint8_t *flags)
 {
-    if (!mode) return ERR_PARAM;
+    if (!flags) return ERR_PARAM;
     if (!s_initialized) return ERR_NOT_READY;
     os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
-    *mode = s_display;
+    *flags = s_display_flags;
     os_svc_mutex_unlock(s_snapshot_mutex);
     return ERR_OK;
 }
@@ -852,7 +856,7 @@ int app_player_get_snapshot(app_player_snapshot_t *snapshot)
     os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
     *snapshot = s_snapshot;
     snapshot->mode = s_mode;
-    snapshot->display_mode = s_display;
+    snapshot->display_flags = s_display_flags;
     snapshot->lyric_offset_ms = s_lyric_offset_ms;
     audio_svc_get_volume(&snapshot->volume);
     audio_svc_get_state(&state);

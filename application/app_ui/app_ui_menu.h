@@ -32,6 +32,7 @@ extern menu_t m_music_mode_single;
 extern menu_t m_music_mode_random;
 extern menu_t m_music_volume;
 extern menu_t m_music_display;
+extern menu_t m_music_display_inline;
 extern menu_t m_music_display_lyric;
 extern menu_t m_music_display_spectrum;
 extern menu_t m_music_lyric_offset;

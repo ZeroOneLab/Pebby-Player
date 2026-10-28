@@ -352,6 +352,12 @@ const char *app_lyric_current(void)
     return s_lyric.has_current ? s_lyric.current : "";
 }
 
+/* 预读行由更新过程维护，查询不移动文件游标。 */
+const char *app_lyric_next(void)
+{
+    return s_lyric.has_next ? s_lyric.next : "";
+}
+
 /* 以选句使用的时间轴计算本句进度，不推进文件游标。 */
 int app_lyric_get_timing(uint32_t position_ms, app_lyric_timing_t *timing)
 {

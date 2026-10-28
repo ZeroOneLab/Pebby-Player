@@ -7,6 +7,8 @@
 
 #include <string.h>
 
+#include "audio_spectrum.h"
+
 #include "common.h"
 #include "error_code.h"
 #define LOG_TAG "audio_svc"
@@ -188,6 +190,10 @@ static int play_frames(const audio_play_config_t *cfg,
         if (rc == 0) return audio_dev_drain(cfg->dev, AUDIO_DRAIN_TIMEOUT_MS);
         rc = audio_dev_write(cfg->dev, pcm, bytes);
         if (rc != ERR_OK) return rc;
+        os_svc_sched_lock();
+        if (s_state == AUDIO_STATE_PLAYING && !s_seeking)
+            audio_spectrum_feed(pcm, bytes);
+        os_svc_sched_unlock();
         played_samples += samples;
         s_pos_ms = (uint32_t)(played_samples * 1000u / s_info.sample_rate);
     }
@@ -212,6 +218,7 @@ static void decode_task(void *arg)
         ctx = NULL;
         rc = prepare_playback(&cfg, &codec, &ctx);
         if (rc == ERR_OK) rc = play_frames(&cfg, codec, ctx);
+        audio_spectrum_reset();
         event = AUDIO_EVT_COMPLETED;
         if (s_state == AUDIO_STATE_STOPPING || rc == ERR_AGAIN) {
             event = AUDIO_EVT_STOPPED;
@@ -273,6 +280,7 @@ int audio_svc_deinit(void)
     if (!s_play_sem) return ERR_OK;
     if (os_svc_get_current_task() == s_task) return ERR_BUSY;
     s_shutdown = 1u;
+    audio_spectrum_reset();
     if (s_state != AUDIO_STATE_IDLE) s_state = AUDIO_STATE_STOPPING;
     os_svc_semaphore_give(s_play_sem);
     start = os_svc_get_tick_ms();
@@ -303,6 +311,7 @@ int audio_svc_play(const audio_play_config_t *cfg)
     s_info_ready = 0u;
     s_pos_ms = 0u;
     s_state = AUDIO_STATE_PREPARING;
+    audio_spectrum_reset();
     os_svc_exit_critical();
     os_svc_semaphore_give(s_play_sem);
     return ERR_OK;
@@ -317,6 +326,7 @@ int audio_svc_stop(void)
         return ERR_NOT_READY;
     }
     s_state = AUDIO_STATE_STOPPING;
+    audio_spectrum_reset();
     os_svc_exit_critical();
     return ERR_OK;
 }
@@ -330,6 +340,7 @@ int audio_svc_pause(void)
         return ERR_NOT_READY;
     }
     s_state = AUDIO_STATE_PAUSED;
+    audio_spectrum_reset();
     os_svc_exit_critical();
     return ERR_OK;
 }
@@ -343,6 +354,7 @@ int audio_svc_resume(void)
         return ERR_NOT_READY;
     }
     s_state = AUDIO_STATE_PLAYING;
+    audio_spectrum_reset();
     os_svc_exit_critical();
     return ERR_OK;
 }
@@ -362,6 +374,7 @@ int audio_svc_seek(uint32_t position_ms)
         s_seek_ms = position_ms;
         s_seeking = 1u;
         s_seek_pending = 1u;
+        audio_spectrum_reset();
     }
     os_svc_exit_critical();
     return rc;

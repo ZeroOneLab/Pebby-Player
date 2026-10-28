@@ -112,6 +112,11 @@ void app_ui_screen_init(void)
     wegui_set_input_gate(screen_input_gate);
 }
 
+uint8_t app_ui_screen_is_on(void)
+{
+    return s_state != SCREEN_OFF ? 1u : 0u;
+}
+
 void app_ui_screen_tick(uint32_t now_ms)
 {
     uint32_t elapsed;

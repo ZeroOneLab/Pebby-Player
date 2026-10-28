@@ -52,6 +52,14 @@ int app_lyric_update(uint32_t position_ms, uint8_t *changed);
 const char *app_lyric_current(void);
 
 /**
+ * @brief   返回已预读的下一时间行，不执行文件 I/O
+ * @param   无
+ * @retval  指向模块静态缓冲的只读文本，下次 open/update/close 前有效
+ * @note    无下一行或下一行为带时间戳的空行时返回空字符串；只在 UI 任务调用。
+ */
+const char *app_lyric_next(void);
+
+/**
  * @brief   查询当前句的已过时间和到下一行的间隔，不执行文件 I/O
  * @param   [in] position_ms: 与最近一次 update 相同的位置，包含用户偏移
  * @param   [out] timing: 当前句时间信息；失败时不修改

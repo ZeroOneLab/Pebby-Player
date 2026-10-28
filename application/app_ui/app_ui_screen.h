@@ -26,4 +26,13 @@ void app_ui_screen_init(void);
  */
 void app_ui_screen_tick(uint32_t now_ms);
 
+/**
+ * @brief   查询屏幕是否仍在显示，暗屏也视为开启
+ * @param   无
+ * @retval  1 亮屏或暗屏
+ * @retval  0 熄屏
+ * @note    仅 UI 任务调用，不唤醒屏幕或重置空闲计时。
+ */
+uint8_t app_ui_screen_is_on(void);
+
 #endif /* APP_UI_SCREEN_H */

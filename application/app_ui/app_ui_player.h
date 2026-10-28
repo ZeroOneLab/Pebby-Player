@@ -8,7 +8,9 @@
 
 /* 菜单控件数据源，只在 UI 任务访问；模式数组按 app_player_mode_t 索引。 */
 extern uint8_t g_app_player_mode_selected[APP_PLAYER_MODE_COUNT];
-extern uint8_t g_app_player_display_selected[APP_PLAYER_DISPLAY_COUNT];
+extern uint8_t g_app_player_inline_selected;
+extern uint8_t g_app_player_lyric_selected;
+extern uint8_t g_app_player_spectrum_selected;
 extern int16_t g_app_player_volume;
 extern int16_t g_app_player_lyric_offset;
 
@@ -60,7 +62,7 @@ void app_player_ui_settings_save(void);
 void app_player_ui_mode_change(void);
 
 /**
- * @brief   将歌词/频谱勾选变化解释为互斥选择并保存
+ * @brief   应用显示勾选并保存；分行时歌词与频谱互斥
  * @param   无
  * @retval  无
  */
@@ -127,6 +129,7 @@ void app_player_ui_play_quit(void);
  * @param   [in] frames: UI 帧计数
  * @param   [in] time_count: 页面计时
  * @retval  1 已绘制
+ * @retval  0 熄屏时跳过绘制
  */
 uint8_t app_player_ui_play_refresh(uint8_t frames, uint16_t time_count);
 
