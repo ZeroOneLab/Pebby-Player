@@ -204,7 +204,7 @@ void wegui_show_mList(uint16_t farmes)
 			string=wegui_get_string(p->discribe,wegui.setting.language);
 			#if WEGUI_FB_EN
 			if(fb_is_active())
-				fb_draw_utf8_string(LINE1_START_X_SCAPE,temp_y,string);
+				fb_draw_utf8_string(FB_NAME_X,temp_y,string);
 			else
 			#endif
 				lcd_draw_utf8_string(LINE1_START_X_SCAPE,temp_y,string);

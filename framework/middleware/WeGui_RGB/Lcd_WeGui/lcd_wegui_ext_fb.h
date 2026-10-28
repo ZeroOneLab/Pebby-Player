@@ -100,13 +100,23 @@ void fb_set_callback(fb_callback_t cb);
 void fb_begin(void);
 
 #if WEGUI_FB_EN
+#define FB_NAME_X 10u /**< 文件名文字区域左边距 */
+
+/**
+ * @brief   推进选中文件名的滚动，并准备可见字形
+ * @param   [in] ms: 距离上次调用的毫秒数
+ * @retval  无
+ * @note    由 WeGui 主循环在绘制前调用，仅对已激活的文件浏览器生效。
+ */
+void fb_tick(uint16_t ms);
+
 /**
  * @brief   按字库配置绘制文件名，其他浏览器文案使用片内字库
  * @param   [in] x: 菜单条目左侧坐标，不小于零
  * @param   [in] y: 菜单条目上侧坐标
  * @param   [in] text: 当前浏览器槽位持有的 UTF-8 字符串
  * @retval  无
- * @note    字模随浏览器名称刷新准备；本函数不读取文件、不分配内存。
+ * @note    选中的长文件名在文字区域内往返滚动；本函数不读取文件、不分配内存。
  */
 void fb_draw_utf8_string(int16_t x, int16_t y, char *text);
 #endif

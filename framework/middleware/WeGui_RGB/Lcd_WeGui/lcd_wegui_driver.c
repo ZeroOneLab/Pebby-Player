@@ -16,6 +16,9 @@ limitations under the License.
 #include "lcd_driver_config.h"
 #include "lcd_wegui_config.h"
 #include "lcd_wegui_driver.h"
+#if WEGUI_FB_EN
+#include "lcd_wegui_ext_fb.h"
+#endif
 
 wegui_t wegui;
 
@@ -396,6 +399,10 @@ void wegui_loop_func()
 	uint8_t refresh = 1;
 	uint16_t stick = wegui.ms_stick;
 	wegui.ms_stick = 0;
+
+	#if WEGUI_FB_EN
+	if(fb_is_active()) fb_tick(stick);
+	#endif
 
 	ui_time_count  += stick;
 	time_count += stick;

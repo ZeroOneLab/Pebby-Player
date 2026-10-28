@@ -33,7 +33,7 @@
  * ================================================================ */
 
 #if APP_POWER_EN
-#define APP_UI_BATTERY_SEGMENTS  10u  /**< 电池可用填充格数 */
+#define APP_UI_BATTERY_SEGMENTS   9u  /**< 电池可用填充格数，左右各留一像素 */
 #define APP_UI_PERCENT_MAX       100u /**< 百分比上限 */
 
 static const uint8_t s_image_battery[] = {

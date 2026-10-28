@@ -5,7 +5,7 @@
  * 以物理按键活动作为空闲计时基准：
  *   ACTIVE -> DIMMED（暗屏时间到）
  *   ACTIVE/DIMMED -> OFF（熄屏时间到）
- * 任意按键恢复亮度；OFF 状态第一次按键只唤醒，由按键端口等待松开。
+ * 暗屏或熄屏后的第一次按键只唤醒，由按键端口等待全部松开。
  */
 
 #include "app_ui_screen.h"
@@ -83,7 +83,7 @@ static void screen_off(void)
 /* 门禁返回 1 时按键端口消费本轮输入并等待全部松开。 */
 static uint8_t screen_input_gate(uint8_t any_pressed)
 {
-    if (s_state == SCREEN_OFF) {
+    if (s_state != SCREEN_ACTIVE) {
         if (!any_pressed) {
             s_prev_any = 0u;
             return 0u;
@@ -96,10 +96,7 @@ static uint8_t screen_input_gate(uint8_t any_pressed)
         return 1u;
     }
 
-    if (any_pressed) {
-        s_last_input_ms = os_svc_get_tick_ms();
-        if (s_state == SCREEN_DIMMED) screen_restore();
-    }
+    if (any_pressed) s_last_input_ms = os_svc_get_tick_ms();
     s_prev_any = any_pressed ? 1u : 0u;
     return 0u;
 }

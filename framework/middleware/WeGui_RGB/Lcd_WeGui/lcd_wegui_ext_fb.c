@@ -197,8 +197,18 @@ static uint8_t fb_fs_back(char *path) {
  *  静态变量
  * ================================================================ */
 
+#define FB_NAME_WIDTH       (SCREEN_WIDTH - FB_NAME_X - 4u)
+#define FB_NAME_SCROLL_MS   40u   /**< 滚动一像素所需时间 */
+#define FB_NAME_START_MS    400u  /**< 首次选中文件名的起动等待 */
+#define FB_NAME_HEAD_MS     2000u /**< 回到文件名开头后的停留 */
+#define FB_NAME_TAIL_MS     2000u /**< 文件名末尾停留 */
+#define FB_NAME_MOVE_MIN_MS 600u  /**< 轻微溢出时的最短滑动时间 */
+
 menu_t fb_slots[FB_SLOT_COUNT];                 /**< 菜单槽位数组（供菜单定义 .subMenu 引用） */
 static char   s_name_buf[FB_SLOT_COUNT][FB_NAME_LEN];    /**< 文件名显示缓冲区          */
+static uint32_t s_name_scroll_ms;
+static uint16_t s_name_scroll_offset;
+static uint8_t s_name_scroll_cursor;
 #if WEGUI_FONT_CHINESE_EN == 2
 /* 按无字间距计算上限，包含右边缘可能只显示一部分的字形。 */
 #define FB_FONT_GLYPH_COUNT (FB_SLOT_COUNT * ((SCREEN_WIDTH + 11u) / 12u))
@@ -232,40 +242,50 @@ static void fb_font_clear(void)
     s_font_count = 0u;
 }
 
-/* 只收集屏幕宽度内的字形，去重后写入固定容量的缓存。 */
-static uint16_t fb_font_collect(void)
+/* 只收集各行可见窗口内的字形，选中行计入横向滚动偏移。 */
+static uint16_t fb_font_collect(uint16_t *codes)
 {
     uint16_t count = 0u;
 
     for (uint8_t i = 0u; i < FB_SLOT_COUNT; i++) {
         const char *text = s_name_buf[i];
-        uint16_t width = 0u;
+        int16_t x = i + 1u == s_name_scroll_cursor ? -(int16_t)s_name_scroll_offset : 0;
 
-        while (*text && width < SCREEN_WIDTH) {
+        while (*text && x < (int16_t)FB_NAME_WIDTH) {
             uint16_t unicode = lcd_utf8_decode(&text);
             uint16_t j;
 
             if (unicode < 0x80u) {
-                width += lcd_driver.fonts_ASCII->width + lcd_driver.fonts_ASCII->scape;
+                x += lcd_driver.fonts_ASCII->width + lcd_driver.fonts_ASCII->scape;
                 continue;
             }
-            width += 12u + lcd_driver.fonts_UTF8->scape;
-            for (j = 0u; j < count && s_font_glyphs[j].unicode != unicode; j++) {}
+            x += 12u + lcd_driver.fonts_UTF8->scape;
+            if (x <= lcd_driver.fonts_UTF8->scape) continue;
+            for (j = 0u; j < count && codes[j] != unicode; j++) {}
             if (j < count) continue;
             if (count >= FB_FONT_GLYPH_COUNT) return count;
-            s_font_glyphs[count++].unicode = unicode;
+            codes[count++] = unicode;
         }
     }
     return count;
 }
 
-/* 名称刷新后读取字模；全部成功才发布缓存，绘制阶段不访问文件。 */
-static void fb_font_prepare(void)
+/* 可见字形变化时读取字模；全部成功才发布缓存，绘制阶段不访问文件。 */
+static void fb_font_prepare(uint8_t force)
 {
-    uint16_t count = fb_font_collect();
+    uint16_t codes[FB_FONT_GLYPH_COUNT];
+    uint16_t count = fb_font_collect(codes);
     uint16_t first = 0u, batch;
     int rc;
 
+    if (!force) {
+        if (s_font_notice) return;
+        for (first = 0u; first < count && first < s_font_count &&
+             codes[first] == s_font_glyphs[first].unicode; first++) {}
+        if (first == count && count == s_font_count) return;
+    }
+    for (first = 0u; first < count; first++) s_font_glyphs[first].unicode = codes[first];
+    first = 0u;
     fb_font_clear();
     /* 纯 ASCII 名称或空目录也校验字库，缺失时仍能给出提示。 */
     do {
@@ -312,6 +332,10 @@ static void refresh_slots(void)
     uint8_t valid;
     fb_window_t window;
 
+    s_name_scroll_ms = 0u;
+    s_name_scroll_offset = 0u;
+    s_name_scroll_cursor = 0u;
+
     if (s_file_total == 0 || s_top_idx > s_file_total) {
         valid = 0;
     } else {
@@ -346,7 +370,7 @@ static void refresh_slots(void)
 
     /* 目录遍历已释放文件系统锁，字形读取在绘制之前完成。 */
 #if WEGUI_FONT_CHINESE_EN == 2
-    if (fb_is_active()) fb_font_prepare();
+    if (fb_is_active()) fb_font_prepare(1u);
 #endif
 
     /* 同步滚动条：告知 mList 真实条目数和虚拟偏移 */
@@ -408,6 +432,52 @@ uint8_t fb_is_active(void)
     return s_active && s_owner && wegui.menu == s_owner;
 }
 
+/* 滚动使用 WeGui 毫秒时间基准，字形准备与绘制分离。 */
+void fb_tick(uint16_t ms)
+{
+    uint8_t cursor;
+    uint16_t length;
+    uint16_t previous_offset = s_name_scroll_offset;
+
+    if (!fb_is_active()) return;
+    cursor = get_cursor();
+    if (cursor != s_name_scroll_cursor) {
+        s_name_scroll_cursor = cursor;
+        /* 首次从句首停留的末段开始，循环返回时保留完整停留。 */
+        s_name_scroll_ms = FB_NAME_HEAD_MS - FB_NAME_START_MS;
+    } else {
+        s_name_scroll_ms += ms;
+    }
+    s_name_scroll_offset = 0u;
+    length = cursor > 0u && cursor <= FB_SLOT_COUNT ?
+             lcd_get_utf8_string_xlen(s_name_buf[cursor - 1u]) : 0u;
+    if (length > FB_NAME_WIDTH) {
+        uint32_t distance = length - FB_NAME_WIDTH;
+        uint32_t move = distance * FB_NAME_SCROLL_MS;
+        uint32_t elapsed;
+
+        if (move < FB_NAME_MOVE_MIN_MS) move = FB_NAME_MOVE_MIN_MS;
+        s_name_scroll_ms %= FB_NAME_HEAD_MS + move * 2u + FB_NAME_TAIL_MS;
+        elapsed = s_name_scroll_ms;
+        if (elapsed > FB_NAME_HEAD_MS) {
+            elapsed -= FB_NAME_HEAD_MS;
+            if (elapsed < move) {
+                s_name_scroll_offset = (uint16_t)(distance * elapsed / move);
+            } else if (elapsed <= move + FB_NAME_TAIL_MS) {
+                s_name_scroll_offset = (uint16_t)distance;
+            } else {
+                elapsed -= move + FB_NAME_TAIL_MS;
+                s_name_scroll_offset = (uint16_t)(distance - distance * elapsed / move);
+            }
+        }
+    }
+#if WEGUI_FONT_CHINESE_EN == 2
+    if (previous_offset != s_name_scroll_offset) fb_font_prepare(0u);
+#else
+    (void)previous_offset;
+#endif
+}
+
 void fb_begin(void)
 {
     s_owner = wegui.menu;
@@ -433,7 +503,7 @@ void fb_begin(void)
 }
 
 /* 浏览器行优先使用外置字形；未命中时逐字回退片内字库（含基础菜单字）。 */
-void fb_draw_utf8_string(int16_t x, int16_t y, char *text)
+static void fb_draw_name(int16_t x, int16_t y, char *text)
 {
 #if WEGUI_FONT_CHINESE_EN == 2
     uint8_t slot;
@@ -467,6 +537,22 @@ void fb_draw_utf8_string(int16_t x, int16_t y, char *text)
     }
 #endif
     lcd_draw_utf8_string(x, y, text);
+}
+
+/* 只裁剪文件名文字区域，保留左侧标记和右侧滚动条。 */
+void fb_draw_utf8_string(int16_t x, int16_t y, char *text)
+{
+    int16_t offset = 0;
+
+    if (fb_is_active() && s_name_scroll_cursor > 0u &&
+        s_name_scroll_cursor <= FB_SLOT_COUNT &&
+        text == s_name_buf[s_name_scroll_cursor - 1u])
+        offset = (int16_t)s_name_scroll_offset;
+    lcd_set_driver_box((uint16_t)x, 0u, (uint16_t)(x + FB_NAME_WIDTH - 1u), SCREEN_HIGH - 1u);
+    lcd_set_driver_mode((lcd_driver_mode_t)(COLOUR_MLIST_NORMAL_TEXT | 0x10));
+    fb_draw_name((int16_t)(x - offset), y, text);
+    lcd_set_driver_mode((lcd_driver_mode_t)COLOUR_MLIST_NORMAL_TEXT);
+    lcd_set_driver_box(0u, 0u, SCREEN_WIDTH - 1u, SCREEN_HIGH - 1u);
 }
 
 void fb_quit(void)
