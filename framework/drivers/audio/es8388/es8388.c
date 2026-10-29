@@ -20,19 +20,24 @@
 #define ES8388_I2C_TIMEOUT_MS       100u   /**< I2C 总线互斥锁等待上限（ms） */
 #define ES8388_I2C_SPEED_KHZ        100u   /**< I2C 速率（kHz）          */
 #define ES8388_RESET_DELAY_MS       100u   /**< 复位后等待时间（ms）     */
+#define ES8388_STEREO_REG           0x1Du
+#define ES8388_STEREO_MASK          0x1Cu
+#define ES8388_STEREO_SHIFT         2u
+#define ES8388_STEREO_I2C_TIMEOUT_MS 0u    /**< 音效更新不等待其他总线使用者 */
 
 /* ================================================================
  *  私有辅助 —— I2C 寄存器访问
  * ================================================================ */
 
-static int es8388_reg_write(es8388_t *dev, uint8_t reg, uint8_t val)
+static int es8388_reg_write_timeout(es8388_t *dev, uint8_t reg, uint8_t val,
+                                    uint32_t timeout_ms)
 {
     if (!dev) return ERR_PARAM;
 
     swi2c_status_t ret;
 
     swi2c_set_speed(dev->i2c_ch, ES8388_I2C_SPEED_KHZ);
-    ret = swi2c_write_data(dev->i2c_ch, dev->addr, reg, &val, 1u, ES8388_I2C_TIMEOUT_MS);
+    ret = swi2c_write_data(dev->i2c_ch, dev->addr, reg, &val, 1u, timeout_ms);
     switch (ret) {
     case SWI2C_OK:            return ERR_OK;
     case SWI2C_ERR_NACK:      return ERR_ACK;
@@ -41,6 +46,61 @@ static int es8388_reg_write(es8388_t *dev, uint8_t reg, uint8_t val)
     case SWI2C_ERR_NOT_READY: return ERR_NOT_READY;
     default:                 return ERR_IO;
     }
+}
+
+static int es8388_reg_write(es8388_t *dev, uint8_t reg, uint8_t val)
+{
+    return es8388_reg_write_timeout(dev, reg, val, ES8388_I2C_TIMEOUT_MS);
+}
+
+static int es8388_stereo_reg_read(es8388_t *dev, uint8_t *value)
+{
+    swi2c_status_t ret;
+
+    swi2c_set_speed(dev->i2c_ch, ES8388_I2C_SPEED_KHZ);
+    ret = swi2c_read_data(dev->i2c_ch, dev->addr, ES8388_STEREO_REG, value, 1u,
+                          ES8388_STEREO_I2C_TIMEOUT_MS);
+    switch (ret) {
+    case SWI2C_OK:            return ERR_OK;
+    case SWI2C_ERR_NACK:      return ERR_ACK;
+    case SWI2C_ERR_PARAM:     return ERR_PARAM;
+    case SWI2C_ERR_BUSY:      return ERR_BUSY;
+    case SWI2C_ERR_NOT_READY: return ERR_NOT_READY;
+    default:                 return ERR_IO;
+    }
+}
+
+/* ES8388 Datasheet Rev 5.0 §6.3.7：只改 SE[4:2]，保留置零、Mono 和 Vpp_scale。 */
+static int es8388_set_stereo_strength(audio_dev_base_t *base, uint8_t strength)
+{
+    es8388_t *dev;
+    uint8_t previous, value, actual;
+    int ret;
+
+    if (!base) return ERR_PARAM;
+    if (strength > AUDIO_DEV_STEREO_STRENGTH_MAX) return ERR_RANGE;
+    dev = container_of(base, es8388_t, base);
+    ret = es8388_stereo_reg_read(dev, &previous);
+    if (ret != ERR_OK) return ret;
+    value = (uint8_t)((previous & (uint8_t)~ES8388_STEREO_MASK) |
+                      (uint8_t)(strength << ES8388_STEREO_SHIFT));
+    if (value == previous) return ERR_OK;
+
+    ret = es8388_reg_write_timeout(dev, ES8388_STEREO_REG, value,
+                                   ES8388_STEREO_I2C_TIMEOUT_MS);
+    /* 未获得总线时没有发生写入，不需要恢复。 */
+    if (ret == ERR_BUSY || ret == ERR_NOT_READY || ret == ERR_PARAM) return ret;
+    if (ret == ERR_OK) {
+        ret = es8388_stereo_reg_read(dev, &actual);
+        if (ret == ERR_OK && actual == value) return ERR_OK;
+        if (ret == ERR_OK) ret = ERR_IO;
+    }
+    /* 写入或读回不确定时做一次恢复并核对，不无限重试或重启输出。 */
+    if (es8388_reg_write_timeout(dev, ES8388_STEREO_REG, previous,
+                                 ES8388_STEREO_I2C_TIMEOUT_MS) == ERR_OK &&
+        es8388_stereo_reg_read(dev, &actual) == ERR_OK && actual == previous)
+        return ret;
+    return ERR_HW;
 }
 
 /* ================================================================
@@ -257,6 +317,7 @@ static const audio_dev_ops_t s_es8388_ops = {
     .write      = es8388_write,
     .read       = es8388_read,
     .drain      = es8388_drain,
+    .set_stereo_strength = es8388_set_stereo_strength,
 };
 
 /* ================================================================

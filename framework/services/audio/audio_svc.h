@@ -169,4 +169,24 @@ int audio_svc_get_volume(uint8_t *vol);
  */
 int audio_svc_set_volume(uint8_t vol);
 
+/**
+ * @brief   提交硬件立体声增强设置，不改变播放位置或暂停状态
+ * @param   [in] strength: 0 关闭，1~7 逐级增强，步长 1；不是 dB
+ * @retval  ERR_OK 已接受；ERR_BUSY 上次更新尚未完成；ERR_RANGE 越界
+ * @retval  ERR_NOT_READY 服务未就绪
+ * @note    播放中由解码任务应用；空闲时仅记录，启播前应用。
+ *          已接受不等于硬件成功，结果通过 get_stereo_strength 查询。
+ */
+int audio_svc_set_stereo_strength(uint8_t strength);
+
+/**
+ * @brief   原子读取已确认的增强设置和最近应用结果
+ * @param   [out] strength: 已确认等级；更新失败时保持上次确认值
+ * @param   [out] pending: 可为 NULL；非 0 表示任务尚在处理，result 暂不可判定
+ * @param   [out] result: 可为 NULL；最近硬件更新错误码，ERR_HW 表示恢复未确认
+ * @retval  ERR_OK 已取得快照；ERR_PARAM strength 为空；ERR_NOT_READY 服务未就绪
+ * @note    空闲确认值尚未写硬件；启播时会重新应用。更新错误不终止播放。
+ */
+int audio_svc_get_stereo_strength(uint8_t *strength, uint8_t *pending, int *result);
+
 #endif /* AUDIO_SVC_H */

@@ -163,7 +163,9 @@ void app_sys_factory_reset(void)
 #else
     int player_ret = app_player_set_volume(APP_PLAYER_VOLUME_DEFAULT);
     int mode_ret = app_player_set_mode((app_player_mode_t)APP_PLAYER_MODE_DEFAULT);
+    int effect_ret = app_player_set_stereo_strength(0u);
     if (player_ret == ERR_OK) player_ret = mode_ret;
+    if (player_ret == ERR_OK) player_ret = effect_ret;
 #endif
     int timer_ret = app_player_set_stop_timer(0u, 0u);
     if (player_ret == ERR_OK) player_ret = timer_ret;

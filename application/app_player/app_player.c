@@ -502,6 +502,8 @@ int app_player_init(audio_dev_base_t *dev, const char *drive)
     if (s_initialized) return ERR_OK;
     if (!dev || !drive || !drive[0] || strlen(drive) >= sizeof(s_drive)) return ERR_PARAM;
     if (dev->status != AUDIO_DEV_STAT_READY) return ERR_NOT_READY;
+    rc = audio_svc_set_stereo_strength(0u);
+    if (rc != ERR_OK) return rc;
     s_snapshot_mutex = os_svc_mutex_create();
     if (!s_snapshot_mutex) return ERR_NO_MEM;
     s_dev = dev;
@@ -728,6 +730,21 @@ int app_player_seek(uint32_t track_id, uint32_t position_ms)
     }
     os_svc_mutex_unlock(s_snapshot_mutex);
     return rc;
+}
+
+/* 参数请求由音频任务串行应用，不进入歌曲启停和定位流程。 */
+int app_player_set_stereo_strength(uint8_t strength)
+{
+    if (!s_initialized) return ERR_NOT_READY;
+    return audio_svc_set_stereo_strength(strength);
+}
+
+/* 配置与结果在音频服务内原子复制。 */
+int app_player_get_stereo_strength(uint8_t *strength, uint8_t *pending, int *result)
+{
+    if (!strength) return ERR_PARAM;
+    if (!s_initialized) return ERR_NOT_READY;
+    return audio_svc_get_stereo_strength(strength, pending, result);
 }
 
 /* 写入统一音量状态 */

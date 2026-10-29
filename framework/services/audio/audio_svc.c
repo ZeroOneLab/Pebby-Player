@@ -35,6 +35,12 @@ static audio_meta_t s_info;                        /**< 已发布的元数据 */
 static volatile audio_state_t s_state;             /**< 播放生命周期 */
 static volatile uint32_t s_pos_ms;                 /**< 播放位置 */
 static volatile uint8_t s_volume;                  /**< 逻辑音量 */
+/* 目标与结果只在临界区交接；硬件访问仍由解码任务独占。 */
+static uint8_t s_stereo_strength;
+static uint8_t s_stereo_target;
+static uint8_t s_stereo_pending;
+static uint8_t s_stereo_applying;
+static int s_stereo_result;
 static volatile uint8_t s_info_ready;              /**< 元数据可读标志 */
 static volatile uint8_t s_seek_pending;            /**< 待处理定位请求 */
 static volatile uint8_t s_seeking;                 /**< 定位请求尚未完成 */
@@ -60,6 +66,30 @@ static const audio_codec_ops_t *resolve_codec(const audio_play_config_t *cfg)
             return s_registry[i];
     }
     return NULL;
+}
+
+/* 每次启播重新应用；运行期只消费一次已确认请求，失败不退出解码循环。 */
+static void apply_stereo_strength(audio_dev_base_t *dev, uint8_t force)
+{
+    uint8_t strength;
+    int ret;
+
+    os_svc_enter_critical();
+    if (!force && !s_stereo_pending) {
+        os_svc_exit_critical();
+        return;
+    }
+    strength = s_stereo_pending ? s_stereo_target : s_stereo_strength;
+    s_stereo_applying = 1u;
+    os_svc_exit_critical();
+
+    ret = audio_dev_set_stereo_strength(dev, strength);
+    os_svc_enter_critical();
+    if (ret == ERR_OK) s_stereo_strength = strength;
+    s_stereo_result = ret;
+    s_stereo_pending = 0u;
+    s_stereo_applying = 0u;
+    os_svc_exit_critical();
 }
 
 /* 准备数据源、元数据、解码上下文与输出设备；各阶段均允许取消 */
@@ -106,6 +136,7 @@ static int prepare_playback(const audio_play_config_t *cfg,
     if (rc != ERR_OK) return rc;
     rc = audio_dev_set_volume(cfg->dev, s_volume);
     if (rc != ERR_OK) return rc;
+    apply_stereo_strength(cfg->dev, 1u);
     rc = audio_dev_enable(cfg->dev, 1u);
     if (rc != ERR_OK) return rc;
 
@@ -165,6 +196,7 @@ static int play_frames(const audio_play_config_t *cfg,
     int rc;
 
     while (s_state == AUDIO_STATE_PLAYING || s_state == AUDIO_STATE_PAUSED) {
+        apply_stereo_strength(cfg->dev, 0u);
         if (applied_volume != s_volume) {
             applied_volume = s_volume;
             rc = audio_dev_set_volume(cfg->dev, applied_volume);
@@ -238,6 +270,12 @@ static void decode_task(void *arg)
         s_seek_pending = 0u;
         s_seeking = 0u;
         s_info_ready = 0u;
+        /* 停止或准备失败期间提交的设置留给下一次启播，不丢失用户确认值。 */
+        if (s_stereo_pending) {
+            s_stereo_strength = s_stereo_target;
+            s_stereo_pending = 0u;
+            s_stereo_result = ERR_OK;
+        }
         s_state = AUDIO_STATE_IDLE;
         os_svc_exit_critical();
         cfg.on_event(event, rc);
@@ -416,6 +454,45 @@ int audio_svc_get_volume(uint8_t *vol)
 {
     if (!vol) return ERR_PARAM;
     *vol = s_volume;
+    return ERR_OK;
+}
+
+/* 已确认的增强值与硬件结果分开；单槽请求不覆盖尚未完成的设置。 */
+int audio_svc_set_stereo_strength(uint8_t strength)
+{
+    if (strength > AUDIO_DEV_STEREO_STRENGTH_MAX) return ERR_RANGE;
+    os_svc_enter_critical();
+    if (!s_task || s_shutdown) {
+        os_svc_exit_critical();
+        return ERR_NOT_READY;
+    }
+    if (s_stereo_pending || s_stereo_applying) {
+        os_svc_exit_critical();
+        return ERR_BUSY;
+    }
+    s_stereo_result = ERR_OK;
+    if (s_state == AUDIO_STATE_IDLE) s_stereo_strength = strength;
+    else {
+        s_stereo_target = strength;
+        s_stereo_pending = 1u;
+    }
+    os_svc_exit_critical();
+    return ERR_OK;
+}
+
+/* 在同一临界区复制目标和结果，避免把排队状态误报为写入成功。 */
+int audio_svc_get_stereo_strength(uint8_t *strength, uint8_t *pending, int *result)
+{
+    if (!strength) return ERR_PARAM;
+    os_svc_enter_critical();
+    if (!s_task || s_shutdown) {
+        os_svc_exit_critical();
+        return ERR_NOT_READY;
+    }
+    *strength = s_stereo_strength;
+    if (pending) *pending = s_stereo_pending || s_stereo_applying;
+    if (result) *result = s_stereo_result;
+    os_svc_exit_critical();
     return ERR_OK;
 }
 

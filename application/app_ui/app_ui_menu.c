@@ -621,6 +621,7 @@ menu_t m_music_lyric_offset = {
 
 menu_t m_music_timer = {
     .fatherMenu = &m_music_settings,
+    .nextMenu = &m_music_effects,
     .subMenu = &m_music_timer_remaining,
     .titel =
         {
@@ -687,6 +688,71 @@ menu_t m_music_timer_finish = {
         {
             .pstr = &g_app_player_finish_track,
             .Change_Value = app_player_ui_finish_track_change,
+        },
+};
+
+menu_t m_music_effects = {
+    .fatherMenu = &m_music_settings,
+    .subMenu = &m_music_stereo_strength,
+    .titel =
+        {
+            .str_zh_CN = "音效设置",
+            .str_en_US = "Sound Effects",
+        },
+    .discribe =
+        {
+            .str_zh_CN = "6.音效设置",
+            .str_en_US = "6.Sound Effects",
+        },
+    .menuType = mList,
+};
+
+menu_t m_music_stereo_strength = {
+    .fatherMenu = &m_music_effects,
+    .nextMenu = &m_music_effects_default,
+    .titel =
+        {
+            .str_zh_CN = "立体声增强",
+            .str_en_US = "Stereo Enhancement",
+        },
+    .discribe =
+        {
+            .str_zh_CN = "1.立体声增强",
+            .str_en_US = "1.Stereo Enhancement",
+        },
+    .menuType = wSlider,
+    .menuPar.wSliderTip_Par =
+        {
+            .min = 0,
+            .max = AUDIO_DEV_STEREO_STRENGTH_MAX,
+            .step = 1,
+            .pvalue = &g_app_player_stereo_strength,
+            .Push_tip_func = app_player_ui_stereo_begin,
+            .End_tip_func = app_player_ui_stereo_save,
+            .tip_string =
+                {
+                    .str_zh_CN = "SE 0-7 步长1\n0关闭 7最强",
+                    .str_en_US = "SE 0-7 step1\n0 off / 7 max",
+                },
+        },
+};
+
+menu_t m_music_effects_default = {
+    .fatherMenu = &m_music_effects,
+    .titel =
+        {
+            .str_zh_CN = "恢复默认",
+            .str_en_US = "Reset Effects",
+        },
+    .discribe =
+        {
+            .str_zh_CN = "2.恢复默认",
+            .str_en_US = "2.Reset Effects",
+        },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par =
+        {
+            .Press_func = app_player_ui_effects_reset,
         },
 };
 

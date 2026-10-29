@@ -139,6 +139,9 @@ uint8_t g_app_player_lyric_selected;
 uint8_t g_app_player_spectrum_selected;
 int16_t g_app_player_volume = APP_PLAYER_VOLUME_DEFAULT;
 int16_t g_app_player_lyric_offset;
+int16_t g_app_player_stereo_strength;
+static uint8_t s_effect_save_pending; /**< UI 确认请求等待音频任务结果 */
+static int s_effect_error_notice;
 int16_t g_app_player_timer_minutes;
 uint8_t g_app_player_finish_track;
 static int16_t s_timer_edit_initial; /**< 打开滑条时的剩余时间 */
@@ -276,6 +279,56 @@ void app_player_ui_volume_change(void)
     if (rc != ERR_OK && app_player_get_volume(&previous) == ERR_OK)
         g_app_player_volume = previous;
     player_settings_error("set player volume", rc);
+}
+
+/* 通用滑条只修改临时值；每次打开都覆盖上次取消留下的编辑值。 */
+void app_player_ui_stereo_begin(void)
+{
+    uint8_t strength;
+    int rc = app_player_get_stereo_strength(&strength, NULL, NULL);
+
+    if (rc == ERR_OK) {
+        g_app_player_stereo_strength = strength;
+        wegui.tip.show_Value = strength;
+    }
+    player_settings_error("read stereo strength", rc);
+}
+
+void app_player_ui_stereo_save(void)
+{
+    int rc = app_player_set_stereo_strength((uint8_t)g_app_player_stereo_strength);
+
+    if (rc == ERR_OK) {
+        s_effect_save_pending = 1u;
+        s_effect_error_notice = ERR_OK;
+    } else player_settings_error("submit stereo strength", rc);
+}
+
+void app_player_ui_effects_reset(void)
+{
+    g_app_player_stereo_strength = 0u;
+    app_player_ui_stereo_save();
+}
+
+/* 只在 UI 任务访问提示和持久化，不从解码任务写 Flash 或操作界面。 */
+void app_player_ui_effects_update(void)
+{
+    uint8_t strength, pending;
+    int result;
+    int rc = app_player_get_stereo_strength(&strength, &pending, &result);
+
+    if (rc != ERR_OK || pending) return;
+    if (s_effect_save_pending) {
+        s_effect_save_pending = 0u;
+        if (result == ERR_OK) app_player_ui_settings_save();
+    }
+    if (result != ERR_OK && result != s_effect_error_notice) {
+        if (result == ERR_HW) {
+            LOG_W("stereo strength restore unconfirmed; hardware state unknown");
+            wegui_push_message_tip(0, "SE state unknown", PLAYER_UI_TIP_MS);
+        } else player_settings_error("apply stereo strength", result);
+    }
+    s_effect_error_notice = result;
 }
 
 void app_player_ui_timer_begin(void)

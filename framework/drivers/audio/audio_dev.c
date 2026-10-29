@@ -21,6 +21,16 @@ int audio_dev_drain(audio_dev_base_t *dev, uint32_t timeout_ms)
     return dev->ops->drain(dev, timeout_ms);
 }
 
+/* 立体声增强为可选能力，不支持的设备保持明确错误语义。 */
+int audio_dev_set_stereo_strength(audio_dev_base_t *dev, uint8_t strength)
+{
+    if (!dev || !dev->ops) return ERR_PARAM;
+    if (strength > AUDIO_DEV_STEREO_STRENGTH_MAX) return ERR_RANGE;
+    if (!dev->ops->set_stereo_strength) return ERR_NOT_SUPPORT;
+    if (dev->status != AUDIO_DEV_STAT_READY) return ERR_NOT_READY;
+    return dev->ops->set_stereo_strength(dev, strength);
+}
+
 /* 初始化音频设备：校验参数 → 转发到驱动层 init */
 int audio_dev_init(audio_dev_base_t *dev)
 {

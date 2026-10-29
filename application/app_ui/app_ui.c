@@ -124,6 +124,9 @@ static void ui_app_task(void *arg)
 
         app_ui_screen_tick(os_svc_get_tick_ms());
         wegui_loop_func();
+#if APP_PLAYER_EN
+        app_player_ui_effects_update();
+#endif
 
         os_svc_task_delay_until(&prev_ms, 10);
     }

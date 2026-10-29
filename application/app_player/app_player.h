@@ -71,6 +71,23 @@ typedef struct {
 int app_player_init(audio_dev_base_t *dev, const char *drive);
 
 /**
+ * @brief   提交立体声增强设置，不改变当前歌曲、音量或暂停状态
+ * @param   [in] strength: 0 关闭，1~7 逐级增强，步长 1；不是 dB
+ * @retval  ERR_OK 已接受；ERR_BUSY 更新中；ERR_RANGE 越界；ERR_NOT_READY 未初始化
+ * @note    结果通过 get_stereo_strength 查询；空闲时仅记录，下次启播应用。
+ */
+int app_player_set_stereo_strength(uint8_t strength);
+
+/**
+ * @brief   读取已确认的增强值和异步应用结果
+ * @param   [out] strength: 已确认值，失败时不提交新值
+ * @param   [out] pending: 可为 NULL；非 0 表示应用中
+ * @param   [out] result: 可为 NULL；最近应用结果，ERR_HW 表示恢复未确认
+ * @retval  ERR_OK 查询成功；ERR_PARAM strength 为空；ERR_NOT_READY 未初始化
+ */
+int app_player_get_stereo_strength(uint8_t *strength, uint8_t *pending, int *result);
+
+/**
  * @brief   查询播放介质状态
  * @param   [out] media: 介质状态
  * @retval  ERR_OK 成功；ERR_PARAM 输出参数为空；ERR_BUSY 卷状态正在变化

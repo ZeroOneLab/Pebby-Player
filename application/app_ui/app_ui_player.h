@@ -13,6 +13,7 @@ extern uint8_t g_app_player_lyric_selected;
 extern uint8_t g_app_player_spectrum_selected;
 extern int16_t g_app_player_volume;
 extern int16_t g_app_player_lyric_offset;
+extern int16_t g_app_player_stereo_strength; /**< 音效滑条临时值，取消时不提交 */
 
 extern int16_t g_app_player_timer_minutes;
 extern uint8_t g_app_player_finish_track;
@@ -81,6 +82,34 @@ void app_player_ui_lyric_offset_change(void);
  * @retval  无
  */
 void app_player_ui_volume_change(void);
+
+/**
+ * @brief   进入增强滑条时复制确认值；不访问硬件。
+ * @param   无
+ * @retval  无
+ */
+void app_player_ui_stereo_begin(void);
+
+/**
+ * @brief   确认增强滑条后提交，异步结果由 UI 周期检查。
+ * @param   无
+ * @retval  无
+ */
+void app_player_ui_stereo_save(void);
+
+/**
+ * @brief   仅恢复音效默认，不复位音量及其他播放器参数。
+ * @param   无
+ * @retval  无
+ */
+void app_player_ui_effects_reset(void);
+
+/**
+ * @brief   在 UI 任务检查音效结果；成功后保存，失败提示但不停止播放。
+ * @param   无
+ * @retval  无
+ */
+void app_player_ui_effects_update(void);
 
 /**
  * @brief   初始化音乐浏览页面的导航状态

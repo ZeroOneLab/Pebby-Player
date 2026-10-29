@@ -19,6 +19,9 @@
 /** @brief 逻辑音量上限；0 表示静音。 */
 #define AUDIO_DEV_VOLUME_MAX  33u
 
+/** @brief 立体声增强等级上限；0 关闭，7 最强，步长 1。 */
+#define AUDIO_DEV_STEREO_STRENGTH_MAX  7u
+
 /* ================================================================
  *  前置声明
  * ================================================================ */
@@ -69,6 +72,7 @@ typedef struct audio_dev_ops {
     int (*write)     (audio_dev_base_t *dev, const uint8_t *data, uint32_t len); /**< 写入 PCM 数据（播放）                 */
     int (*read)      (audio_dev_base_t *dev, uint8_t *data, uint32_t len);      /**< 读取 PCM 数据（录音）。仅 DAC 返回 ERR_NOT_SUPPORT */
     int (*drain)     (audio_dev_base_t *dev, uint32_t timeout_ms);             /**< 等待已提交的 PCM 发送完成 */
+    int (*set_stereo_strength)(audio_dev_base_t *dev, uint8_t strength);      /**< 可选：硬件立体声增强；NULL 表示不支持 */
 } audio_dev_ops_t;
 
 /** @brief 基类——所有音频设备的公共字段 */
@@ -82,6 +86,16 @@ struct audio_dev_base {
 /* ================================================================
  *  核心 API —— dispatch 层，虚表转发 + 参数校验
  * ================================================================ */
+
+/**
+ * @brief   设置硬件立体声增强，不改变音量和播放状态
+ * @param   [in] dev: 已初始化的音频设备
+ * @param   [in] strength: 增强等级，0 关闭，1~7 逐级增强；不是 dB
+ * @retval  ERR_OK 已应用；ERR_NOT_SUPPORT 不支持；ERR_RANGE 等级越界
+ * @retval  ERR_PARAM 参数无效；ERR_NOT_READY 未初始化；其他为设备错误
+ * @note    与设备配置、音量、启停串行调用；不能从 ISR 调用。
+ */
+int audio_dev_set_stereo_strength(audio_dev_base_t *dev, uint8_t strength);
 
 /**
  * @brief   初始化音频设备（上电 + 默认寄存器配置）
