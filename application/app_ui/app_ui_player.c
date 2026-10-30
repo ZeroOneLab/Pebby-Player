@@ -40,8 +40,9 @@
 #define PLAYER_UI_TIP_MS       2000u /**< 提示显示时长 */
 #define PLAYER_UI_BAR_WIDTH    118u  /**< 进度条内部宽度 */
 #define PLAYER_UI_SCROLL_MS    40u   /**< 滚动一像素所需时间 */
-#define PLAYER_UI_SEEK_STEP_MS   5000u /**< 每次预览步进五秒 */
-#define PLAYER_UI_SEEK_REPEAT_MS 300u  /**< 长按预览节流周期 */
+#define PLAYER_UI_SEEK_REFRESH_MS 100u  /**< 长按预览更新周期 */
+#define PLAYER_UI_SEEK_FINE_MS    1000u /**< 10 倍速预览持续时间 */
+#define PLAYER_UI_SEEK_FAST_MS    3000u /**< 累计预览到此时进入 60 倍速 */
 #define PLAYER_UI_TEXT_HEAD_MS        2500u /**< 标题/歌手句首停留 */
 #define PLAYER_UI_TEXT_TAIL_MS        2000u /**< 标题/歌手句尾停留 */
 #define PLAYER_UI_TEXT_MOVE_MIN_MS    600u  /**< 轻微溢出时的最短滑动时间 */
@@ -106,7 +107,8 @@ static const uint8_t s_image_music_collect[] = {
 typedef struct {
     uint32_t track_id;              /**< 预览所属曲目 */
     uint32_t target_ms;             /**< 只在界面预览的位置 */
-    uint32_t last_step;             /**< 上一次步进 tick */
+    uint32_t last_step;             /**< 上一次预览推进 tick */
+    uint16_t hold_ms;               /**< 已累计加速时长，封顶 3000ms */
     uint8_t key;                    /**< 正在长按的左右键 */
     uint8_t waiting;                /**< 松开后等待一次定位完成 */
 } player_seek_preview_t;
@@ -681,6 +683,38 @@ void app_player_ui_play_begin(void)
     lcd_clear_gram();
 }
 
+/* 按真实间隔分段累计 10/30/60 倍速；延迟更新跨档时仍按各档时长计算。 */
+static void player_seek_step(uint32_t now)
+{
+    uint32_t elapsed = now - s_seek.last_step;
+    uint32_t limit = s_view.meta.duration_ms ? s_view.meta.duration_ms - 1u : 0u;
+    uint32_t span;
+    uint64_t step = 0u;
+
+    if (s_seek.hold_ms < PLAYER_UI_SEEK_FINE_MS) {
+        span = PLAYER_UI_SEEK_FINE_MS - s_seek.hold_ms;
+        if (span > elapsed) span = elapsed;
+        step += span * 10u;
+        s_seek.hold_ms += (uint16_t)span;
+        elapsed -= span;
+    }
+    if (s_seek.hold_ms < PLAYER_UI_SEEK_FAST_MS) {
+        span = PLAYER_UI_SEEK_FAST_MS - s_seek.hold_ms;
+        if (span > elapsed) span = elapsed;
+        step += span * 30u;
+        s_seek.hold_ms += (uint16_t)span;
+        elapsed -= span;
+    }
+    step += (uint64_t)elapsed * 60u;
+    if (s_seek.key == 2u)
+        s_seek.target_ms = step >= s_seek.target_ms ? 0u :
+                           s_seek.target_ms - (uint32_t)step;
+    else if (s_seek.target_ms >= limit || step >= limit - s_seek.target_ms)
+        s_seek.target_ms = limit;
+    else s_seek.target_ms += (uint32_t)step;
+    s_seek.last_step = now;
+}
+
 /* 预览不会跨越曲目；定位事件只回写业务快照，由 UI 决定提示 */
 static void player_update_seek_preview(void)
 {
@@ -689,6 +723,10 @@ static void player_update_seek_preview(void)
         (s_view.state != APP_PLAYER_PLAYING && s_view.state != APP_PLAYER_PAUSED)) {
         memset(&s_seek, 0, sizeof(s_seek));
         return;
+    }
+    if (s_seek.key) {
+        uint32_t now = os_svc_get_tick_ms();
+        if (now - s_seek.last_step >= PLAYER_UI_SEEK_REFRESH_MS) player_seek_step(now);
     }
     if (s_seek.waiting && !s_view.seeking) {
         s_seek.waiting = 0u;
@@ -1030,20 +1068,6 @@ uint8_t app_player_ui_play_refresh(uint8_t frames, uint16_t time_count)
     return 1u;
 }
 
-/* UI 预览只改目标，不读取文件；首尾钳位避免溢出 */
-static void player_seek_step(uint8_t key, uint32_t now)
-{
-    uint32_t limit = s_view.meta.duration_ms ? s_view.meta.duration_ms - 1u : 0u;
-
-    if (key == 2u)
-        s_seek.target_ms = s_seek.target_ms > PLAYER_UI_SEEK_STEP_MS ?
-                           s_seek.target_ms - PLAYER_UI_SEEK_STEP_MS : 0u;
-    else if (s_seek.target_ms >= limit || limit - s_seek.target_ms < PLAYER_UI_SEEK_STEP_MS)
-        s_seek.target_ms = limit;
-    else s_seek.target_ms += PLAYER_UI_SEEK_STEP_MS;
-    s_seek.last_step = now;
-}
-
 /* 长按预览、松开只提交一次；短按仍由原分支切歌 */
 static void player_seek_key(uint8_t key, Key_return_t event)
 {
@@ -1058,16 +1082,17 @@ static void player_seek_key(uint8_t key, Key_return_t event)
             return;
         }
         s_seek.track_id = s_view.track_id;
-        s_seek.target_ms = s_view.position_ms;
+        s_seek.target_ms = s_view.position_ms < s_view.meta.duration_ms ?
+                           s_view.position_ms : s_view.meta.duration_ms - 1u;
+        s_seek.last_step = now;
+        s_seek.hold_ms = 0u;
         s_seek.key = key;
-        player_seek_step(key, now);
     } else if (s_seek.key == key && event == end_long_press) {
+        player_seek_step(now); /* 补齐末尾不足一个更新周期的实际按住时长。 */
         rc = app_player_seek(s_seek.track_id, s_seek.target_ms);
         s_seek.key = 0u;
         s_seek.waiting = rc == ERR_OK;
         if (rc != ERR_OK) wegui_push_message_tip(0, "当前不可定位", PLAYER_UI_TIP_MS);
-    } else if (s_seek.key == key && (event == long_press_trig || event == long_long_press_trig)) {
-        if (now - s_seek.last_step >= PLAYER_UI_SEEK_REPEAT_MS) player_seek_step(key, now);
     }
 }
 
