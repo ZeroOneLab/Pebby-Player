@@ -22,6 +22,9 @@ static uint8_t          s_display_flags = APP_PLAYER_DISPLAY_LYRIC;
 static int16_t          s_lyric_offset_ms;
 static uint8_t          s_stereo_strength;
 static settings_group_t s_player_group;
+static uint8_t s_listening_ready;
+
+#define PLAYER_LISTENING_KEY "player.listen_seconds"
 
 static void volume_apply(const param_item_t *item)
 {
@@ -72,12 +75,23 @@ int app_settings_player_init(void)
     nvs_store_t *store;
     int ret;
 
+    s_listening_ready = 0u;
     store = nvs_svc_store_open(APP_STORAGE_PARAM_STORE_NAME,
                                APP_STORAGE_PARAM_PARTITION);
     ret = settings_svc_register(&s_player_group, store, s_player_settings,
                                (uint16_t)(sizeof(s_player_settings) /
                                           sizeof(s_player_settings[0])));
     if (ret != ERR_OK) return ret;
+
+    /* 统计独立读写，不随普通设置保存，避免播放中新增 Flash 写入。 */
+    if (store) {
+        uint32_t seconds;
+        ret = nvs_svc_get_u32(store, PLAYER_LISTENING_KEY, &seconds, 0u);
+        if (ret != ERR_OK && ret != ERR_NOT_FOUND) return ret;
+        ret = app_player_restore_listening_time(seconds);
+        if (ret != ERR_OK) return ret;
+        s_listening_ready = 1u;
+    }
 
     ret = settings_svc_load(&s_player_group);
     if (ret != ERR_OK) return ret;
@@ -114,6 +128,24 @@ int app_settings_player_save(void)
     return settings_svc_save_all(&s_player_group);
 }
 
+/* 由播放器在持有快照锁、输出停稳后调用；失败时保留脏状态。 */
+int app_settings_player_save_listening(uint32_t seconds)
+{
+    if (!s_listening_ready || !s_player_group.store) return ERR_NOT_READY;
+    return nvs_svc_set_u32(s_player_group.store, PLAYER_LISTENING_KEY, seconds);
+}
+
+int app_settings_player_reset_listening(void)
+{
+    int ret;
+
+    if (!s_player_group.store) return ERR_NOT_READY;
+    ret = nvs_svc_del(s_player_group.store, PLAYER_LISTENING_KEY);
+    if (ret == ERR_NOT_FOUND) ret = ERR_OK;
+    if (ret == ERR_OK) s_listening_ready = 1u;
+    return ret;
+}
+
 int app_settings_player_reset(void)
 {
     int ret;
@@ -129,6 +161,17 @@ int app_settings_player_reset(void)
 }
 
 #else
+
+int app_settings_player_save_listening(uint32_t seconds)
+{
+    (void)seconds;
+    return ERR_NOT_SUPPORT;
+}
+
+int app_settings_player_reset_listening(void)
+{
+    return ERR_NOT_SUPPORT;
+}
 
 int app_settings_player_init(void)
 {

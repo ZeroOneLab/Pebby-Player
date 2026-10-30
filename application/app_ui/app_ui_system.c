@@ -168,7 +168,9 @@ void app_sys_factory_reset(void)
     if (player_ret == ERR_OK) player_ret = effect_ret;
 #endif
     int timer_ret = app_player_set_stop_timer(0u, 0u);
+    int listening_ret = app_player_reset_listening_time();
     if (player_ret == ERR_OK) player_ret = timer_ret;
+    if (player_ret == ERR_OK) player_ret = listening_ret;
     if (ret == ERR_OK) ret = player_ret;
 #endif
     if (ret != ERR_OK) {
@@ -177,14 +179,24 @@ void app_sys_factory_reset(void)
                                "恢复失败或未完成" : "Reset incomplete", 2000u);
     } else {
         LOG_I("factory reset completed");
+        bsp_system_reset();
     }
 }
 
-/* 重启：软件复位系统（不返回） */
+/* 重启前保存累计时长；保存失败不复位，允许用户重试。 */
 void app_sys_reboot(void)
 {
 #if APP_UI_EN && APP_PLAYER_EN
     if (!app_player_ui_require_stopped()) return;
+#endif
+#if APP_PLAYER_EN
+    int rc = app_player_save_listening_time();
+    if (rc != ERR_OK) {
+        LOG_W("save listening time before reboot failed: %d", rc);
+        wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
+                               "保存失败" : "Save failed", 2000u);
+        return;
+    }
 #endif
     bsp_system_reset();
 }

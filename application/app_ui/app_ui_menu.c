@@ -334,6 +334,7 @@ menu_t m_music_now_playing = {
 
 menu_t m_music_stop = {
     .fatherMenu = &m_music,
+    .nextMenu = &m_music_listening_time,
     .titel =
         {
             .str_zh_CN = "停止播放",
@@ -348,6 +349,25 @@ menu_t m_music_stop = {
     .menuPar.wMessage_Par =
         {
             .Press_func = app_player_ui_stop,
+        },
+};
+
+menu_t m_music_listening_time = {
+    .fatherMenu = &m_music,
+    .titel =
+        {
+            .str_zh_CN = "累计听歌时长",
+            .str_en_US = "Listening Time",
+        },
+    .discribe =
+        {
+            .str_zh_CN = "5.累计听歌时长",
+            .str_en_US = "5.Listening Time",
+        },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par =
+        {
+            .Press_func = app_player_ui_listening_time,
         },
 };
 
@@ -1386,7 +1406,8 @@ menu_t m_sys_about_version = {
 
 // 重启
 menu_t m_sys_reboot = {
-    .fatherMenu = &m_system, // 父菜单
+    .fatherMenu = &m_system,
+    .nextMenu = &m_sys_factory_reset, // 父菜单
     .titel =
         {
             .str_zh_CN = "重启",   // 中文标题
@@ -1403,5 +1424,41 @@ menu_t m_sys_reboot = {
             .Press_func = &app_sys_reboot, // 按下执行一次：软件复位
             .Value_string = 0x00,          // 末尾显示的值
 
+        },
+};
+
+/* 进入此页不执行恢复；再次确认才清除参数并重启，返回则不操作。 */
+menu_t m_sys_factory_reset = {
+    .fatherMenu = &m_system,
+    .subMenu = &m_sys_factory_reset_confirm,
+    .titel =
+        {
+            .str_zh_CN = "恢复出厂",
+            .str_en_US = "Factory Reset",
+        },
+    .discribe =
+        {
+            .str_zh_CN = "7.恢复出厂",
+            .str_en_US = "7.Factory Reset",
+        },
+    .menuType = mList,
+};
+
+menu_t m_sys_factory_reset_confirm = {
+    .fatherMenu = &m_sys_factory_reset,
+    .titel =
+        {
+            .str_zh_CN = "恢复并重启",
+            .str_en_US = "Reset and Reboot",
+        },
+    .discribe =
+        {
+            .str_zh_CN = "1.恢复并重启",
+            .str_en_US = "1.Reset and Reboot",
+        },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par =
+        {
+            .Press_func = app_sys_factory_reset,
         },
 };

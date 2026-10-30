@@ -117,11 +117,39 @@ int app_player_stop(void);
 uint8_t app_player_is_busy(void);
 
 /**
- * @brief   检查一次性停止定时，由现有应用循环周期调用
+ * @brief   检查停止定时并保存停稳后的统计，由现有应用循环周期调用
  * @param   无
  * @retval  无
  */
 void app_player_update(void);
+
+/**
+ * @brief   查询累计听歌时长（秒），按已提交播放进度统计，不计定位跳转
+ * @param   [out] seconds: 累计秒数；上限 UINT32_MAX 饱和
+ * @retval  ERR_OK 成功；ERR_PARAM 空指针；ERR_NOT_READY 未初始化
+ */
+int app_player_get_listening_time(uint32_t *seconds);
+
+/**
+ * @brief   启动时恢复累计秒数，不供用户编辑
+ * @param   [in] seconds: 从持久化读取的累计秒数
+ * @retval  ERR_OK 成功；ERR_BUSY 会话占用；ERR_NOT_READY 未初始化
+ */
+int app_player_restore_listening_time(uint32_t seconds);
+
+/**
+ * @brief   停止清理完成后保存累计秒数；未初始化或持久化关闭时无需写入
+ * @param   无
+ * @retval  ERR_OK 成功；ERR_BUSY 会话占用；其他为初始化或存储错误
+ */
+int app_player_save_listening_time(void);
+
+/**
+ * @brief   仅供恢复出厂：删除累计记录成功后清零 RAM，失败不清零
+ * @param   无
+ * @retval  ERR_OK 成功；ERR_BUSY 会话占用；其他为初始化或存储错误
+ */
+int app_player_reset_listening_time(void);
 
 /**
  * @brief   设置一次性剩余时间；播放中从本次设置计时，未播放时等首次开始

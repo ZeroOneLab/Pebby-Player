@@ -1,13 +1,13 @@
 /**
  * @file    app_ui_system.h
- * @brief   系统设置页面 —— 显示设置 / 语言 / 关于设备 / 重启
+ * @brief   系统设置页面 —— 显示设置 / 语言 / 关于设备 / 恢复出厂 / 重启
  *
  * 设计模式：
  *   - 显示类设置项直接绑定框架 wegui.setting 字段（滑条 / 勾选框），改动即时生效；
  *     亮度在变化回调里写屏幕，语言在勾选回调里同步 wegui.setting.language
  *   - 滑条在"确定"退出时保存（End_tip_func），语言勾选切换即保存
  *   - "关于设备"的型号 / 版本由编译期常量确定
- *   - 恢复出厂：清除 UI 组持久化参数并回默认值（app_settings_ui_reset）
+ *   - 恢复出厂：恢复 UI / 播放设置、清零听歌时长，全部成功后复位
  *
  * 使用示例：
  *   wegui_enter_menu(&m_system);   // 菜单项已挂在主菜单链上，进入即用
@@ -101,14 +101,14 @@ void app_sys_save_ui_fps(void);
 void app_sys_set_lang(void);
 
 /**
- * @brief   恢复出厂回调——清除全部持久化参数并回默认值
+ * @brief   恢复出厂确认回调——恢复 UI/播放器设置及统计，成功后复位
  * @param   无
  * @retval  无
  */
 void app_sys_factory_reset(void);
 
 /**
- * @brief   重启——软件复位系统（不返回）
+ * @brief   重启——停止后保存听歌时长再软件复位；占用或保存失败时返回
  * @param   无
  * @retval  无
  */

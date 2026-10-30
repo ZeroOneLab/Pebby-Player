@@ -190,6 +190,24 @@ void app_player_ui_settings_begin(void)
     player_settings_error("read player volume", rc);
 }
 
+/* 只读弹窗，不绑定滑条，也不提供普通清零入口。 */
+void app_player_ui_listening_time(void)
+{
+    static char text[40];
+    uint32_t seconds;
+    int rc = app_player_get_listening_time(&seconds);
+
+    if (rc != ERR_OK) {
+        player_settings_error("read listening time", rc);
+        return;
+    }
+    snprintf(text, sizeof(text), wegui.setting.language == zh_CN ?
+             "%lu小时%lu分钟" : "%luh %lum",
+             (unsigned long)(seconds / 3600u),
+             (unsigned long)(seconds / 60u % 60u));
+    wegui_push_message_tip(0, text, 4000u);
+}
+
 void app_player_ui_settings_save(void)
 {
 #if APP_STORAGE_PARAM_EN

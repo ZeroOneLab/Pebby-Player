@@ -24,6 +24,7 @@ extern menu_t m_music;
 extern menu_t m_music_browse;
 extern menu_t m_music_now_playing;
 extern menu_t m_music_stop;
+extern menu_t m_music_listening_time;
 extern menu_t m_music_settings;
 extern menu_t m_music_mode;
 extern menu_t m_music_mode_sequence;
@@ -73,5 +74,7 @@ extern menu_t m_sys_about;
 extern menu_t m_sys_about_model;
 extern menu_t m_sys_about_version;
 extern menu_t m_sys_reboot;
+extern menu_t m_sys_factory_reset;
+extern menu_t m_sys_factory_reset_confirm;
 
 #endif /* APP_UI_MENU_H */

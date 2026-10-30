@@ -42,6 +42,13 @@ void app_player_ui_now_playing(void);
 void app_player_ui_stop(void);
 
 /**
+ * @brief   以只读弹窗显示累计听歌时长，不修改或保存统计
+ * @param   无
+ * @retval  无
+ */
+void app_player_ui_listening_time(void);
+
+/**
  * @brief   进入音乐设置时同步控件与播放器状态
  * @param   无
  * @retval  无

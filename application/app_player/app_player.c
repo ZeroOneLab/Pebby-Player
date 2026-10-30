@@ -10,6 +10,7 @@
 #include "common.h"
 #include "error_code.h"
 #include "app_config.h"
+#include "app_settings_player.h"
 #include "audio_svc.h"
 #include "event_svc.h"
 #include "event_types.h"
@@ -53,6 +54,51 @@ static struct {
     uint8_t running;
     uint8_t finish_track;
 } s_stop_timer;
+
+/* 累计已提交的音频进度；定位和新曲重建基线，不把跳转距离计入。 */
+static struct {
+    uint32_t seconds;
+    uint32_t position_ms;
+    uint32_t pause_ms;
+    uint16_t remainder_ms;
+    uint8_t tracking;
+    uint8_t dirty;
+    uint8_t save_pending;
+} s_listening;
+
+/* 调用方持有快照锁；保留不足一秒部分，累计上限饱和而不回绕。 */
+static void player_listening_sync(void)
+{
+    uint32_t position, delta, seconds, remainder;
+
+    if (!s_listening.tracking || s_snapshot.seeking) return;
+    if (audio_svc_get_position(&position) != ERR_OK) return;
+    if (position >= s_listening.position_ms) {
+        delta = position - s_listening.position_ms;
+        remainder = s_listening.remainder_ms + delta % 1000u;
+        seconds = delta / 1000u + remainder / 1000u;
+        s_listening.remainder_ms = (uint16_t)(remainder % 1000u);
+        if (seconds && s_listening.seconds != UINT32_MAX) {
+            s_listening.seconds = seconds > UINT32_MAX - s_listening.seconds ?
+                                  UINT32_MAX : s_listening.seconds + seconds;
+            s_listening.dirty = 1u;
+        }
+    }
+    s_listening.position_ms = position;
+}
+
+/* 调用方持锁并已确认停稳；不从音频任务写 Flash，失败留待下次保存时机。 */
+static int player_listening_save(void)
+{
+    int rc = ERR_OK;
+
+    if (!s_listening.dirty) return ERR_OK;
+#if APP_STORAGE_PARAM_EN
+    rc = app_settings_player_save_listening(s_listening.seconds);
+#endif
+    if (rc == ERR_OK) s_listening.dirty = 0u;
+    return rc;
+}
 
 static void player_audio_event(audio_event_t event, int value);
 
@@ -401,6 +447,7 @@ static void player_finish(audio_event_t event, int rc)
     if (s_source.removed) rc = ERR_NOT_READY;
     else if (s_cancel) rc = ERR_OK;
     if (rc != ERR_OK) LOG_E("play failed: %d, file=%s", rc, s_source.path);
+    s_listening.save_pending = 1u;
     s_snapshot.seeking = 0u;
     s_snapshot.error = rc;
     s_snapshot.state = rc != ERR_OK ? APP_PLAYER_ERROR :
@@ -428,6 +475,7 @@ static void player_audio_event(audio_event_t event, int value)
     }
     if (event == AUDIO_EVT_SEEKED) {
         os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+        audio_svc_get_position(&s_listening.position_ms);
         s_snapshot.seeking = 0u;
         s_snapshot.seek_error = value;
         if (value == ERR_NOT_SUPPORT) s_snapshot.meta.seekable = 0u;
@@ -437,6 +485,8 @@ static void player_audio_event(audio_event_t event, int value)
     }
     if (event == AUDIO_EVT_STARTED) {
         os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+        s_listening.position_ms = 0u;
+        s_listening.tracking = 1u;
         if (player_timer_expired()) player_stop_locked();
         else if (s_stop_timer.minutes && !s_stop_timer.running && !s_cancel && !s_source.removed) {
             s_stop_timer.start_ms = os_svc_get_tick_ms();
@@ -447,6 +497,8 @@ static void player_audio_event(audio_event_t event, int value)
     }
     audio_svc_get_position(&position);
     os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    player_listening_sync();
+    s_listening.tracking = 0u;
     s_snapshot.position_ms = position;
     direction = s_direction;
     mode = s_mode;
@@ -605,17 +657,27 @@ int app_player_stop(void)
     return ERR_OK;
 }
 
-/* 由现有应用循环检查；暂停到期直接停止，不自动恢复播放。 */
+/* 由现有应用循环检查定时与统计保存；暂停到期不自动恢复播放。 */
 void app_player_update(void)
 {
     audio_state_t state;
 
     if (!s_initialized) return;
     os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    player_listening_sync();
     if (s_busy && !s_cancel && player_timer_expired()) {
         audio_svc_get_state(&state);
         if (!s_stop_timer.finish_track || state != AUDIO_STATE_PLAYING)
             player_stop_locked();
+    }
+    /* 暂停后等待缓冲尾部消耗；连播切歌间隙不保存。 */
+    audio_svc_get_state(&state);
+    if (s_listening.save_pending && (!s_busy ||
+        (state == AUDIO_STATE_PAUSED && !s_snapshot.seeking &&
+         (uint32_t)(os_svc_get_tick_ms() - s_listening.pause_ms) >= 250u))) {
+        int rc = player_listening_save();
+        s_listening.save_pending = 0u;
+        if (rc != ERR_OK) LOG_W("save listening time failed: %d", rc);
     }
     os_svc_mutex_unlock(s_snapshot_mutex);
 }
@@ -700,16 +762,26 @@ int app_player_prev(void)
     return player_request_switch(-1);
 }
 
-/* 将暂停切换命令转交音频服务 */
+/* 与统计落盘共用快照锁，避免暂停保存期间重新启动输出。 */
 int app_player_toggle_pause(void)
 {
     audio_state_t state;
+    int rc = ERR_NOT_READY;
 
+    if (!s_initialized) return ERR_NOT_READY;
     app_player_update();
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
     audio_svc_get_state(&state);
-    if (state == AUDIO_STATE_PLAYING) return audio_svc_pause();
-    if (state == AUDIO_STATE_PAUSED) return audio_svc_resume();
-    return ERR_NOT_READY;
+    if (state == AUDIO_STATE_PLAYING) {
+        rc = audio_svc_pause();
+        if (rc == ERR_OK) {
+            player_listening_sync();
+            s_listening.pause_ms = os_svc_get_tick_ms();
+            s_listening.save_pending = 1u;
+        }
+    } else if (state == AUDIO_STATE_PAUSED) rc = audio_svc_resume();
+    os_svc_mutex_unlock(s_snapshot_mutex);
+    return rc;
 }
 
 /* 与曲目切换共用任务锁，拒绝旧界面的定位请求。 */
@@ -722,12 +794,69 @@ int app_player_seek(uint32_t track_id, uint32_t position_ms)
     os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
     if (!s_busy || s_cancel || track_id != s_snapshot.track_id) rc = ERR_NOT_READY;
     else {
+        player_listening_sync();
         rc = audio_svc_seek(position_ms);
         if (rc == ERR_OK) {
             s_snapshot.seeking = 1u;
             s_snapshot.seek_error = ERR_OK;
         }
     }
+    os_svc_mutex_unlock(s_snapshot_mutex);
+    return rc;
+}
+
+/* 查询也同步当前进度；不依赖播放页面是否打开。 */
+int app_player_get_listening_time(uint32_t *seconds)
+{
+    if (!seconds) return ERR_PARAM;
+    if (!s_initialized) return ERR_NOT_READY;
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    player_listening_sync();
+    *seconds = s_listening.seconds;
+    os_svc_mutex_unlock(s_snapshot_mutex);
+    return ERR_OK;
+}
+
+/* 仅供启动加载；会话占用期间不能覆盖累计值。 */
+int app_player_restore_listening_time(uint32_t seconds)
+{
+    if (!s_initialized) return ERR_NOT_READY;
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    if (s_busy) {
+        os_svc_mutex_unlock(s_snapshot_mutex);
+        return ERR_BUSY;
+    }
+    memset(&s_listening, 0, sizeof(s_listening));
+    s_listening.seconds = seconds;
+    os_svc_mutex_unlock(s_snapshot_mutex);
+    return ERR_OK;
+}
+
+/* 软件重启前使用；不允许在连播间隙落盘。 */
+int app_player_save_listening_time(void)
+{
+    int rc;
+
+    /* 播放器未初始化时没有累计数据，不阻止系统原有的重启入口。 */
+    if (!s_initialized) return ERR_OK;
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    rc = s_busy ? ERR_BUSY : player_listening_save();
+    os_svc_mutex_unlock(s_snapshot_mutex);
+    return rc;
+}
+
+/* 删除记录和清零共用快照锁，防止旧的待保存值在删除后重新写回。 */
+int app_player_reset_listening_time(void)
+{
+    int rc = ERR_OK;
+
+    if (!s_initialized) return ERR_NOT_READY;
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    if (s_busy) rc = ERR_BUSY;
+#if APP_STORAGE_PARAM_EN
+    else rc = app_settings_player_reset_listening();
+#endif
+    if (rc == ERR_OK) memset(&s_listening, 0, sizeof(s_listening));
     os_svc_mutex_unlock(s_snapshot_mutex);
     return rc;
 }
