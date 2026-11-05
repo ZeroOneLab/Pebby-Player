@@ -190,6 +190,7 @@ static int play_frames(const audio_play_config_t *cfg,
                        const audio_codec_ops_t *codec, void *ctx)
 {
     uint8_t applied_volume = UINT8_MAX;
+    uint8_t paused_off = 0u;
     uint64_t played_samples = 0;
     uint8_t *pcm;
     uint32_t bytes, samples;
@@ -205,10 +206,28 @@ static int play_frames(const audio_play_config_t *cfg,
         if (s_seek_pending) {
             rc = apply_seek(cfg, codec, ctx, &played_samples);
             if (rc != ERR_OK) return rc;
+            /* seek 会重新打开输出；暂停中需要再次关断。 */
+            if (s_state == AUDIO_STATE_PAUSED) {
+                rc = audio_dev_enable(cfg->dev, 0u);
+                if (rc != ERR_OK) return rc;
+                paused_off = 1u;
+            } else {
+                paused_off = 0u;
+            }
         }
         if (s_state == AUDIO_STATE_PAUSED) {
+            if (!paused_off) {
+                rc = audio_dev_enable(cfg->dev, 0u);
+                if (rc != ERR_OK) return rc;
+                paused_off = 1u;
+            }
             os_svc_task_delay(AUDIO_PAUSE_POLL_MS);
             continue;
+        }
+        if (paused_off) {
+            rc = audio_dev_enable(cfg->dev, 1u);
+            if (rc != ERR_OK) return rc;
+            paused_off = 0u;
         }
         /* 单缓冲 codec 必须等 DMA 完成后才可覆盖输出；双缓冲保持流水解码。 */
         if (!codec->double_buffered) {

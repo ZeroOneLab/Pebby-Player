@@ -196,6 +196,201 @@ static const fs_vol_dev_t s_sd0_vol = {
 };
 #endif
 
+#if APP_USB_EN
+static uint8_t s_usb_started;
+static uint32_t s_usb_retry_ms;
+static os_mutex_handle_t s_usb_lock;
+#if APP_USB_MSC_EN
+static uint8_t s_usb_msc_ready;
+static uint8_t s_fs_ready;
+#endif
+#if APP_USB_GATE_BY_POWER
+static uint8_t s_usb_stop_warned;
+#if APP_POWER_EN
+static uint8_t s_usb_external;
+#endif
+
+/* 外供判断：查询失败时保持上次结果，避免电压抖动导致 USB 反复重启。 */
+static uint8_t app_usb_external(void)
+{
+#if APP_POWER_EN
+    app_power_status_t power;
+
+    if (app_power_get_status(&power) == ERR_OK)
+        s_usb_external = power.supply == APP_POWER_SUPPLY_EXTERNAL ? 1u : 0u;
+    return s_usb_external;
+#else
+    return 1u;
+#endif
+}
+#endif
+
+#if APP_USB_MSC_EN
+static int app_usb_msc_start(void)
+{
+    int ret;
+
+    if (!s_fs_ready) return ERR_NOT_READY;
+    if (s_usb_msc_ready) return ERR_OK;
+
+    ret = usb_msc_svc_init(&s_sd_usb_media);
+    if (ret == ERR_OK || ret == ERR_BUSY) s_usb_msc_ready = 1u;
+    return ret == ERR_BUSY ? ERR_OK : ret;
+}
+#endif
+
+static int app_usb_start(uint8_t wait)
+{
+    int ret;
+
+    if (!s_usb_lock) return ERR_NOT_READY;
+    if (os_svc_mutex_lock(s_usb_lock, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
+
+#if APP_USB_MSC_EN
+    if (s_fs_ready) {
+        ret = app_usb_msc_start();
+        if (ret != ERR_OK) goto done;
+    }
+#endif
+
+    ret = usb_device_init();
+    if (ret == ERR_BUSY) {
+        s_usb_started = 1u;
+        ret = ERR_OK;
+        goto done;
+    }
+    if (ret != ERR_OK) goto done;
+
+    s_usb_started = 1u;
+#if APP_LOG_USB_CDC_EN
+    if (wait && APP_USB_BOOT_WAIT_MS) {
+        int wait_ret = usb_cdc_if_wait_open(APP_USB_BOOT_WAIT_MS);
+
+        if (wait_ret == ERR_TIMEOUT)
+            LOG_I("[USB] console wait expired; continue");
+        else if (wait_ret != ERR_OK)
+            LOG_W("[USB] console wait failed: %d", wait_ret);
+    }
+#else
+    (void)wait;
+#endif
+    ret = ERR_OK;
+
+done:
+    os_svc_mutex_unlock(s_usb_lock);
+    return ret;
+}
+
+static int app_usb_stop(void)
+{
+    int ret;
+
+    if (!s_usb_lock) return ERR_NOT_READY;
+    if (os_svc_mutex_lock(s_usb_lock, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
+
+#if APP_USB_MSC_EN
+    uint8_t enabled = 0u;
+
+    if (s_usb_msc_ready) {
+        if (usb_msc_svc_get_enabled(&enabled) != ERR_OK) {
+            ret = ERR_NOT_READY;
+            goto done;
+        }
+        if (enabled) {
+            ret = usb_msc_svc_set_enabled(0u);
+            if (ret != ERR_OK) goto done;
+        }
+    }
+#endif
+
+    ret = usb_device_deinit();
+    s_usb_started = 0u;
+
+done:
+    os_svc_mutex_unlock(s_usb_lock);
+    return ret;
+}
+
+/* UI 读卡器开关与 USB 生命周期共用同一把锁，避免拔线时并发 suspend/deinit。 */
+int app_usb_reader_set(uint8_t enabled)
+{
+#if APP_USB_EN && APP_USB_MSC_EN
+    int ret;
+
+    if (!s_usb_lock) return ERR_NOT_READY;
+    if (os_svc_mutex_lock(s_usb_lock, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
+
+    if (enabled && (!s_usb_started || usb_device_host_on_bus() != ERR_OK))
+        ret = ERR_NOT_READY;
+    else
+        ret = usb_msc_svc_set_enabled(enabled ? 1u : 0u);
+
+    os_svc_mutex_unlock(s_usb_lock);
+    return ret;
+#else
+    (void)enabled;
+    return ERR_NOT_SUPPORT;
+#endif
+}
+
+static void app_usb_gate_init(void)
+{
+#if APP_USB_GATE_BY_POWER && APP_POWER_EN
+    uint8_t external = 0u;
+
+    if (app_power_probe_external(&external) != ERR_OK) {
+        LOG_W("[USB] SYS probe failed; defer USB init");
+        return;
+    }
+    s_usb_external = external;
+    if (!external) return;
+#endif
+
+    int ret = app_usb_start(1u);
+    if (ret != ERR_OK) {
+        s_usb_retry_ms = os_svc_get_tick_ms() + 5000u;
+        LOG_W("[USB] init failed: %d; retry later", ret);
+    }
+}
+
+static void app_usb_gate_update(void)
+{
+#if APP_USB_GATE_BY_POWER
+    uint32_t now;
+
+    if (!app_usb_external()) {
+        if (s_usb_started) {
+            int ret = app_usb_stop();
+            if (!s_usb_started) {
+                s_usb_stop_warned = 0u;
+                if (ret == ERR_OK) LOG_I("[USB] disconnected");
+                else LOG_W("[USB] stop: %d", ret);
+            } else if (!s_usb_stop_warned) {
+                LOG_W("[USB] stop deferred: %d", ret);
+                s_usb_stop_warned = 1u;
+            }
+        }
+        return;
+    }
+
+    if (s_usb_started) return;
+
+    now = os_svc_get_tick_ms();
+    if ((int32_t)(now - s_usb_retry_ms) < 0) return;
+
+    if (app_usb_start(0u) == ERR_OK) {
+        s_usb_retry_ms = 0u;
+        LOG_I("[USB] connected");
+    } else {
+        s_usb_retry_ms = now + 5000u;
+        LOG_W("[USB] init failed; retry later");
+    }
+#else
+    if (!s_usb_started && app_usb_start(0u) != ERR_OK) return;
+#endif
+}
+#endif /* APP_USB_EN */
+
 /* 报告启动结果，调用方继续决定是否启动依赖功能。 */
 static int app_boot_result(const char *name, int ret)
 {
@@ -235,14 +430,8 @@ static void app_main_task(void *arg)
 {
     UNUSED(arg);
 
-#if APP_USB_EN
-    int usb_ret = usb_device_init();
-#if APP_LOG_USB_CDC_EN
-    int usb_wait_ret = ERR_NOT_READY;
-    if (usb_ret == ERR_OK)
-        usb_wait_ret = usb_cdc_if_wait_open(APP_USB_BOOT_WAIT_MS);
-#endif
-#endif
+    /* 调度器已启动，HAL/驱动超时改用 OS tick；tickless 睡眠由内核补偿。 */
+    bsp_system_set_os_tick_active();
 
 #if APP_LOG_EN
     if (log_svc_init() != ERR_OK) {
@@ -254,16 +443,10 @@ static void app_main_task(void *arg)
 #endif
 
 #if APP_USB_EN
-    /* USB 在日志之前启动；初始化过程不输出普通日志，结果在此统一报告。 */
-    app_boot_result("USB init", usb_ret);
-#if APP_LOG_USB_CDC_EN
-    if (usb_ret == ERR_OK) {
-        if (usb_wait_ret == ERR_TIMEOUT)
-            LOG_I("[BOOT] USB console wait expired; continue without replay");
-        else if (usb_wait_ret != ERR_OK)
-            app_boot_result("USB console wait", usb_wait_ret);
-    }
-#endif
+    s_usb_lock = os_svc_mutex_create();
+    if (!s_usb_lock) LOG_E("[USB] lifecycle lock create failed");
+    /* 外供才初始化 USB；电池模式不创建 USB 栈、CDC 或 MSC。 */
+    app_usb_gate_init();
 #endif
 
 #if APP_SHELL_EN
@@ -326,8 +509,11 @@ static void app_main_task(void *arg)
 #if APP_SD0_DEV_EN
     int fs_ret = app_boot_result("FS volume init", fs_vol_svc_init());
 #if APP_USB_MSC_EN
-    if (usb_ret == ERR_OK && sd_ret == ERR_OK && fs_ret == ERR_OK)
-        app_boot_result("USB MSC service init", usb_msc_svc_init(&s_sd_usb_media));
+    if (sd_ret == ERR_OK && fs_ret == ERR_OK) {
+        s_fs_ready = 1u;
+        if (s_usb_started)
+            app_boot_result("USB MSC service init", app_usb_msc_start());
+    }
 #else
     (void)fs_ret;
 #endif
@@ -393,7 +579,12 @@ static void app_main_task(void *arg)
         }
 #endif
 #if APP_POWER_EN
-        if ((tick % APP_SENSOR_VBAT_PERIOD_MS) == 0u) app_power_update();
+        if ((tick % APP_SENSOR_VBAT_PERIOD_MS) == 0u) {
+            app_power_update();
+#if APP_USB_EN && APP_USB_GATE_BY_POWER
+            app_usb_gate_update();
+#endif
+        }
         if ((tick % 10000u) == 0u) {
             app_power_status_t power;
             int ret = app_power_get_status(&power);

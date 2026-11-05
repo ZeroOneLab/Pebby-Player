@@ -14,7 +14,7 @@
 #include "board_config.h"
 
 /* 固件标识 */
-#define APP_FIRMWARE_VERSION            "0.1.0"
+#define APP_FIRMWARE_VERSION            "0.2.0"
 #define APP_PRODUCT_MODEL               "Pebby-Player"
 
 /* 通用基础功能 */
@@ -22,7 +22,7 @@
 #define APP_EVENT_EN                    1
 #define APP_SHELL_EN                    1
 #define APP_WDT_EN                      1               /**< 独立喂狗任务；业务监督通过注册显式接入 */
-#define APP_IDLE_LOW_POWER_EN           0               /**< 预留；DWT 时基尚无睡眠补偿 */
+#define APP_IDLE_LOW_POWER_EN           1               /**< FreeRTOS tickless；调度器启动后 HAL 时基切到 OS tick */
 
 /* 时间服务 */
 #define APP_TIME_EN                     1
@@ -107,11 +107,12 @@
 #define APP_LOG_USB_CDC_EN              (APP_LOG_EN     && 1)
 #define APP_SHELL_USB_CDC_EN            (APP_SHELL_EN   && 1)
 #define APP_USB_BOOT_WAIT_MS            3000u           /**< 开机 USB 日志等待预算（ms）；0 不等待 */
+#define APP_USB_GATE_BY_POWER           1               /**< 1=仅外供时初始化 USB；0=始终初始化 */
 #define APP_SHELL_USB_WRITE_TIMEOUT_MS  50u             /**< 单次输出等锁、等队列的总预算 */
 
 /* 当前目标支持边界 */
-#if APP_IDLE_LOW_POWER_EN
-#error "DWT timekeeping needs sleep compensation before enabling APP_IDLE_LOW_POWER_EN"
+#if APP_IDLE_LOW_POWER_EN && (APP_OS_TICK_HZ != 1000u)
+#error "Tickless requires the current 1000Hz OS tick"
 #endif
 
 /* 分区必须符合真实擦除几何；变更时同步核对独立 Boot 布局与 Keil 链接区域。 */

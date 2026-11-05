@@ -22,6 +22,16 @@ typedef struct {
 } app_power_status_t;
 
 /**
+ * @brief   启动早期直接采样 SYS，判断是否外供
+ * @param   [out] external: 1=外供，0=电池
+ * @retval  ERR_OK     采样成功
+ * @retval  ERR_PARAM  输出为空
+ * @retval  ERR_IO     ADC 初始化或采样失败
+ * @note    只用于 USB 初始化前的快速判断；不启动 sensor service。
+ */
+int app_power_probe_external(uint8_t *external);
+
+/**
  * @brief   绑定由 sensor_svc 采样的 SYS 电压设备，并清除电量快照
  * @param   [in] sensor: SYS 电压设备
  * @retval  ERR_OK        绑定成功，首次更新前状态不可用

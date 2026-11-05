@@ -11,6 +11,9 @@
  * 参考电压校准：bsp_adc_init() 在上电时读取内部 VREFINT 通道，结合 F4 出厂校准值
  * VREFINT_CAL 自动计算真实 VDDA（出厂值未编程时回退数据手册标称 1.21V）。
  * bsp_adc_calibrate() 可在运行期手动触发重校准（如温度变化后）。
+ *
+ * 低功耗：初始化后 ADC 保持关闭，每次 bsp_adc_read()/bsp_adc_read_voltage()
+ * 自行上电、转换、关闭；1Hz 采样时平均电流可忽略。
  */
 
 #ifndef BSP_ADC_H
@@ -25,7 +28,7 @@
  * @retval  ERR_IO       校准失败（硬件仍可用，VDDA 回退默认 3.30V）
  * @note    内部调用 bsp_adc_calibrate() 读取 VREFINT 计算真实参考电压。
  *          校准失败时回退到默认值 3.30V。
- *          可重复调用：每次都重新上电并使能、重新校准 VDDA（多实例重复初始化无副作用）。
+ *          可重复调用：仅首次配置 GPIO 和校准，后续直接返回。
  */
 int bsp_adc_init(void);
 
@@ -47,8 +50,21 @@ int bsp_adc_calibrate(void);
  * @retval  ERR_OK       成功
  * @retval  ERR_PARAM    无效索引 / 输出指针为空
  * @retval  ERR_TIMEOUT  转换超时
+ * @note    调用时临时上电，返回前关闭 ADC。
  */
 int bsp_adc_read(uint8_t idx, uint16_t *out_raw);
+
+/**
+ * @brief   一次采样同时输出原始值和引脚电压（阻塞式）
+ * @param   [in]  idx:      逻辑通道索引
+ * @param   [out] out_raw:  ADC 原始值，可为 NULL
+ * @param   [out] out_volt: 引脚电压（V，未乘分压比），可为 NULL
+ * @retval  ERR_OK       成功
+ * @retval  ERR_PARAM    无效索引 / 两个输出都为空
+ * @retval  ERR_TIMEOUT  转换超时
+ * @note    只触发一次转换；上层若接分压电阻，需自行乘 (R1+R2)/R2。
+ */
+int bsp_adc_read_voltage_raw(uint8_t idx, uint16_t *out_raw, float *out_volt);
 
 /**
  * @brief   读取 ADC 引脚电压（阻塞式）
@@ -57,8 +73,8 @@ int bsp_adc_read(uint8_t idx, uint16_t *out_raw);
  * @retval  ERR_OK       成功
  * @retval  ERR_PARAM    无效索引 / 输出指针为空
  * @retval  ERR_TIMEOUT  转换超时
- * @note    内部使用校准缓存的 VDDA，不会额外触发 VREFINT 转换，性能与
- *          bsp_adc_read() 相当。上层若接分压电阻，需自行乘 (R1+R2)/R2。
+ * @note    内部使用校准缓存的 VDDA，不会额外触发 VREFINT 转换。
+ *          上层若接分压电阻，需自行乘 (R1+R2)/R2。
  */
 int bsp_adc_read_voltage(uint8_t idx, float *out_volt);
 

@@ -53,6 +53,8 @@ static const bsp_adc_ch_t s_ch[] = {
 
 /** @brief 校准后的 VDDA（mV），bsp_adc_init / bsp_adc_calibrate 更新 */
 static float s_vdda_mv = (3300.0f);
+static uint8_t s_adc_ready;
+static uint8_t s_adc_on;
 
 /** @brief ADC 满量程（12bit 最大值），raw → 电压换算用 */
 #define BSP_ADC_RESOLUTION_MAX   (4095.0f)
@@ -75,6 +77,36 @@ static float s_vdda_mv = (3300.0f);
  *  私有辅助
  * ================================================================ */
 
+/* 采样前上电，采样后关闭；1Hz 使用时 ADC 平均电流可忽略。 */
+static void adc_enable(void)
+{
+    if (s_adc_on) return;
+
+    __HAL_RCC_ADC1_CLK_ENABLE();
+    ADC->CCR = ADC_CCR_ADCPRE_0 | ADC_CCR_TSVREFE;
+    ADC1->CR1 = 0u;
+    ADC1->CR2 = 0u;
+    ADC1->SMPR1 = ADC_SMPR1_SMP17;
+    ADC1->SMPR2 = ADC_SMPR2_SMP6;
+
+    /* 上电 → 稳定延时 → 使能 → 稳定延时 */
+    ADC1->CR2 |= ADC_CR2_ADON;
+    bsp_delay_us(BSP_ADC_STAB_DELAY_US);
+    ADC1->CR2 |= ADC_CR2_ADON;
+    bsp_delay_us(BSP_ADC_STAB_DELAY_US);
+    s_adc_on = 1u;
+}
+
+static void adc_disable(void)
+{
+    if (!s_adc_on) return;
+
+    ADC1->CR2 &= ~ADC_CR2_ADON;
+    ADC->CCR &= ~ADC_CCR_TSVREFE;
+    __HAL_RCC_ADC1_CLK_DISABLE();
+    s_adc_on = 0u;
+}
+
 /* 按索引触发一次转换并阻塞等 EOC，超时返回 ERR_TIMEOUT */
 static int adc_convert(uint8_t idx, uint16_t *out_raw)
 {
@@ -82,7 +114,8 @@ static int adc_convert(uint8_t idx, uint16_t *out_raw)
     if (out_raw == NULL) return ERR_PARAM;
     if (s_ch[idx].port == NULL && idx != BSP_ADC_VREF_IDX) return ERR_PARAM;
 
-    /* 目标通道写入规则序列 Rank1 后软件触发 */
+    /* 目标通道写入规则序列 Rank1 后软件触发；清掉上次残留的 EOC。 */
+    ADC1->SR = 0u;
     ADC1->SQR1 = 0u;
     ADC1->SQR3 = s_ch[idx].ch;
     ADC1->CR2 |= ADC_CR2_SWSTART;
@@ -97,15 +130,28 @@ static int adc_convert(uint8_t idx, uint16_t *out_raw)
     return ERR_OK;
 }
 
+/* 单次采样：上电、转换、关闭；失败也保证关闭。 */
+static int adc_sample(uint8_t idx, uint16_t *out_raw)
+{
+    int ret;
+
+    if (!s_adc_ready) return ERR_NOT_READY;
+    adc_enable();
+    ret = adc_convert(idx, out_raw);
+    adc_disable();
+    return ret;
+}
+
 /* ================================================================
  *  公开 API
  * ================================================================ */
 
-/* 初始化 ADC：GPIO 模拟输入 + 公共控制(预分频/内部通道) + 使能 + 校准（可重复调用） */
+/* 初始化 ADC：GPIO 模拟输入 + 校准；初始化后 ADC 保持关闭（可重复调用） */
 int bsp_adc_init(void)
 {
+    if (s_adc_ready) return ERR_OK;
+
     __HAL_RCC_GPIOA_CLK_ENABLE();
-    __HAL_RCC_ADC1_CLK_ENABLE();
 
     /* 外部通道引脚配为模拟输入（内部通道 port 为 NULL，自动跳过） */
     GPIO_InitTypeDef gpio = {
@@ -120,32 +166,26 @@ int bsp_adc_init(void)
         }
     }
 
-    /* 公共控制：ADC 时钟 = PCLK2/4 = 21MHz（≤36MHz）+ 使能内部 VREFINT 通道 */
-    ADC->CCR = ADC_CCR_ADCPRE_0 | ADC_CCR_TSVREFE;
-
-    /* 12bit 分辨率、右对齐、单次转换、软件触发、无扫描（寄存器复位默认即此态，显式写出便于追溯） */
-    ADC1->CR1 = 0u;
-    ADC1->CR2 = 0u;
-
-    /* 低频电压采样使用 480 周期，满足分压源与 VREFINT 的建立时间 */
-    ADC1->SMPR1 = ADC_SMPR1_SMP17;
-    ADC1->SMPR2 = ADC_SMPR2_SMP6;
-
-    /* 上电 → 稳定延时 → 使能 → 稳定延时 */
-    ADC1->CR2 |= ADC_CR2_ADON;
-    bsp_delay_us(BSP_ADC_STAB_DELAY_US);
-    ADC1->CR2 |= ADC_CR2_ADON;
-    bsp_delay_us(BSP_ADC_STAB_DELAY_US);
-
-    return bsp_adc_calibrate();
+    s_adc_ready = 1u;
+    int ret = bsp_adc_calibrate();
+    if (ret != ERR_OK) s_adc_ready = 0u;   /* 下次 init 重试校准 */
+    return ret;
 }
 
 /* 读 VREFINT 反推真实 VDDA（出厂校准值优先，未编程时回退标称值） */
 int bsp_adc_calibrate(void)
 {
     uint16_t raw;
+    uint8_t was_on;
+    int ret;
 
-    if (adc_convert(BSP_ADC_VREF_IDX, &raw) != ERR_OK) return ERR_IO;
+    if (!s_adc_ready) return ERR_NOT_READY;
+
+    was_on = s_adc_on;
+    adc_enable();
+    ret = adc_convert(BSP_ADC_VREF_IDX, &raw);
+    if (!was_on) adc_disable();
+    if (ret != ERR_OK) return ERR_IO;
     if (raw == 0u) return ERR_IO;   /* 异常读数，防除零，保留上次校准值 */
 
     uint16_t cal = *BSP_ADC_VREFINT_CAL_ADDR;
@@ -160,22 +200,31 @@ int bsp_adc_calibrate(void)
 /* 读取 ADC 原始值（阻塞式，12bit = 0~4095） */
 int bsp_adc_read(uint8_t idx, uint16_t *out_raw)
 {
-    return adc_convert(idx, out_raw);
+    if (out_raw == NULL) return ERR_PARAM;
+    return adc_sample(idx, out_raw);
+}
+
+/* 一次采样同时输出原始值和引脚电压；至少需要一个输出。 */
+int bsp_adc_read_voltage_raw(uint8_t idx, uint16_t *out_raw, float *out_volt)
+{
+    uint16_t raw;
+    int ret;
+
+    if (out_raw == NULL && out_volt == NULL) return ERR_PARAM;
+
+    ret = adc_sample(idx, &raw);
+    if (ret != ERR_OK) return ret;
+
+    if (out_raw) *out_raw = raw;
+    if (out_volt) *out_volt = (float)raw / BSP_ADC_RESOLUTION_MAX * (s_vdda_mv / 1000.0f);
+    return ERR_OK;
 }
 
 /* 读取引脚电压（V，未乘分压比） */
 int bsp_adc_read_voltage(uint8_t idx, float *out_volt)
 {
-    uint16_t raw;
-    int ret;
-
     if (out_volt == NULL) return ERR_PARAM;
-
-    ret = adc_convert(idx, &raw);
-    if (ret != ERR_OK) return ret;
-
-    *out_volt = (float)raw / BSP_ADC_RESOLUTION_MAX * (s_vdda_mv / 1000.0f);
-    return ERR_OK;
+    return bsp_adc_read_voltage_raw(idx, NULL, out_volt);
 }
 
 /* 获取校准后的参考电压 VDDA（V） */

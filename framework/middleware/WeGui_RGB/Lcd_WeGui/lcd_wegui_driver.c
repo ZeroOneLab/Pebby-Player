@@ -421,10 +421,10 @@ void wegui_loop_func()
 	fps_farmes = fps_time_count / SCREEN_REFRESH_TIME_MS;
 
 	#if (0) //ui没刷新,禁止屏幕刷新
-	if((lcd_is_busy()==0)&&(fps_farmes > 0)&&(ui_farmes > 0))
+	if(lcd_display_is_on()&&(lcd_is_busy()==0)&&(fps_farmes > 0)&&(ui_farmes > 0))
 	{
 	#else  //就算ui没刷新,屏幕也会重新刷一遍(浪费资源)
-	if((lcd_is_busy()==0)&&(fps_farmes > 0))
+	if(lcd_display_is_on()&&(lcd_is_busy()==0)&&(fps_farmes > 0))
 	{
 	#endif
 		{

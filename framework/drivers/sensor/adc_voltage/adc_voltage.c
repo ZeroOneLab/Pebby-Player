@@ -47,12 +47,9 @@ static int adc_voltage_read(sensor_dev_base_t *base)
     float    pin_volt;
     int      ret;
 
-    ret = bsp_adc_read(dev->adc_index, &raw);
+    ret = bsp_adc_read_voltage_raw(dev->adc_index, &raw, &pin_volt);
     if (ret != ERR_OK) return ERR_IO;
     dev->adc_raw = raw;
-
-    ret = bsp_adc_read_voltage(dev->adc_index, &pin_volt);
-    if (ret != ERR_OK) return ERR_IO;
 
     float ratio  = (dev->r1_kohm + dev->r2_kohm) / dev->r2_kohm;
     dev->voltage = pin_volt * ratio;

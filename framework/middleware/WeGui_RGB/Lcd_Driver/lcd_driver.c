@@ -18,6 +18,9 @@ limitations under the License.
 //---------驱动结构体---------
 lcd_driver_t lcd_driver;
 
+/* 显示输出状态：0=0xAE 已关显示，1=正常显示 */
+static uint8_t s_display_on = 1u;
+
 //---------快速计算用---------
 const static uint8_t cal_1[] = {0x00,0x01,0x03,0x07,0x0F,0x1F,0x3F,0x7F,0xFF,0x57,0x65,0x47,0x75,0x69,0x20,0x52,0x47,0x42};
 
@@ -32,6 +35,9 @@ const static uint8_t cal_1[] = {0x00,0x01,0x03,0x07,0x0F,0x1F,0x3F,0x7F,0xFF,0x5
 RAM_SPEEDUP_FUNC_0
 __attribute__((weak)) uint8_t LCD_Refresh(void)
 {
+	/* 熄屏期间不访问屏幕，避免无意义的 SPI 和 CRC 计算 */
+	if (!s_display_on) return 0;
+
 	//-------------方式1:全缓存全屏刷--------------
 	#if (LCD_MODE == _FULL_BUFF_FULL_UPDATE)
 	uint16_t ypage;
@@ -145,20 +151,37 @@ __attribute__((weak)) uint8_t LCD_Refresh(void)
 /*--------------------------------------------------------------
   * 名称: lcd_display_off() / lcd_display_on()
   * 功能: 关闭/打开屏幕显示输出，不清显存
-  * 说明: OLED 使用 0xAE/0xAF；其他屏幕类型当前为空操作。
+  * 说明: OLED 使用 0xAE/0xAF；SSD1306 同时关/开电荷泵。
 ---------------------------------------------------------------*/
 void lcd_display_off(void)
 {
 #if (LCD_TYPE == LCD_OLED) || (LCD_TYPE == LCD_GRAY)
 	lcd_send_1Cmd(0xAE);
+	/* SSD1306：显示关闭后一并关闭电荷泵，进一步降低面板电流 */
+	#if (LCD_IC == _SSD1306)
+	lcd_send_1Cmd(0x8D);
+	lcd_send_1Cmd(0x10);
+	#endif
+	s_display_on = 0u;
 #endif
 }
 
 void lcd_display_on(void)
 {
 #if (LCD_TYPE == LCD_OLED) || (LCD_TYPE == LCD_GRAY)
+	#if (LCD_IC == _SSD1306)
+	lcd_send_1Cmd(0x8D);
+	lcd_send_1Cmd(0x14);
+	lcd_delay_ms(100);   /* 等电荷泵稳定后再开显示，避免首帧闪烁 */
+	#endif
 	lcd_send_1Cmd(0xAF);
+	s_display_on = 1u;
 #endif
+}
+
+uint8_t lcd_display_is_on(void)
+{
+	return s_display_on;
 }
 
 #if ((LCD_MODE == _FULL_BUFF_DYNA_UPDATE) || (LCD_MODE == _PAGE_BUFF_DYNA_UPDATE))//动态刷新
@@ -2329,6 +2352,8 @@ void lcd_fill_gram(uint8_t n)
 ----------------------------------------------------------------*/
 void lcd_driver_init(void)
 {
+	s_display_on = 1u;
+
 	//-------------初始化-------------
 	#if(LCD_PORT!=0)
 	lcd_port_init();//屏幕

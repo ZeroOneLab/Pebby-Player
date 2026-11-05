@@ -68,12 +68,17 @@ uint32_t bsp_system_get_sram_size(void);
 /**
  * @brief   获取系统毫秒计数，供 HAL 和硬件超时使用
  * @retval  32 位毫秒值，约 49.7 天自然回绕
- * @note    用无符号差值判断超时。运行期不依赖任务调度，但要求固定主频，
- *          且相邻 DWT 采样间隔小于一圈（84MHz 下约 51.13 秒）。SysTick 定期采样。
- *          普通任务和可屏蔽中断可调用；内部短暂保存/屏蔽/恢复中断，除法在锁外。
- *          NMI、HardFault 等故障处理不得调用；睡眠停走和运行期变频尚无补偿。
+ * @note    调度器启动前用 DWT，启动后（tickless 使能时）用 OS tick；
+ *          tickless 睡眠由 FreeRTOS 补偿，HAL/驱动超时不会丢时间。
+ *          普通任务和可屏蔽中断可调用；NMI、HardFault 等故障处理不得调用。
  */
 uint32_t bsp_system_get_tick_ms(void);
+
+/**
+ * @brief   调度器启动后切到 OS tick 时基
+ * @note    由主任务入口调用一次；仅在 configUSE_TICKLESS_IDLE=1 时生效。
+ */
+void bsp_system_set_os_tick_active(void);
 
 /**
  * @brief   获取 64 位任务运行统计计数

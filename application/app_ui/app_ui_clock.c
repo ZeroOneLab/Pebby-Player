@@ -33,6 +33,8 @@ static uint8_t  sMonth, sDay, sWeekday;
 static char rtc_time_str[20] = {0};
 
 static uint8_t s_user_index = 1; // 0:设置， 1：菜单
+static uint8_t s_clock_dirty = 1u;
+static uint32_t s_last_update_ms;
 
 /* 时钟位图：11 个 20×40 字形（数字 0~9 + 冒号），每字形 100 字节、下 8 点对齐逐行扫描。
  * 定义在本文件而非头文件：头文件里的 static 数组会被每个包含它的 .c 各实例化一份。
@@ -87,6 +89,7 @@ static void app_clock_set_failed(void)
     g_app_clock_hour   = sHour;
     g_app_clock_minute = sMinute;
     g_app_clock_second = sSecond;
+    s_clock_dirty = 1u;
 
     char *message = ret == ERR_OK ?
         (wegui.setting.language == zh_CN ? "时间设置失败" : "Time set failed") :
@@ -160,6 +163,8 @@ void app_clock_begin(void)
     lcd_clear_gram();
     time_svc_get_time(&sHour, &sMinute, &sSecond);
     time_svc_get_date(&sYear, &sMonth, &sDay, &sWeekday);
+    s_last_update_ms = os_svc_get_tick_ms();
+    s_clock_dirty = 1u;
 }
 
 /** @brief 退出时钟界面 */
@@ -168,9 +173,14 @@ void app_clock_quit(void)
     lcd_clear_gram();
 }
 
-/** @brief 时钟主循环：每帧同步 RTC 时间到全局变量 */
+/** @brief 时钟主循环：RTC 每秒同步一次；显示刷新由 dirty 控制 */
 void app_clock_loop(void)
 {
+    uint32_t now = os_svc_get_tick_ms();
+
+    if (now - s_last_update_ms < 1000u) return;
+    s_last_update_ms = now;
+
     time_svc_get_time(&sHour, &sMinute, &sSecond);
     time_svc_get_date(&sYear, &sMonth, &sDay, &sWeekday);
 
@@ -180,6 +190,7 @@ void app_clock_loop(void)
     g_app_clock_hour   = sHour;
     g_app_clock_minute = sMinute;
     g_app_clock_second = sSecond;
+    s_clock_dirty = 1u;
 }
 
 /** @brief 时钟界面按键处理
@@ -187,6 +198,8 @@ void app_clock_loop(void)
  *  @param [in] key_value: 按键事件类型 */
 void app_clock_user_key(uint8_t key, Key_return_t key_value)
 {
+    s_clock_dirty = 1u;
+
     if (key == 2 && key_value == start_short_press && s_user_index == 0)
     {
         wegui_enter_menu(&m_clock_time_settings);
@@ -212,6 +225,10 @@ void app_clock_user_key(uint8_t key, Key_return_t key_value)
  *  @retval 1 表示持续刷新 */
 uint8_t app_clock_refresh(uint8_t ui_farmes, uint16_t time_count)
 {
+    /* 只在秒变化、按键/焦点变化或提示弹窗时重绘 */
+    if (!s_clock_dirty && wegui.tip.state == FREE) return 0;
+    s_clock_dirty = 0u;
+
     lcd_clear_gram();
 
     lcd_set_driver_mode(write_1);

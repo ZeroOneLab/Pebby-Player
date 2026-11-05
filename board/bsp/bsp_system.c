@@ -144,6 +144,8 @@ static uint64_t s_stats_base;
 static uint32_t s_cycles_per_ms;
 static uint32_t s_boot_ms;
 static volatile uint8_t s_tick_ready;
+static volatile uint8_t s_os_tick_active;
+static volatile uint32_t s_os_tick_offset;
 
 /* 每次采样间隔必须小于 CYCCNT 一圈；84MHz 下约 51.13 秒。 */
 static uint64_t time_sample_cycles(void)
@@ -167,9 +169,31 @@ uint32_t bsp_system_get_tick_ms(void)
 {
     uint64_t cycles;
 
+#if configUSE_TICKLESS_IDLE
+    /* 调度器启动后改用 OS tick：tickless 睡眠期间 FreeRTOS 会补 tick，
+       DWT 停走不会影响 HAL/驱动超时。 */
+    if (s_os_tick_active) {
+        uint32_t ticks = (uint32_t)((__get_IPSR() != 0u) ?
+                         xTaskGetTickCountFromISR() : xTaskGetTickCount());
+
+        return s_os_tick_offset + ticks * portTICK_PERIOD_MS;
+    }
+#endif
+
     if (!s_tick_ready) return uwTick;
     cycles = time_sample_cycles();
     return s_boot_ms + (uint32_t)(cycles / s_cycles_per_ms);
+}
+
+/* 调度器启动后切到 OS tick；只在主任务入口调用一次。 */
+void bsp_system_set_os_tick_active(void)
+{
+    if (s_os_tick_active) return;
+
+    /* 保留启动阶段已累计的毫秒，避免切换时 HAL 时间倒退。 */
+    s_os_tick_offset = bsp_system_get_tick_ms() -
+                       (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS);
+    s_os_tick_active = 1u;
 }
 
 uint32_t HAL_GetTick(void)

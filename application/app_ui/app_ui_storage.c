@@ -6,6 +6,7 @@
 #include "app_ui_storage.h"
 
 #include "app_config.h"
+#include "app_main.h"
 #if APP_UI_EN && APP_PLAYER_EN
 #include "app_ui_player.h"
 #endif
@@ -21,6 +22,7 @@
 #include "sd_dev.h"
 
 #if APP_USB_MSC_EN
+#include "usb_device.h"
 #include "usb_msc_svc.h"
 #endif
 
@@ -59,6 +61,12 @@ void app_storage_set_usb_mode(void)
     uint8_t actual = 0u;
     int rc;
 
+    if (desired && usb_device_host_on_bus() != ERR_OK) {
+        g_app_storage_usb_on = 0u;
+        wegui_push_message_tip(0, "USB未就绪", 2000);
+        return;
+    }
+
 #if APP_UI_EN && APP_PLAYER_EN
     if (desired && !app_player_ui_require_stopped()) {
         (void)usb_msc_svc_get_enabled(&actual);
@@ -66,13 +74,14 @@ void app_storage_set_usb_mode(void)
         return;
     }
 #endif
-    rc = usb_msc_svc_set_enabled(desired);
+    rc = app_usb_reader_set(desired);
     (void)usb_msc_svc_get_enabled(&actual);
     g_app_storage_usb_on = actual;
 
     if (rc != ERR_OK) {
         LOG_E("reader set %u failed: %d", (unsigned)desired, rc);
-        wegui_push_message_tip(0, "设置失败", 2000);
+        if (desired)
+            wegui_push_message_tip(0, rc == ERR_NOT_READY ? "USB未就绪" : "设置失败", 2000);
     }
     s_tick_ms = os_svc_get_tick_ms() - 2000u;
 #else
@@ -164,7 +173,6 @@ static void storage_fill_flash(void)
 void app_storage_loop(void)
 {
     uint32_t now = os_svc_get_tick_ms();
-
 #if APP_FLASH0_DEV_EN
     storage_fill_flash();
 #endif
@@ -173,6 +181,15 @@ void app_storage_loop(void)
     if ((now - s_tick_ms) < 2000u) return;
     s_tick_ms = now;
 
+#if APP_USB_MSC_EN
+    {
+        uint8_t usb_on = 0u;
+
+        /* USB 拔掉时后台会强制关读卡器，界面状态跟随实际值。 */
+        if (usb_msc_svc_get_enabled(&usb_on) == ERR_OK)
+            g_app_storage_usb_on = usb_on;
+    }
+#endif
     storage_refresh_sd();
 }
 
@@ -193,6 +210,12 @@ static void storage_file_selected(const char *path)
 void app_storage_browse_begin(void)
 {
     uint8_t mounted = (fs_vol_svc_status(APP_SD0_DRIVE) == ERR_OK) ? 1u : 0u;
+#if APP_USB_MSC_EN
+    uint8_t usb_on = 0u;
+
+    if (usb_msc_svc_get_enabled(&usb_on) == ERR_OK)
+        g_app_storage_usb_on = usb_on;
+#endif
 
     fb_set_path(APP_SD0_DRIVE);
     fb_set_callback(storage_file_selected);

@@ -13,6 +13,7 @@
 #include "log_svc.h"
 #include "os_svc.h"
 #include "sensor_svc.h"
+#include "bsp_adc.h"
 
 #if APP_POWER_EN
 
@@ -57,6 +58,24 @@ static uint8_t power_percent(uint32_t mv)
                 (curve[i].mv - curve[i - 1u].mv));
     }
     return 100u;
+}
+
+/* 启动早期直接采样 SYS，不依赖 sensor service；ADC 采样后自动关闭。 */
+int app_power_probe_external(uint8_t *external)
+{
+    float pin_volt;
+    float voltage;
+
+    if (!external) return ERR_PARAM;
+
+    if (bsp_adc_init() != ERR_OK) return ERR_IO;
+    if (bsp_adc_read_voltage(BOARD_VOLTAGE_0_ADC_IDX, &pin_volt) != ERR_OK)
+        return ERR_IO;
+
+    voltage = pin_volt * (BOARD_VOLTAGE_0_ADC_R1_KOHM + BOARD_VOLTAGE_0_ADC_R2_KOHM) /
+              BOARD_VOLTAGE_0_ADC_R2_KOHM;
+    *external = (uint32_t)(voltage * 1000.0f + 0.5f) >= APP_POWER_EXTERNAL_MV ? 1u : 0u;
+    return ERR_OK;
 }
 
 /* 绑定电压设备，首次采样前不发布电池电量。 */

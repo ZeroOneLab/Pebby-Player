@@ -121,22 +121,32 @@ static void bsp_i2s_periph_clock_enable(SPI_TypeDef *spi)
     else if (spi == SPI3) __HAL_RCC_SPI3_CLK_ENABLE();
 }
 
+/* 关闭 PLLI2S；停止播放后不再保留音频时钟。 */
+static int bsp_i2s_pll_disable(void)
+{
+    uint32_t start_ms;
+
+    if ((RCC->CR & RCC_CR_PLLI2SON) == 0u) return ERR_OK;
+
+    RCC->CR &= ~RCC_CR_PLLI2SON;
+    start_ms = bsp_system_get_tick_ms();
+    while (RCC->CR & RCC_CR_PLLI2SRDY) {
+        if ((int32_t)(bsp_system_get_tick_ms() - start_ms) >= 10) return ERR_TIMEOUT;
+    }
+    return ERR_OK;
+}
+
 /* 配 PLLI2S 并等待锁定；失败返回错误码 */
 static int bsp_i2s_pll_config(uint16_t plli2sn, uint8_t plli2sr)
 {
+    uint32_t start_ms;
+
     if (plli2sn < 50u || plli2sn > 432u) return ERR_RANGE;
     if (plli2sr < 2u  || plli2sr > 7u)   return ERR_RANGE;
 
-    uint32_t start_ms;
-
     /* 改分频系数前必须关闭 PLLI2S */
-    if (RCC->CR & RCC_CR_PLLI2SON) {
-        RCC->CR &= ~RCC_CR_PLLI2SON;
-        start_ms = bsp_system_get_tick_ms();
-        while (RCC->CR & RCC_CR_PLLI2SRDY) {
-            if ((int32_t)(bsp_system_get_tick_ms() - start_ms) >= 10) return ERR_TIMEOUT;
-        }
-    }
+    int ret = bsp_i2s_pll_disable();
+    if (ret != ERR_OK) return ret;
 
     /* F401 的 PLLI2SCFGR 无 PLLI2SM（VCO 输入与主 PLL 共用 HSE/PLLM） */
     RCC->PLLI2SCFGR = ((uint32_t)plli2sn << RCC_PLLI2SCFGR_PLLI2SN_Pos) |
@@ -328,6 +338,7 @@ int bsp_i2s_play_end(uint8_t idx)
 
     HAL_I2S_DMAStop(&s_ch[idx].hdl);
     __HAL_I2S_DISABLE(&s_ch[idx].hdl);
+    (void)bsp_i2s_pll_disable();
     s_ch[idx].started = 0;
     return ERR_OK;
 }

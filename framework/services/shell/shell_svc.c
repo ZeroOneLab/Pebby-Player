@@ -21,7 +21,8 @@
  * ================================================================ */
 
 #if APP_SHELL_USB_CDC_EN
-#define SHELL_READ_POLL_MS  5u          /**< 双源读取轮询间隔（ms） */
+#define SHELL_READ_POLL_MS  5u          /**< USB CDC 就绪时的读取轮询（ms） */
+#define SHELL_READ_IDLE_MS  50u         /**< USB CDC 未就绪时的轮询（ms），兼顾 tickless */
 #endif
 
 /* ================================================================
@@ -66,8 +67,10 @@ static short shell_read(char *data, unsigned short len)
     unsigned short got = 0;
 
     while (got < len) {
-        /* UART 优先：有数据立即唤醒，无数据每 SHELL_READ_POLL_MS 让出一次 CPU */
-        if (os_svc_queue_recv(s_rx_queue, &data[got], SHELL_READ_POLL_MS) == ERR_OK) {
+        /* UART 优先；USB 未就绪时降低轮询频率，避免卡住 tickless。 */
+        uint32_t poll_ms = usb_cdc_if_is_ready() ? SHELL_READ_POLL_MS : SHELL_READ_IDLE_MS;
+
+        if (os_svc_queue_recv(s_rx_queue, &data[got], poll_ms) == ERR_OK) {
             got++;
             continue;
         }
