@@ -2,7 +2,7 @@
  * @file    app_settings_player.h
  * @brief   播放器参数组 —— 音量、音效、显示与播放模式
  *
- * 存储键：player.volume / player.mode / player.display_flags / player.lyric_offset
+ * 存储键：player.volume / player.mode / player.scope / player.display_flags / player.lyric_offset
  *         player.stereo_strength（缺失时默认关闭）
  * 只读统计键：player.listen_seconds；停稳后独立保存，不随普通设置写入。
  * 保存时机：设置确认、离开音乐设置或退出播放页时由 UI 调用。

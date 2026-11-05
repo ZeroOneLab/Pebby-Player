@@ -251,11 +251,16 @@ int fs_svc_stat(const char *path, uint32_t *size_out);
  *  目录操作
  * ================================================================ */
 
+/** @brief 目录条目属性，供递归播放等上层跳过系统目录。 */
+#define FS_DIR_ATTR_HIDDEN 0x01u
+#define FS_DIR_ATTR_SYSTEM 0x02u
+
 /** @brief 目录条目，名称仅在遍历回调期间有效。 */
 typedef struct {
     const char *name;
     uint32_t index;           /**< 从 1 开始的目录序号 */
     uint8_t is_dir;
+    uint8_t attributes;       /**< FS_DIR_ATTR_* 组合 */
 } fs_dir_entry_t;
 
 /** @brief 返回 0 继续、正值结束、负错误码中止；回调中不得执行文件系统 I/O。 */

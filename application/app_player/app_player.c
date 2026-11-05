@@ -10,6 +10,7 @@
 #include "common.h"
 #include "error_code.h"
 #include "app_config.h"
+#include "app_player_scan.h"
 #include "app_settings_player.h"
 #include "audio_svc.h"
 #include "event_svc.h"
@@ -41,6 +42,7 @@ static volatile uint8_t s_cancel;                 /**< 停止整个播放序列 
 static int8_t s_direction;                      /**< 待执行的切歌方向 */
 static uint32_t s_track_id;                      /**< 每次建立新曲目递增 */
 static app_player_mode_t s_mode = (app_player_mode_t)APP_PLAYER_MODE_DEFAULT;
+static app_player_scope_t s_scope = (app_player_scope_t)APP_PLAYER_SCOPE_DEFAULT;
 static uint8_t s_display_flags = APP_PLAYER_DISPLAY_LYRIC;
 static int16_t s_lyric_offset_ms;
 static uint32_t s_random = 0x6D2B79F5u;          /**< 仅解码任务使用的选曲伪随机状态 */
@@ -144,6 +146,18 @@ static audio_format_t player_format(const char *path)
         if (!extension[j] && !formats[i].extension[j]) return formats[i].format;
     }
     return AUDIO_FORMAT_AUTO;
+}
+
+/* 递归扫描复用产品格式表；只接收文件名。 */
+static uint8_t player_scan_playable(const char *name)
+{
+    return (uint8_t)(player_format(name) != AUDIO_FORMAT_AUTO);
+}
+
+/* 停止、定时到期和拔卡都要求扫描尽快退出。 */
+static uint8_t player_scan_aborted(void)
+{
+    return (uint8_t)(s_cancel || s_source.removed);
 }
 
 /* 读取当前曲目的文件数据，取消后不再读取 */
@@ -467,6 +481,8 @@ static void player_audio_event(audio_event_t event, int value)
     uint32_t position;
     int rc = value, direction;
     app_player_mode_t mode;
+    app_player_scope_t scope;
+    app_player_scan_ops_t scan_ops;
     uint8_t timer_expired, replace_track;
 
     if (event == AUDIO_EVT_META) {
@@ -502,6 +518,7 @@ static void player_audio_event(audio_event_t event, int value)
     s_snapshot.position_ms = position;
     direction = s_direction;
     mode = s_mode;
+    scope = s_scope;
     timer_expired = player_timer_expired();
     replace_track = s_pending_path[0] != '\0';
     if (replace_track) strcpy(path, s_pending_path);
@@ -510,15 +527,33 @@ static void player_audio_event(audio_event_t event, int value)
     if (!s_cancel) s_snapshot.state = APP_PLAYER_PREPARING;
     os_svc_mutex_unlock(s_snapshot_mutex);
 
+    scan_ops.root = s_drive;
+    scan_ops.is_playable = player_scan_playable;
+    scan_ops.aborted = player_scan_aborted;
+
     if (!s_cancel && !s_source.removed && !timer_expired && (event == AUDIO_EVT_COMPLETED ||
         (event == AUDIO_EVT_STOPPED && (direction || replace_track)))) {
         if (replace_track) rc = ERR_OK;
         else if (mode == APP_PLAYER_MODE_RANDOM) rc = player_find_random(path);
-        else if (direction) rc = player_find_adjacent(direction, 1u, path);
-        else if (mode == APP_PLAYER_MODE_SINGLE_LOOP) {
+        else if (direction) {
+            /* 手动切歌保持首尾回绕；随机仍只扫当前目录。 */
+            if (scope == APP_PLAYER_SCOPE_RECURSIVE)
+                rc = app_player_scan_adjacent(&scan_ops, s_source.path, direction, 1u,
+                                              path, sizeof(path));
+            else
+                rc = player_find_adjacent(direction, 1u, path);
+        } else if (mode == APP_PLAYER_MODE_SINGLE_LOOP) {
             strcpy(path, s_source.path);
             rc = ERR_OK;
-        } else rc = player_find_adjacent(1, mode == APP_PLAYER_MODE_DIRECTORY_LOOP, path);
+        } else {
+            uint8_t wrap = (uint8_t)(mode == APP_PLAYER_MODE_DIRECTORY_LOOP);
+
+            if (scope == APP_PLAYER_SCOPE_RECURSIVE)
+                rc = app_player_scan_adjacent(&scan_ops, s_source.path, 1, wrap,
+                                              path, sizeof(path));
+            else
+                rc = player_find_adjacent(1, wrap, path);
+        }
         if (rc == ERR_EMPTY && !direction && mode == APP_PLAYER_MODE_SEQUENCE) {
             player_finish(event, ERR_OK);
             return;
@@ -922,6 +957,31 @@ int app_player_get_mode(app_player_mode_t *mode)
     return ERR_OK;
 }
 
+/* 范围只影响后续切歌；当前歌曲和暂停状态不变。 */
+int app_player_set_scope(app_player_scope_t scope)
+{
+    app_player_scope_t previous;
+
+    if ((unsigned)scope >= APP_PLAYER_SCOPE_COUNT) return ERR_RANGE;
+    if (!s_initialized) return ERR_NOT_READY;
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    previous = s_scope;
+    s_scope = scope;
+    os_svc_mutex_unlock(s_snapshot_mutex);
+    if (previous != scope) LOG_I("play scope: %u", (unsigned)scope);
+    return ERR_OK;
+}
+
+int app_player_get_scope(app_player_scope_t *scope)
+{
+    if (!scope) return ERR_PARAM;
+    if (!s_initialized) return ERR_NOT_READY;
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    *scope = s_scope;
+    os_svc_mutex_unlock(s_snapshot_mutex);
+    return ERR_OK;
+}
+
 /* 更新布局选择；分行时仅保留一种内容。 */
 int app_player_set_display_flags(uint8_t flags)
 {
@@ -1002,6 +1062,7 @@ int app_player_get_snapshot(app_player_snapshot_t *snapshot)
     os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
     *snapshot = s_snapshot;
     snapshot->mode = s_mode;
+    snapshot->scope = s_scope;
     snapshot->display_flags = s_display_flags;
     snapshot->lyric_offset_ms = s_lyric_offset_ms;
     audio_svc_get_volume(&snapshot->volume);

@@ -8,6 +8,7 @@
 
 /* 菜单控件数据源，只在 UI 任务访问；模式数组按 app_player_mode_t 索引。 */
 extern uint8_t g_app_player_mode_selected[APP_PLAYER_MODE_COUNT];
+extern uint8_t g_app_player_scope_selected[APP_PLAYER_SCOPE_COUNT];
 extern uint8_t g_app_player_inline_selected;
 extern uint8_t g_app_player_lyric_selected;
 extern uint8_t g_app_player_spectrum_selected;
@@ -68,6 +69,13 @@ void app_player_ui_settings_save(void);
  * @retval  无
  */
 void app_player_ui_mode_change(void);
+
+/**
+ * @brief   将播放范围勾选变化解释为互斥选择并保存
+ * @param   无
+ * @retval  无
+ */
+void app_player_ui_scope_change(void);
 
 /**
  * @brief   应用显示勾选并保存；分行时歌词与频谱互斥

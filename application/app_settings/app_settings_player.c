@@ -18,6 +18,7 @@
 
 static uint8_t          s_volume = APP_PLAYER_VOLUME_DEFAULT;
 static uint8_t          s_mode = APP_PLAYER_MODE_DEFAULT;
+static uint8_t          s_scope = APP_PLAYER_SCOPE_DEFAULT;
 static uint8_t          s_display_flags = APP_PLAYER_DISPLAY_LYRIC;
 static int16_t          s_lyric_offset_ms;
 static uint8_t          s_stereo_strength;
@@ -36,6 +37,12 @@ static void mode_apply(const param_item_t *item)
 {
     int ret = app_player_set_mode((app_player_mode_t)*(const uint8_t *)item->var);
     if (ret != ERR_OK) LOG_E("apply player mode failed: %d", ret);
+}
+
+static void scope_apply(const param_item_t *item)
+{
+    int ret = app_player_set_scope((app_player_scope_t)*(const uint8_t *)item->var);
+    if (ret != ERR_OK) LOG_E("apply player scope failed: %d", ret);
 }
 
 static void display_apply(const param_item_t *item)
@@ -61,6 +68,8 @@ static const param_item_t s_player_settings[] = {
              0, AUDIO_DEV_VOLUME_MAX, volume_apply),
     PARAM_U8("player.mode", s_mode, APP_PLAYER_MODE_DEFAULT,
              0, APP_PLAYER_MODE_COUNT - 1, mode_apply),
+    PARAM_U8("player.scope", s_scope, APP_PLAYER_SCOPE_DEFAULT,
+             0, APP_PLAYER_SCOPE_COUNT - 1, scope_apply),
     PARAM_U8("player.display_flags", s_display_flags, APP_PLAYER_DISPLAY_LYRIC,
              0, APP_PLAYER_DISPLAY_MASK, display_apply),
     PARAM_U8("player.stereo_strength", s_stereo_strength, 0u,
@@ -113,12 +122,16 @@ int app_settings_player_init(void)
 int app_settings_player_save(void)
 {
     app_player_mode_t mode;
+    app_player_scope_t scope;
     int ret = app_player_get_volume(&s_volume);
 
     if (ret != ERR_OK) return ret;
     ret = app_player_get_mode(&mode);
     if (ret != ERR_OK) return ret;
     s_mode = (uint8_t)mode;
+    ret = app_player_get_scope(&scope);
+    if (ret != ERR_OK) return ret;
+    s_scope = (uint8_t)scope;
     ret = app_player_get_display_flags(&s_display_flags);
     if (ret != ERR_OK) return ret;
     ret = app_player_get_lyric_offset(&s_lyric_offset_ms);

@@ -652,6 +652,11 @@
               <FileType>1</FileType>
               <FilePath>..\..\application\app_player\app_player.c</FilePath>
             </File>
+            <File>
+              <FileName>app_player_scan.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\application\app_player\app_player_scan.c</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>

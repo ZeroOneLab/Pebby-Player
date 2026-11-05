@@ -136,6 +136,7 @@ static uint8_t s_open_player;       /**< 浏览回调已接受播放 */
 static int s_error_notice;          /**< 返回浏览器后的错误提示 */
 
 uint8_t g_app_player_mode_selected[APP_PLAYER_MODE_COUNT];
+uint8_t g_app_player_scope_selected[APP_PLAYER_SCOPE_COUNT];
 uint8_t g_app_player_inline_selected;
 uint8_t g_app_player_lyric_selected;
 uint8_t g_app_player_spectrum_selected;
@@ -165,6 +166,14 @@ static void player_mode_controls(app_player_mode_t mode)
         g_app_player_mode_selected[i] = i == (unsigned)mode;
 }
 
+static void player_scope_controls(app_player_scope_t scope)
+{
+    unsigned i;
+
+    for (i = 0u; i < APP_PLAYER_SCOPE_COUNT; i++)
+        g_app_player_scope_selected[i] = i == (unsigned)scope;
+}
+
 static void player_display_controls(uint8_t flags)
 {
     g_app_player_inline_selected = (flags & APP_PLAYER_DISPLAY_INLINE) != 0u;
@@ -175,6 +184,7 @@ static void player_display_controls(uint8_t flags)
 void app_player_ui_settings_begin(void)
 {
     app_player_mode_t mode = (app_player_mode_t)APP_PLAYER_MODE_DEFAULT;
+    app_player_scope_t scope = (app_player_scope_t)APP_PLAYER_SCOPE_DEFAULT;
     uint8_t display = APP_PLAYER_DISPLAY_LYRIC;
     uint8_t volume;
     int rc;
@@ -182,6 +192,9 @@ void app_player_ui_settings_begin(void)
     rc = app_player_get_mode(&mode);
     player_mode_controls(mode);
     player_settings_error("read play mode", rc);
+    rc = app_player_get_scope(&scope);
+    player_scope_controls(scope);
+    player_settings_error("read play scope", rc);
     rc = app_player_get_display_flags(&display);
     player_display_controls(display);
     player_settings_error("read display mode", rc);
@@ -240,7 +253,53 @@ void app_player_ui_mode_change(void)
     rc = app_player_set_mode(target);
     player_mode_controls(rc == ERR_OK ? target : mode);
     player_settings_error("set play mode", rc);
-    if (rc == ERR_OK && target != mode) app_player_ui_settings_save();
+    if (rc == ERR_OK && target != mode) {
+        app_player_scope_t scope;
+
+        if (target == APP_PLAYER_MODE_RANDOM &&
+            app_player_get_scope(&scope) == ERR_OK &&
+            scope == APP_PLAYER_SCOPE_RECURSIVE)
+            wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
+                                   "随机仅当前文件夹" : "Random: folder only",
+                                   PLAYER_UI_TIP_MS);
+        app_player_ui_settings_save();
+    }
+}
+
+/* 范围是独立维度，但单曲循环和随机暂不跨目录。 */
+void app_player_ui_scope_change(void)
+{
+    app_player_scope_t scope = (app_player_scope_t)APP_PLAYER_SCOPE_DEFAULT;
+    app_player_scope_t target;
+    unsigned i;
+    int rc = app_player_get_scope(&scope);
+
+    if (rc != ERR_OK) {
+        player_scope_controls(scope);
+        player_settings_error("read play scope", rc);
+        return;
+    }
+    target = scope;
+    for (i = 0u; i < APP_PLAYER_SCOPE_COUNT; i++) {
+        if (i != (unsigned)scope && g_app_player_scope_selected[i]) {
+            target = (app_player_scope_t)i;
+            break;
+        }
+    }
+    rc = app_player_set_scope(target);
+    player_scope_controls(rc == ERR_OK ? target : scope);
+    player_settings_error("set play scope", rc);
+    if (rc == ERR_OK && target != scope) {
+        app_player_mode_t mode;
+
+        if (target == APP_PLAYER_SCOPE_RECURSIVE &&
+            app_player_get_mode(&mode) == ERR_OK &&
+            mode == APP_PLAYER_MODE_RANDOM)
+            wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
+                                   "随机仅当前文件夹" : "Random: folder only",
+                                   PLAYER_UI_TIP_MS);
+        app_player_ui_settings_save();
+    }
 }
 
 void app_player_ui_display_change(void)
@@ -1002,6 +1061,18 @@ static void player_format_time(char *text, uint32_t size, uint32_t ms)
                  (unsigned long)(seconds / 60u % 60u));
 }
 
+/* 全部范围用右下角 2x2 角标提示；随模式图标一起绘制，图内该区域为空。 */
+static void player_draw_mode_icon(int16_t x, int16_t y, app_player_mode_t mode,
+                                  app_player_scope_t scope)
+{
+    static const uint8_t s_scope_badge[2] = {0x03,0x03};
+
+    lcd_draw_bitmap(x, y, 12, 12, s_image_music_modes[mode]);
+    if (scope == APP_PLAYER_SCOPE_RECURSIVE &&
+        (mode == APP_PLAYER_MODE_SEQUENCE || mode == APP_PLAYER_MODE_DIRECTORY_LOOP))
+        lcd_draw_bitmap((int16_t)(x + 10), (int16_t)(y + 9), 2, 2, s_scope_badge);
+}
+
 /* 绘制只使用当前快照，不阻塞、不访问播放文件 */
 uint8_t app_player_ui_play_refresh(uint8_t frames, uint16_t time_count)
 {
@@ -1057,7 +1128,7 @@ uint8_t app_player_ui_play_refresh(uint8_t frames, uint16_t time_count)
 
     /* 七个等距单元，中央播放键；音量数字占最右侧一格。 */
     lcd_draw_bitmap(4, 52, 12, 12, s_image_music_collect);
-    lcd_draw_bitmap(22, 52, 12, 12, s_image_music_modes[s_view.mode]);
+    player_draw_mode_icon(22, 52, s_view.mode, s_view.scope);
     lcd_draw_bitmap(40, 52, 12, 12, s_image_music_pre);
     lcd_draw_bitmap(58, 52, 12, 12, s_view.state == APP_PLAYER_PLAYING ?
                     s_image_pause_bars : s_image_play_triangle);

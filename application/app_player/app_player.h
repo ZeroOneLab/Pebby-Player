@@ -35,6 +35,13 @@ typedef enum {
     APP_PLAYER_MODE_COUNT
 } app_player_mode_t;
 
+/* 与 mode 正交的播放范围；数值用于 player.scope 持久化。 */
+typedef enum {
+    APP_PLAYER_SCOPE_FOLDER = 0, /**< 只播放当前文件所在目录 */
+    APP_PLAYER_SCOPE_RECURSIVE,  /**< 从卡根递归播放全部目录 */
+    APP_PLAYER_SCOPE_COUNT
+} app_player_scope_t;
+
 /** 播放页显示标志，可组合；分行时歌词和频谱互斥。 */
 #define APP_PLAYER_DISPLAY_LYRIC    0x01u
 #define APP_PLAYER_DISPLAY_SPECTRUM 0x02u
@@ -51,6 +58,7 @@ typedef struct {
     audio_meta_t meta;                     /**< UTF-8 元数据副本 */
     uint8_t volume;                        /**< 音量（0~33） */
     app_player_mode_t mode;                /**< 当前播放模式 */
+    app_player_scope_t scope;              /**< 当前播放范围 */
     uint8_t display_flags;                 /**< APP_PLAYER_DISPLAY_* 组合 */
     int16_t lyric_offset_ms;               /**< 用户歌词偏移（ms，正=提前） */
     int error;                            /**< 播放错误码 */
@@ -175,9 +183,10 @@ int app_player_set_finish_track(uint8_t finish_track);
 int app_player_get_stop_timer(app_player_timer_t *timer);
 
 /**
- * @brief   请求下一曲；随机模式重新随机，其他模式按目录顺序首尾回绕
+ * @brief   请求下一曲；随机模式重新随机，其他模式按当前范围顺序首尾回绕
  * @param   无
  * @retval  ERR_OK 已接受；ERR_NOT_READY 当前不可切歌
+ * @note    “全部歌曲”范围按递归目录顺序；随机仍只在当前文件夹内。
  */
 int app_player_next(void);
 
@@ -185,6 +194,7 @@ int app_player_next(void);
  * @brief   请求上一曲；随机模式重新随机，不返回播放历史
  * @param   无
  * @retval  ERR_OK 已接受；ERR_NOT_READY 当前不可切歌
+ * @note    “全部歌曲”范围的上一曲会回到上一棵子树最后一首。
  */
 int app_player_prev(void);
 
@@ -230,6 +240,21 @@ int app_player_set_mode(app_player_mode_t mode);
  * @retval  ERR_OK 成功；ERR_PARAM 输出参数为空；ERR_NOT_READY 尚未初始化
  */
 int app_player_get_mode(app_player_mode_t *mode);
+
+/**
+ * @brief   设置播放范围，不中断当前歌曲
+ * @param   [in] scope: 播放范围，影响后续自然结束和手动切歌
+ * @retval  ERR_OK 成功；ERR_RANGE 范围无效；ERR_NOT_READY 尚未初始化
+ * @note    随机和单曲循环当前只在当前文件夹内生效，范围设置仍会保存。
+ */
+int app_player_set_scope(app_player_scope_t scope);
+
+/**
+ * @brief   读取当前播放范围
+ * @param   [out] scope: 播放范围
+ * @retval  ERR_OK 成功；ERR_PARAM 输出参数为空；ERR_NOT_READY 尚未初始化
+ */
+int app_player_get_scope(app_player_scope_t *scope);
 
 /**
  * @brief   设置播放页显示标志，不中断当前歌曲

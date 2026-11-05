@@ -733,6 +733,9 @@ int fs_svc_dir_walk(const char *path, fs_dir_visit_fn_t visit, void *user_data)
             if (!info.fname[0]) break;
             entry.name = info.fname;
             entry.is_dir = (info.fattrib & AM_DIR) != 0;
+            entry.attributes = 0u;
+            if (info.fattrib & AM_HID) entry.attributes |= FS_DIR_ATTR_HIDDEN;
+            if (info.fattrib & AM_SYS) entry.attributes |= FS_DIR_ATTR_SYSTEM;
             entry.index++;
             rc = visit(&entry, user_data);
             if (rc != 0) { if (rc > 0) rc = ERR_OK; break; }

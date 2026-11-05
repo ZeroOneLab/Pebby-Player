@@ -1,4 +1,4 @@
-﻿#include "app_ui_menu.h"
+#include "app_ui_menu.h"
 
 #include "app_ui_clock.h"
 #include "app_ui_storage.h"
@@ -396,7 +396,7 @@ menu_t m_music_settings = {
 menu_t m_music_mode = {
     .fatherMenu = &m_music_settings,
     .subMenu = &m_music_mode_sequence,
-    .nextMenu = &m_music_volume,
+    .nextMenu = &m_music_scope,
     .titel =
         {
             .str_zh_CN = "播放模式",
@@ -497,6 +497,68 @@ menu_t m_music_mode_random = {
         },
 };
 
+menu_t m_music_scope = {
+    .fatherMenu = &m_music_settings,
+    .subMenu = &m_music_scope_folder,
+    .nextMenu = &m_music_volume,
+    .titel =
+        {
+            .str_zh_CN = "播放范围",
+            .str_en_US = "Play Scope",
+        },
+    .discribe =
+        {
+            .str_zh_CN = "2.播放范围",
+            .str_en_US = "2.Play Scope",
+        },
+    .menuType = mList,
+    .menuPar.mList_Par =
+        {
+            .begin_fun = app_player_ui_settings_begin,
+        },
+};
+
+menu_t m_music_scope_folder = {
+    .fatherMenu = &m_music_scope,
+    .nextMenu = &m_music_scope_recursive,
+    .titel =
+        {
+            .str_zh_CN = "当前文件夹",
+            .str_en_US = "Current Folder",
+        },
+    .discribe =
+        {
+            .str_zh_CN = "1.当前文件夹",
+            .str_en_US = "1.Current Folder",
+        },
+    .menuType = wCheckBox,
+    .menuPar.wCheckBox_Par =
+        {
+            .pstr = &g_app_player_scope_selected[APP_PLAYER_SCOPE_FOLDER],
+            .Change_Value = app_player_ui_scope_change,
+        },
+};
+
+menu_t m_music_scope_recursive = {
+    .fatherMenu = &m_music_scope,
+    .titel =
+        {
+            .str_zh_CN = "全部歌曲",
+            .str_en_US = "All Songs",
+        },
+    .discribe =
+        {
+            .str_zh_CN = "2.全部歌曲",
+            .str_en_US = "2.All Songs",
+        },
+    .menuType = wCheckBox,
+    .menuPar.wCheckBox_Par =
+        {
+            .pstr = &g_app_player_scope_selected[APP_PLAYER_SCOPE_RECURSIVE],
+            .Change_Value = app_player_ui_scope_change,
+        },
+};
+
 menu_t m_music_volume = {
     .fatherMenu = &m_music_settings,
     .nextMenu = &m_music_display,
@@ -507,8 +569,8 @@ menu_t m_music_volume = {
         },
     .discribe =
         {
-            .str_zh_CN = "2.音量",
-            .str_en_US = "2.Volume",
+            .str_zh_CN = "3.音量",
+            .str_en_US = "3.Volume",
         },
     .menuType = wSlider,
     .menuPar.wSliderTip_Par =
@@ -537,8 +599,8 @@ menu_t m_music_display = {
         },
     .discribe =
         {
-            .str_zh_CN = "3.显示模式",
-            .str_en_US = "3.Display Mode",
+            .str_zh_CN = "4.显示模式",
+            .str_en_US = "4.Display Mode",
         },
     .menuType = mList,
     .menuPar.mList_Par =
@@ -619,8 +681,8 @@ menu_t m_music_lyric_offset = {
         },
     .discribe =
         {
-            .str_zh_CN = "4.歌词偏移",
-            .str_en_US = "4.Lyric Offset",
+            .str_zh_CN = "5.歌词偏移",
+            .str_en_US = "5.Lyric Offset",
         },
     .menuType = wSlider,
     .menuPar.wSliderTip_Par =
@@ -650,8 +712,8 @@ menu_t m_music_timer = {
         },
     .discribe =
         {
-            .str_zh_CN = "5.定时停止",
-            .str_en_US = "5.Sleep Timer",
+            .str_zh_CN = "6.定时停止",
+            .str_en_US = "6.Sleep Timer",
         },
     .menuType = mList,
     .menuPar.mList_Par =
@@ -721,8 +783,8 @@ menu_t m_music_effects = {
         },
     .discribe =
         {
-            .str_zh_CN = "6.音效设置",
-            .str_en_US = "6.Sound Effects",
+            .str_zh_CN = "7.音效设置",
+            .str_en_US = "7.Sound Effects",
         },
     .menuType = mList,
 };
