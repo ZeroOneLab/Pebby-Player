@@ -45,6 +45,9 @@ static const bsp_adc_ch_t s_ch[] = {
     [BSP_ADC_VREF_IDX] = {
         .ch = ADC_CHANNEL_VREFINT, .port = NULL, .pin = 0u,      /* 内部 VREFINT */
     },
+    [BOARD_TEMP_0_ADC_IDX] = {
+        .ch = ADC_CHANNEL_TEMPSENSOR, .port = NULL, .pin = 0u,   /* 内部温度传感器 */
+    },
 };
 
 /* ================================================================
@@ -62,8 +65,8 @@ static uint8_t s_adc_on;
 /** @brief ADC 转换超时（ms），正常转换远小于此值 */
 #define BSP_ADC_TIMEOUT_MS       (10u)
 
-/** @brief ADC 上电 / 使能后的稳定延时（µs，F4 手册要求 ≥3µs） */
-#define BSP_ADC_STAB_DELAY_US    (5u)
+/** @brief ADC 上电 / 使能后的稳定延时（µs）；内部温度传感器要求 TSVREFE 后 ≥10µs */
+#define BSP_ADC_STAB_DELAY_US    (10u)
 
 /**
  * @brief VREFINT 出厂校准值位置（F4 系统存储区，配 VDDA = 3.3V 实测）
@@ -86,7 +89,7 @@ static void adc_enable(void)
     ADC->CCR = ADC_CCR_ADCPRE_0 | ADC_CCR_TSVREFE;
     ADC1->CR1 = 0u;
     ADC1->CR2 = 0u;
-    ADC1->SMPR1 = ADC_SMPR1_SMP17;
+    ADC1->SMPR1 = ADC_SMPR1_SMP17 | ADC_SMPR1_SMP16;  /* VREFINT / 温度传感器：480 周期 */
     ADC1->SMPR2 = ADC_SMPR2_SMP6;
 
     /* 上电 → 稳定延时 → 使能 → 稳定延时 */
@@ -112,7 +115,8 @@ static int adc_convert(uint8_t idx, uint16_t *out_raw)
 {
     if (idx >= ARRAY_SIZE(s_ch)) return ERR_PARAM;
     if (out_raw == NULL) return ERR_PARAM;
-    if (s_ch[idx].port == NULL && idx != BSP_ADC_VREF_IDX) return ERR_PARAM;
+    /* 未登记的空洞 ch 为 0；已登记通道（含 VREFINT / 温度等内部通道）均为非 0。 */
+    if (s_ch[idx].ch == 0u) return ERR_PARAM;
 
     /* 目标通道写入规则序列 Rank1 后软件触发；清掉上次残留的 EOC。 */
     ADC1->SR = 0u;

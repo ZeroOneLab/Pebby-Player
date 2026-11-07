@@ -14,7 +14,7 @@
 #include "board_config.h"
 
 /* 固件标识 */
-#define APP_FIRMWARE_VERSION            "0.2.1"
+#define APP_FIRMWARE_VERSION            "0.3.0"
 #define APP_PRODUCT_MODEL               "Pebby-Player"
 
 /* 通用基础功能 */
@@ -30,7 +30,8 @@
 
 /* OS 资源与总线 */
 #define APP_OS_TICK_HZ                  1000u
-#define APP_OS_HEAP_BYTES               (64u * 1024u)
+/* 堆让出 4KB 给 MSC 介质缓冲（8192 时需让 8KB，堆余量过薄）。 */
+#define APP_OS_HEAP_BYTES               (60u * 1024u)
 #define APP_I2C_EN                      (APP_AUDIO0_DEV_EN)
 
 /* 屏幕 UI */
@@ -56,11 +57,14 @@
 #define APP_KEY4_DEV_NAME               "key4"
 
 /* 电压采集与电源显示 */
-#define APP_SENSOR_EN                   (APP_SENSOR_VBAT_EN)
+#define APP_SENSOR_EN                   (APP_SENSOR_VBAT_EN || APP_SENSOR_TEMP_EN)
 #define APP_SENSOR_SERVICE_EN           (APP_SENSOR_EN)
 #define APP_SENSOR_VBAT_EN              1
 #define APP_SENSOR_VBAT_DEV_NAME        "vbat"          /**< SYS 分压电压设备 */
-#define APP_SENSOR_VBAT_PERIOD_MS       1000u
+#define APP_SENSOR_VBAT_PERIOD_MS       3000u
+#define APP_SENSOR_TEMP_EN              1
+#define APP_SENSOR_TEMP_DEV_NAME        "chip_temp"     /**< MCU 内部温度传感器 */
+#define APP_SENSOR_TEMP_PERIOD_MS       10000u          /**< 芯片温度热惯性大，10s 足够 */
 #define APP_POWER_EN                    (APP_SENSOR_SERVICE_EN && APP_SENSOR_VBAT_EN)
 #define APP_POWER_EXTERNAL_MV           4300u           /**< SYS 外供判定阈值，需结合实物校准 */
 
@@ -149,6 +153,9 @@
 #if APP_SENSOR_VBAT_EN && !BOARD_VOLTAGE_0_ADC_EN
 #error "Voltage sensing requires the board ADC device"
 #endif
+#if APP_SENSOR_TEMP_EN && !BOARD_TEMP_0_ADC_EN
+#error "Chip temperature requires the board internal temperature sensor"
+#endif
 #if APP_AUDIO0_DEV_EN && !BOARD_AUDIO_CODEC_0_I2C_EN
 #error "Audio device requires the board codec"
 #endif
@@ -166,6 +173,9 @@
 #endif
 #if APP_SENSOR_VBAT_EN && (APP_SENSOR_VBAT_PERIOD_MS == 0 || (APP_SENSOR_VBAT_PERIOD_MS % 10u) != 0)
 #error "Voltage sampling period must be a positive multiple of 10ms"
+#endif
+#if APP_SENSOR_TEMP_EN && (APP_SENSOR_TEMP_PERIOD_MS == 0 || (APP_SENSOR_TEMP_PERIOD_MS % 10u) != 0)
+#error "Temperature sampling period must be a positive multiple of 10ms"
 #endif
 #if APP_UI_EN && APP_UI_LANGUAGE_DEFAULT != APP_UI_LANGUAGE_EN_US && APP_UI_LANGUAGE_DEFAULT != APP_UI_LANGUAGE_ZH_CN
 #error "Unsupported default UI language"

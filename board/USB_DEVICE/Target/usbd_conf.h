@@ -27,7 +27,9 @@
 #define MSC_EPIN_ADDR                 0x83U
 #define MSC_EPOUT_ADDR                0x03U
 #define MSC_BOT_MAX_LUN               0U
-#define MSC_MEDIA_PACKET              512U
+/* 单次介质回调的字节数。512B 时每块都要一次 SD 单块写并等卡编程完成，
+   放大可摊薄每次调用的固定开销；4096 兼顾速度与堆余量。 */
+#define MSC_MEDIA_PACKET              4096U
 #define USBD_MAX_NUM_CONFIGURATION    1U
 #define USBD_MAX_STR_DESC_SIZ         128U
 /* 电池可独立供电；不能据此假定已完成 VBUS 接入合规验证。 */

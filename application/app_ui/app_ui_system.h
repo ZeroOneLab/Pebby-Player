@@ -24,6 +24,7 @@
 
 extern char g_app_sys_model[16];   /**< 产品型号    */
 extern char g_app_sys_version[16]; /**< 固件版本     */
+extern char g_app_sys_temp[8];     /**< 芯片温度（"42C"），未就绪时为 "--" */
 
 /* ================================================================
  *  控件数据源（复选框直接绑定）
@@ -113,5 +114,13 @@ void app_sys_factory_reset(void);
  * @retval  无
  */
 void app_sys_reboot(void);
+
+/**
+ * @brief   系统页状态刷新——按固定周期更新芯片温度字符串
+ * @param   [in] now_ms: 当前 OS 毫秒 tick
+ * @retval  无
+ * @note    内部限频，可由 UI 任务每帧调用；传感器未就绪时保留原显示。
+ */
+void app_sys_status_tick(uint32_t now_ms);
 
 #endif /* APP_UI_SYSTEM_H */

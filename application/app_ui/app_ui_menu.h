@@ -76,6 +76,7 @@ extern menu_t m_sys_debug_win;
 extern menu_t m_sys_about;
 extern menu_t m_sys_about_model;
 extern menu_t m_sys_about_version;
+extern menu_t m_sys_about_temp;
 extern menu_t m_sys_reboot;
 extern menu_t m_sys_factory_reset;
 extern menu_t m_sys_factory_reset_confirm;

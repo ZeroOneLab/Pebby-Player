@@ -99,6 +99,10 @@
 #define BOARD_VOLTAGE_0_ADC_R1_KOHM     10.0f           /**< @brief 分压上电阻（kΩ） */
 #define BOARD_VOLTAGE_0_ADC_R2_KOHM     10.0f           /**< @brief 分压下电阻（kΩ） */
 
+/* ── 芯片温度（MCU 内部温度传感器，无外部引脚） ── */
+#define BOARD_TEMP_0_ADC_EN             1u              /**< @brief 使用 MCU 内部温度传感器 */
+#define BOARD_TEMP_0_ADC_IDX            2u              /**< @brief 芯片温度，ADC1_IN16（内部通道） */
+
 
 /* ================================================================
  *  音频设备

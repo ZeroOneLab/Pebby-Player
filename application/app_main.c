@@ -113,6 +113,11 @@ static const char *key_event_str(key_event_t ev)
 static adc_voltage_t s_vbat;
 #endif
 
+#if APP_SENSOR_TEMP_EN
+#include "adc_temperature.h"
+static adc_temperature_t s_temp;
+#endif
+
 #if APP_AUDIO0_DEV_EN
 #include "audio_dev.h"
 #include "es8388.h"
@@ -479,6 +484,10 @@ static void app_main_task(void *arg)
                            BOARD_VOLTAGE_0_ADC_IDX, BOARD_VOLTAGE_0_ADC_R1_KOHM,
                            BOARD_VOLTAGE_0_ADC_R2_KOHM));
 #endif
+#if APP_SENSOR_TEMP_EN
+    int temp_ret = app_boot_result("temperature create",
+        adc_temperature_create(&s_temp, APP_SENSOR_TEMP_DEV_NAME, BOARD_TEMP_0_ADC_IDX));
+#endif
 #if APP_AUDIO0_DEV_EN
     int codec_ret = i2c_ret == SWI2C_OK ? app_audio_init() : ERR_NOT_READY;
     app_boot_result("audio init", codec_ret);
@@ -528,6 +537,14 @@ static void app_main_task(void *arg)
                 sensor_svc_register(&s_vbat.base, APP_SENSOR_VBAT_PERIOD_MS, 3u));
     }
 #endif
+#if APP_SENSOR_TEMP_EN
+    if (temp_ret == ERR_OK) {
+        temp_ret = sensor_ret;
+        if (temp_ret == ERR_OK)
+            temp_ret = app_boot_result("temperature register",
+                sensor_svc_register(&s_temp.base, APP_SENSOR_TEMP_PERIOD_MS, 3u));
+    }
+#endif
 #endif
 #if APP_POWER_EN
     if (vbat_ret == ERR_OK)
@@ -548,6 +565,16 @@ static void app_main_task(void *arg)
             LOG_I("[POST] SYS sample OK: %.2f V", volt);
         else
             LOG_E("[POST] SYS sample failed");
+    }
+#endif
+#if APP_SENSOR_SERVICE_EN && APP_SENSOR_TEMP_EN
+    if (temp_ret == ERR_OK) {
+        float temp;
+        if (sensor_svc_read_now(&s_temp.base) == ERR_OK &&
+            sensor_svc_get_channel(&s_temp.base, SENSOR_DEV_CHAN_TEMP, &temp) == ERR_OK)
+            LOG_I("[POST] chip temp OK: %.1f C (raw=%u)", temp, (unsigned)s_temp.adc_raw);
+        else
+            LOG_E("[POST] chip temp failed");
     }
 #endif
 #if APP_TIME_EN

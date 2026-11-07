@@ -30,10 +30,18 @@
 #include "error_code.h"
 #include "lcd_wegui_tip.h"
 
+#if APP_SENSOR_TEMP_EN
+#include "sensor_dev.h"
+#include "sensor_svc.h"
+#endif
+
+#include <stdio.h>
+
 #define LOG_TAG "app_ui_system"
 #include "log_svc.h"
 
 #define APP_UI_TIME_TIP_MS  2000u
+#define APP_UI_SYS_TEMP_REFRESH_MS 2000u   /**< 芯片温度显示刷新周期（ms） */
 
 /* ================================================================
  *  显示缓冲与控件数据源
@@ -41,6 +49,7 @@
 
 char g_app_sys_model[16]   = APP_PRODUCT_MODEL;
 char g_app_sys_version[16] = APP_FIRMWARE_VERSION;
+char g_app_sys_temp[8]     = "--";
 
 /* 语言勾选数据源（"中文"复选框直接绑定；勾选=中文，取消=English） */
 uint8_t g_app_sys_lang = APP_UI_LANGUAGE_DEFAULT;
@@ -199,4 +208,29 @@ void app_sys_reboot(void)
     }
 #endif
     bsp_system_reset();
+}
+
+/* 芯片温度显示：传感器每 10s 采一次，这里限频读取缓存并格式化。 */
+void app_sys_status_tick(uint32_t now_ms)
+{
+#if APP_SENSOR_TEMP_EN
+    static uint32_t last_ms;
+    static uint8_t started;
+    static sensor_dev_base_t *sensor;
+    float temp;
+
+    if (started && (uint32_t)(now_ms - last_ms) < APP_UI_SYS_TEMP_REFRESH_MS) return;
+    started = 1u;
+    last_ms = now_ms;
+
+    /* 设备名由应用装配决定，这里按名字查找，不跨模块持有驱动实例。 */
+    if (!sensor) sensor = sensor_dev_registry_find(APP_SENSOR_TEMP_DEV_NAME);
+    if (!sensor) return;
+    if (sensor_svc_get_channel(sensor, SENSOR_DEV_CHAN_TEMP, &temp) != ERR_OK) return;
+
+    int whole = (int)(temp >= 0.0f ? temp + 0.5f : temp - 0.5f);
+    snprintf(g_app_sys_temp, sizeof(g_app_sys_temp), "%dC", whole);
+#else
+    (void)now_ms;
+#endif
 }

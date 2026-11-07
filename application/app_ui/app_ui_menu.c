@@ -1442,7 +1442,8 @@ menu_t m_sys_about_model = {
 
 // 版本
 menu_t m_sys_about_version = {
-    .fatherMenu = &m_sys_about, // 父菜单
+    .fatherMenu = &m_sys_about,       // 父菜单
+    .nextMenu = &m_sys_about_temp,    // 同级下一个菜单
     .titel =
         {
             .str_zh_CN = "版本",     // 中文标题
@@ -1462,6 +1463,32 @@ menu_t m_sys_about_version = {
                 {
                     .str_zh_CN = g_app_sys_version, // 中文描述
                     .str_en_US = g_app_sys_version, // 英文描述
+                },
+        },
+};
+
+// 芯片温度（字库无度数符号，数值用 "42C" 形式）
+menu_t m_sys_about_temp = {
+    .fatherMenu = &m_sys_about, // 父菜单
+    .titel =
+        {
+            .str_zh_CN = "芯片温度",   // 中文标题
+            .str_en_US = "Chip Temp", // 英文标题
+        },
+    .discribe =
+        {
+            .str_zh_CN = "3.芯片温度",   // 中文描述
+            .str_en_US = "3.Chip Temp", // 英文描述
+        },
+    .menuType = wMessage, // 菜单类型
+    .menuPar.wMessage_Par =
+        {
+            .Press_func = 0x00,             // 按下执行一次
+            .Value_string = g_app_sys_temp, // 末尾显示的值
+            .Tip_string =
+                {
+                    .str_zh_CN = g_app_sys_temp, // 中文描述
+                    .str_en_US = g_app_sys_temp, // 英文描述
                 },
         },
 };

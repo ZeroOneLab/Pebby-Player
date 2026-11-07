@@ -18,6 +18,7 @@
 #include "app_ui_menu.h"
 #include "app_ui_clock.h"
 #include "app_ui_screen.h"
+#include "app_ui_system.h"
 #if APP_PLAYER_EN
 #include "app_ui_player.h"
 #endif
@@ -119,10 +120,14 @@ static void ui_app_task(void *arg)
     prev_ms = os_svc_get_tick_ms();
 
     while (1) {
+        uint32_t now_ms;
+
         for (uint8_t i = 0; i < 10; i++)
             wegui_1ms_stick();
 
-        app_ui_screen_tick(os_svc_get_tick_ms());
+        now_ms = os_svc_get_tick_ms();
+        app_ui_screen_tick(now_ms);
+        app_sys_status_tick(now_ms);
         wegui_loop_func();
 #if APP_PLAYER_EN
         app_player_ui_effects_update();

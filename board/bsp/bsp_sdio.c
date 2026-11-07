@@ -90,8 +90,9 @@ static sdio_ch_t s_ch[] = {
    PLL 未启用或参数无效时使用该值以避免除零，不代表实际时钟有效。 */
 #define BSP_SDIO_SDIOCLK_FALLBACK_HZ   48000000u
 
-/* HAL 轮询逐字节搬运并采样时基，为 FIFO 服务预留余量；不限制 DMA。 */
-#define BSP_SDIO_POLL_MAX_CLOCK_HZ    1000000u
+/* HAL 轮询逐字搬运并采样时基；6MHz 四线约 3MB/s，84MHz 下每字仍有约 112 周期余量。
+   实际取值还会被运行档位钳制，不会超过通道配置的时钟。 */
+#define BSP_SDIO_POLL_MAX_CLOCK_HZ    10000000u
 
 /* 读 RCC 推导 SDIOCLK：SDIOCLK = (HSE / PLLM) × PLLN / PLLQ */
 static uint32_t bsp_sdio_sdioclk_hz(void)
