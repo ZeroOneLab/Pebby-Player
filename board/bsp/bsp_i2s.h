@@ -31,7 +31,7 @@ int bsp_i2s_init(uint8_t idx);
  * @retval  ERR_PARAM       无效通道号 / 空洞 / 未初始化
  * @retval  ERR_NOT_SUPPORT 分频表未收录该采样率
  * @retval  ERR_TIMEOUT     PLLI2S 锁定超时
- * @note    重复调用会按新采样率重配时钟并复位 I2S 外设（必要时先停流）。
+ * @note    采样率与位宽未变时复用已有时钟，不重启 PLL；变化时才先停流再重配。
  */
 int bsp_i2s_play_begin(uint8_t idx, uint32_t freq_hz, uint8_t bits);
 

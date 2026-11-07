@@ -54,6 +54,10 @@ typedef struct {
     /* ── 运行时状态（信号量与 ISR 共享，声明 volatile） ── */
     os_semaphore_handle_t volatile dma_done;    /**< DMA 传输完成信号量   */
     uint8_t               volatile started;     /**< 已启动（首帧免等待） */
+    /* ── 时钟状态：采样率/位宽未变时复用，避免重启 PLL ── */
+    uint32_t              run_rate;             /**< 当前音频率（Hz）     */
+    uint8_t               run_bits;             /**< 当前位宽             */
+    uint8_t               running;              /**< 时钟已在运行         */
 } i2s_ch_t;
 
 static i2s_ch_t s_ch[] = {
@@ -230,6 +234,7 @@ int bsp_i2s_init(uint8_t idx)
 
     /* 未启动播放前 I2S 外设保持关闭，避免无数据时输出杂波 */
     __HAL_I2S_DISABLE(&ch->hdl);
+    ch->running = 0u;
 
     LOG_I("[i2s%u] init ok", idx);
     return ERR_OK;
@@ -243,6 +248,9 @@ int bsp_i2s_play_begin(uint8_t idx, uint32_t freq_hz, uint8_t bits)
 
     i2s_ch_t *ch = &s_ch[idx];
 
+    /* 采样率与位宽都没变时直接复用：重启 PLL 会让 codec 短暂失去 MCLK。 */
+    if (ch->running && ch->run_rate == freq_hz && ch->run_bits == bits) return ERR_OK;
+
     /* 查表：按目标采样率精确匹配 */
     const i2s_clk_cfg_t *cfg = NULL;
     for (uint8_t i = 0; i < ARRAY_SIZE(s_clk); i++) {
@@ -252,6 +260,9 @@ int bsp_i2s_play_begin(uint8_t idx, uint32_t freq_hz, uint8_t bits)
         }
     }
     if (!cfg) return ERR_NOT_SUPPORT;
+
+    /* 重配期间视为未运行，失败后下次调用会重新配置。 */
+    ch->running = 0u;
 
     /* 停流后再改时钟（I2S 使能中写 I2SPR 无效） */
     HAL_I2S_DMAStop(&ch->hdl);
@@ -292,6 +303,9 @@ int bsp_i2s_play_begin(uint8_t idx, uint32_t freq_hz, uint8_t bits)
     gpio.Pin = ch->sd_pin;  gpio.Alternate = ch->sd_af;  HAL_GPIO_Init(ch->sd_port,  &gpio);
 
     __HAL_I2S_ENABLE(&ch->hdl);
+    ch->run_rate = freq_hz;
+    ch->run_bits = bits;
+    ch->running  = 1u;
     return ERR_OK;
 }
 
@@ -340,6 +354,7 @@ int bsp_i2s_play_end(uint8_t idx)
     __HAL_I2S_DISABLE(&s_ch[idx].hdl);
     (void)bsp_i2s_pll_disable();
     s_ch[idx].started = 0;
+    s_ch[idx].running = 0u;
     return ERR_OK;
 }
 
