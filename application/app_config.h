@@ -14,7 +14,7 @@
 #include "board_config.h"
 
 /* 固件标识 */
-#define APP_FIRMWARE_VERSION            "0.3.0"
+#define APP_FIRMWARE_VERSION            "0.3.1"
 #define APP_PRODUCT_MODEL               "Pebby-Player"
 
 /* 通用基础功能 */
@@ -30,8 +30,7 @@
 
 /* OS 资源与总线 */
 #define APP_OS_TICK_HZ                  1000u
-/* 堆让出 4KB 给 MSC 介质缓冲（8192 时需让 8KB，堆余量过薄）。 */
-#define APP_OS_HEAP_BYTES               (60u * 1024u)
+#define APP_OS_HEAP_BYTES               (64u * 1024u)
 #define APP_I2C_EN                      (APP_AUDIO0_DEV_EN)
 
 /* 屏幕 UI */
