@@ -70,6 +70,8 @@ typedef struct {
     uint8_t  bits_per_sample;    /**< 位宽 16/24                */
     uint32_t bitrate_nominal;    /**< 标称码率（bps）           */
     uint32_t duration_ms;        /**< 总时长（毫秒）            */
+    uint32_t data_offset;        /**< 音频数据起始偏移；0=未知  */
+    uint32_t data_size;          /**< 音频数据字节数；0=未知    */
     audio_format_t format;       /**< 编码格式                   */
     uint8_t  seekable;           /**< 可提交定位；codec 仍可拒绝不支持的索引 */
     uint8_t  vbr;                /**< 0=CBR, 1=VBR              */

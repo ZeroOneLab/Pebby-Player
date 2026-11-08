@@ -31,6 +31,7 @@
 #include "time_svc.h"
 #include "lcd_driver.h"
 #include "lcd_wegui_ext_fb.h"
+#include "fs_svc.h"
 
 #if APP_UI_EN && APP_PLAYER_EN
 
@@ -526,6 +527,64 @@ void app_player_ui_stop(void)
                            (rc == ERR_OK ? "Stopping" : "No playback"), PLAYER_UI_TIP_MS);
 }
 
+/* ================================================================
+ *  长按中键：回到当前曲目所在目录
+ *
+ *  离开播放页前只记录完整路径；浏览器的 begin/resume 会重扫目录并把
+ *  光标复位，所以定位要等 browser_loop 走完这两步之后再执行。
+ * ================================================================ */
+
+static char    s_jump_path[128];   /**< 待定位曲目的完整路径 */
+static uint8_t s_jump_pending;     /**< 路径已记录，等待进入浏览器后定位 */
+
+/* 记录当前曲目路径；取不到时退回“回到上次浏览位置”。 */
+static void player_browse_current(void)
+{
+    s_jump_pending = 0u;
+    if (app_player_copy_path(s_jump_path, sizeof(s_jump_path)) == ERR_OK)
+        s_jump_pending = 1u;
+}
+
+typedef struct {
+    const char *name;   /**< 目标文件名 */
+    uint16_t    index;  /**< 命中时的目录序号（1 起） */
+    uint8_t     found;  /**< 已命中 */
+} player_find_ctx_t;
+
+static int player_find_visit(const fs_dir_entry_t *entry, void *user_data)
+{
+    player_find_ctx_t *ctx = (player_find_ctx_t *)user_data;
+
+    if (entry->is_dir || strcmp(entry->name, ctx->name) != 0) return 0;
+    if (entry->index > UINT16_MAX) return 0;
+    ctx->index = (uint16_t)entry->index;
+    ctx->found = 1u;
+    return 1;   /* 正值结束遍历 */
+}
+
+/* 进入浏览器后定位到曲目所在目录；目录不存在时保持原位置。 */
+static void player_browse_jump_apply(void)
+{
+    player_find_ctx_t ctx;
+    char *slash;
+
+    if (!s_jump_pending) return;
+    s_jump_pending = 0u;
+
+    slash = strrchr(s_jump_path, '/');
+    if (!slash || slash == s_jump_path) return;
+    *slash = '\0';
+    if (fs_svc_is_dir(s_jump_path) != 1) return;
+
+    ctx.name  = slash + 1;
+    ctx.index = 0u;
+    ctx.found = 0u;
+    if (fs_svc_dir_walk(s_jump_path, player_find_visit, &ctx) < 0) return;
+
+    /* 文件已改名或删除时只进入目录，光标落在第 1 项。 */
+    fb_set_cursor(s_jump_path, ctx.found ? ctx.index : 1u);
+}
+
 /* 浏览器资源由循环在介质确认就绪后建立 */
 void app_player_ui_browser_begin(void)
 {
@@ -536,6 +595,7 @@ void app_player_ui_browser_begin(void)
     if (g_app_storage_usb_on) {
         s_browser_blocked = 1u;
         s_resume_browser = 0u;
+        s_jump_pending = 0u;   /* 读卡器占用时无法定位，丢弃本次请求 */
         fb_set_path(APP_SD0_DRIVE);
         fb_set_callback(player_file_selected);
         fb_begin();
@@ -562,6 +622,7 @@ void app_player_ui_browser_loop(void)
         char *text = (rc == ERR_OK && media == APP_PLAYER_MEDIA_ABSENT) ?
                            "未插入SD卡" : "SD卡未就绪";
         s_error_notice = ERR_OK;
+        s_jump_pending = 0u;   /* 未能进入浏览器，丢弃本次定位请求 */
         wegui_enter_menu(&m_music);
         wegui_push_message_tip(0, text, PLAYER_UI_TIP_MS);
         return;
@@ -576,6 +637,8 @@ void app_player_ui_browser_loop(void)
         }
         s_resume_browser = 0u;
         s_browser_started = 1u;
+        /* 目录已就绪，此时定位才不会被 begin/resume 复位。 */
+        player_browse_jump_apply();
     }
     if (s_error_notice) {
         wegui_push_message_tip(0, player_error_text(s_error_notice), PLAYER_UI_TIP_MS);
@@ -586,6 +649,7 @@ void app_player_ui_browser_loop(void)
 /* 进入播放页时保留目录与光标，其他退出释放浏览资源 */
 void app_player_ui_browser_quit(void)
 {
+    s_jump_pending = 0u;
     if (s_open_player) {
         fb_suspend();
         s_resume_browser = 1u;
@@ -1173,6 +1237,8 @@ void app_player_ui_key(uint8_t key, Key_return_t event)
     uint8_t volume = s_view.volume;
 
     if (key == 5u && event == start_long_press) {
+        /* 回浏览器时定位到当前曲目所在目录，而不是上次浏览位置。 */
+        player_browse_current();
         wegui_enter_menu(m_music_play.fatherMenu);
         return;
     }
