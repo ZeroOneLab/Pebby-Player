@@ -9,7 +9,7 @@
 | 项目 | 当前配置 |
 | --- | --- |
 | MCU | STM32F401RET6，Cortex-M4F，固定运行主频 84MHz |
-| 存储资源 | 512KiB 内部 Flash、96KiB SRAM；默认 FreeRTOS 动态堆预算 64KiB，不是全部 SRAM |
+| 存储资源 | 512KiB 内部 Flash、96KiB SRAM；默认 FreeRTOS 动态堆预算 56KiB，不是全部 SRAM |
 | 时钟 | HSE 8MHz；PLL 提供 84MHz 系统时钟与 48MHz SDIO 时钟源；RTC 使用 32.768kHz LSE |
 | 音频输出 | ES8388，软件 I²C 控制（PB8/PB9，7 位地址 0x10），I²S3 + DMA 输出；当前耳机通路为 LOUT1/ROUT1 |
 | 音频数据线 | MCLK=PC7、LRCK=PA15、SCLK=PB3、SD=PB5；复用调试相关引脚，移植时核对 AF 与调试方式 |
@@ -164,7 +164,7 @@ tools\make_update_bin.cmd build\output\Project.bin
 
 电脑端歌词工具已独立成仓库：[ZeroOneLab/pebby-lyrics](https://github.com/ZeroOneLab/pebby-lyrics)，从 QQ 音乐（优先）和 LRCLIB（兜底）批量生成与音频同名的标准 `.lrc`，提供图形界面、命令行和单文件 EXE，安装与参数见该仓库 README。设备端提供真实 PCM 频谱和 ±2000ms 歌词偏移（100ms 步进，掉电保存）；“显示模式”可配置歌名歌手同行、显示歌词、显示频谱。同行标题合并滚动，歌词独占两行时预览下一句，频谱独占两行时增高柱条；分行时歌词和频谱互斥，两项都关闭时显示提示。
 
-固件版本为 0.4.0（内部使用，未打 tag）：新增 WAV PCM16 播放（单/双声道，8～96kHz），按 RIFF chunk 顺序解析头部，兼容 data 前带 LIST/JUNK 以及 WAVE_FORMAT_EXTENSIBLE 的文件；WAV 采用 2×4KB PCM 双缓冲，避免单缓冲时“等 DMA 完成再读卡”的周期性欠载，并按 data chunk 长度限制解码，不把尾部元数据当成 PCM。WAV 定位按 byte_rate 换算并向下对齐到 PCM 帧，长按左右可精确快进/快退；MP3 定位仍为近似。播放页长按中键返回浏览器时定位到当前曲目所在目录。保留此前的芯片温度显示、U 盘读卡器优化、ES8388 时钟常开的电流声修复、tickless 低功耗、供电来源判断与 USB 外供门控、播放范围、累计听歌时长、硬件立体声增强及歌词/频谱功能。实板确认 44.1kHz/16-bit/立体声 WAV 可正常播放，双缓冲修复了单缓冲读卡间隙导致的“慢放/气泡音”，长按定位可用；WAV 24-bit、FLAC、12/24kHz 采样率和极端碎片卡未验证。本次未在本机执行 Keil 构建，未核对 0 警告、Code/RO/RW/ZI 和版本字符串。本版为内部版本，未生成正式升级包；完整验收范围见[音乐播放器说明](<docs/开发资料/音乐播放器.md>)。
+固件版本为 0.5.0（内部使用，未打 tag）：本版为内存优化版本，功能与操作保持不变。静态 RAM（RW+ZI）由 97,280B 降至 83,496B，链接剩余 SRAM 由 1,024B 提升至 14,808B：64 个静态菜单结构改为 const 移入 Flash（约 4.7KB），RTOS 堆预算 64KB→56KB，MP3 输入缓冲 5KB→4KB，任务栈按实测高水位收紧（音频 768→320 字、app_main 512→320 字、shell 384→320 字、fs_vol 与 sensor 256→192 字，UI 保持 384 字），EasyLogger 行缓冲 1KB→512B，传感器注册表与 ps 快照表按实际用量收缩。菜单导航、文件浏览器、播放与切歌/定位、WAV 播放和 U 盘读写在实板确认正常；RTOS 堆最小剩余（`free` 的 min_free）与各任务栈高水位建议按新配置复测。保留 v0.4.0 的 WAV PCM16 播放与采样级定位、播放页返回定位，以及此前的芯片温度显示、U 盘读卡器优化、ES8388 时钟常开的电流声修复、tickless 低功耗、供电来源判断与 USB 外供门控、播放范围、累计听歌时长、硬件立体声增强及歌词/频谱功能。本版为内部版本，未生成正式升级包；完整验收范围见[音乐播放器说明](<docs/开发资料/音乐播放器.md>)。
 
 ## 计划接入能力
 

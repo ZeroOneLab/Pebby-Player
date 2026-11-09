@@ -186,10 +186,12 @@ typedef union menuType_Propertys
 			const struct menu_t * fatherMenu;//父菜单
 			const struct menu_t * subMenu;//(首个)子菜单
 			const struct menu_t * nextMenu;//同级下一个菜单
-			const wegui_string_t titel;//多语言标题
-			const wegui_string_t discribe;//多语言描述
-			const menuType_t menuType;//菜单类型
-			const menuType_Par_t menuPar;//菜单属性
+			/* 值成员不加 const：静态菜单对象本身是 const，仍在 Flash；
+			 * 动态槽位以 struct menu_t 实例化时需要可写字段 */
+			wegui_string_t titel;//多语言标题
+			wegui_string_t discribe;//多语言描述
+			menuType_t menuType;//菜单类型
+			menuType_Par_t menuPar;//菜单属性
 	}menu_t;
 #endif
 

@@ -222,7 +222,7 @@ int fs_vol_svc_init(void)
     }
 
     task = os_svc_task_create("fs_vol_svc", fs_vol_svc_task, NULL,
-                              256, OS_PRIO_NORMAL);
+                              192, OS_PRIO_NORMAL);
     if (!task) {
         LOG_E("fs_vol_svc task create failed");
         return ERR_NO_MEM;

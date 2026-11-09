@@ -723,7 +723,8 @@ menu_t m_music_timer = {
         },
 };
 
-menu_t m_music_timer_remaining = {
+/* 描述文字随定时器状态变化，故不用 const menu_t */
+struct menu_t m_music_timer_remaining = {
     .fatherMenu = &m_music_timer,
     .nextMenu = &m_music_timer_finish,
     .titel =
@@ -838,7 +839,8 @@ menu_t m_music_effects_default = {
         },
 };
 
-menu_t m_music_play = {
+/* 运行期改写 fatherMenu（浏览/播放两级返回目标），故不用 const menu_t */
+struct menu_t m_music_play = {
     .fatherMenu = &m_music_browse,
     .titel =
         {

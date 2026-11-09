@@ -33,7 +33,8 @@ static void cmd_ps(int argc, char *argv[])
     (void)argc;
     (void)argv;
 
-    #define PS_SNAP_MAX  16
+    /* 覆盖当前任务数：8 个业务任务 + idle + timer */
+    #define PS_SNAP_MAX  12
     #define PS_NAME_LEN  16
 
     typedef struct {

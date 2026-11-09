@@ -67,7 +67,7 @@ const sensor_dev_info_t *sensor_dev_get_info(sensor_dev_base_t *dev)
  *  设备注册表（增/删/查）
  * ================================================================ */
 
-#define SENSOR_DEV_REGISTRY_MAX  20
+#define SENSOR_DEV_REGISTRY_MAX  8   /**< 设备注册表容量，当前使用 2 个 */
 
 static sensor_dev_base_t *s_registry[SENSOR_DEV_REGISTRY_MAX];
 static uint8_t             s_registry_cnt;

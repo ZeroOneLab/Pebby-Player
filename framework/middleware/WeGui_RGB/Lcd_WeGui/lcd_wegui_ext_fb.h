@@ -77,7 +77,7 @@ void fb_text_draw(int16_t x, int16_t y, const char *text);
  *  全局变量（供菜单定义 .subMenu 引用）
  * ================================================================ */
 
-extern menu_t fb_slots[FB_SLOT_COUNT];  /**< 文件浏览器动态菜单槽位 */
+extern struct menu_t fb_slots[FB_SLOT_COUNT];  /**< 文件浏览器动态菜单槽位 */
 
 /* ================================================================
  *  类型

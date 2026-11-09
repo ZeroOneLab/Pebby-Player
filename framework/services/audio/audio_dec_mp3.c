@@ -19,7 +19,7 @@
  *  配置常量
  * ================================================================ */
 
-#define MP3_IN_BUF_SIZE      (5 * 1024)  /**< 输入流缓冲：一次读 5KB           */
+#define MP3_IN_BUF_SIZE      (4 * 1024)  /**< 输入流缓冲：一次读 4KB，须大于 2×MAINBUF_SIZE 与单帧最大长度 */
 #define MP3_PCM_SAMPLES      1152        /**< 每帧最大采样数（MPEG1 Layer3）    */
 #define MP3_PCM_SIZE         (MP3_PCM_SAMPLES * 2 * sizeof(short)) /**< 立体声 16bit */
 

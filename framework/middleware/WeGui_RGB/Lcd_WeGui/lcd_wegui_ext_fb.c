@@ -204,7 +204,7 @@ static uint8_t fb_fs_back(char *path) {
 #define FB_NAME_TAIL_MS     2000u /**< 文件名末尾停留 */
 #define FB_NAME_MOVE_MIN_MS 600u  /**< 轻微溢出时的最短滑动时间 */
 
-menu_t fb_slots[FB_SLOT_COUNT];                 /**< 菜单槽位数组（供菜单定义 .subMenu 引用） */
+struct menu_t fb_slots[FB_SLOT_COUNT];           /**< 动态菜单槽位（供菜单定义 .subMenu 引用），运行时填写，不能是 const */
 static char   s_name_buf[FB_SLOT_COUNT][FB_NAME_LEN];    /**< 文件名显示缓冲区          */
 static uint32_t s_name_scroll_ms;
 static uint16_t s_name_scroll_offset;

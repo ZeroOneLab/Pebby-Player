@@ -643,7 +643,7 @@ void app_main(void)
     ret = bsp_system_tick_start();
     if (ret != ERR_OK) bsp_system_boot_fail("system time init failed", ret);
 
-    task = os_svc_task_create("app_main", app_main_task, NULL, 512u, OS_PRIO_NORMAL);
+    task = os_svc_task_create("app_main", app_main_task, NULL, 320u, OS_PRIO_NORMAL);
     if (!task) bsp_system_boot_fail("app_main task create failed", ERR_NO_MEM);
 
     os_svc_start_scheduler();

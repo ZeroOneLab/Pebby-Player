@@ -44,9 +44,11 @@ extern menu_t m_music_effects;
 extern menu_t m_music_stereo_strength;
 extern menu_t m_music_effects_default;
 extern menu_t m_music_timer;
-extern menu_t m_music_timer_remaining;
+/* 描述文字随定时器状态更新，故不用 const menu_t */
+extern struct menu_t m_music_timer_remaining;
 extern menu_t m_music_timer_finish;
-extern menu_t m_music_play;
+/* 唯一在运行期改写 fatherMenu 的菜单（浏览/播放两级返回目标） */
+extern struct menu_t m_music_play;
 
 /* ── 存储 ── */
 extern menu_t m_storage;

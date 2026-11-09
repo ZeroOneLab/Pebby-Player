@@ -36,7 +36,8 @@
 /* enable assert check */
 // #define ELOG_ASSERT_ENABLE
 /* buffer size for every line's log */
-#define ELOG_LINE_BUF_SIZE                       1024
+/* 同步输出模式的单行格式化缓冲，超出长度的日志行会被截断 */
+#define ELOG_LINE_BUF_SIZE                       512
 /* output line number max length */
 #define ELOG_LINE_NUM_MAX_LEN                    5
 /* output filter's tag max length */

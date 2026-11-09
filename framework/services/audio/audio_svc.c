@@ -15,7 +15,7 @@
 #include "log_svc.h"
 #include "os_svc.h"
 
-#define AUDIO_TASK_STACK_WORDS  768u  /**< 解码任务栈大小（字） */
+#define AUDIO_TASK_STACK_WORDS  320u  /**< 解码任务栈 */
 #define AUDIO_DRAIN_TIMEOUT_MS  200u   /**< 输出完成等待上限 */
 #define AUDIO_PAUSE_POLL_MS     10u    /**< 暂停期间控制轮询周期 */
 #define AUDIO_DEINIT_TIMEOUT_MS 2000u  /**< 任务退出等待上限 */

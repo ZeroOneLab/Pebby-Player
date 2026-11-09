@@ -151,10 +151,11 @@ int shell_svc_init(void)
     shellInit(&s_shell, s_buffer, sizeof(s_buffer));
 
     /* 5. 创建 shell 任务（无输入时阻塞在队列等待 / CDC 轮询） */
+    /* 320 字：实测栈高水位 194 字，保留约 126 字余量 */
     task = os_svc_task_create("shell_svc",
                               shellTask,
                               &s_shell,
-                              384,
+                              320,
                               OS_PRIO_HIGH);
     if (!task) {
         LOG_E("shell task create failed");

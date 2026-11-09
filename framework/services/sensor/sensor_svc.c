@@ -10,7 +10,7 @@
  *  内部常量
  * ================================================================ */
 
-#define SENSOR_SERVICE_MAX_SENSORS          12      /**< 最大传感器注册数       */
+#define SENSOR_SERVICE_MAX_SENSORS          4       /**< 最大传感器注册数，当前使用 2 个 */
 #define SENSOR_SERVICE_TICK_MS              100u    /**< 传感器轮询周期（ms）   */
 #define SENSOR_SERVICE_RETRY_MAX_FACTOR     12u     /**< 失败退避上限因子：上限 = 正常周期 × 本值 */
 #define SENSOR_SERVICE_LOCK_TIMEOUT_MS      1000u   /**< 服务锁等待上限（ms）：不被无限阻塞 */
@@ -170,10 +170,11 @@ int sensor_svc_init(void)
         return ERR_NO_MEM;
     }
 
+    /* 192 字：实测栈高水位 91 字，保留约 100 字余量 */
     s_task = os_svc_task_create("sensor_svc",
                             sensor_service_task,
                             (void *)0,
-                            256,
+                            192,
                             OS_PRIO_LOW);
     if (!s_task) {
         LOG_E("task create failed");
