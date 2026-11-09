@@ -17,6 +17,8 @@ build/bootloader/
 
 # Local native compiler and cache for host regressions
 build/host-tools/
+# FLAC 主机侧回归（armcc + Unicorn + soundfile），依赖本机安装，不入库
+build/flac_test/
 
 # Python bytecode from local regression scripts
 __pycache__/

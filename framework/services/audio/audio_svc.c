@@ -15,7 +15,7 @@
 #include "log_svc.h"
 #include "os_svc.h"
 
-#define AUDIO_TASK_STACK_WORDS  320u  /**< 解码任务栈 */
+#define AUDIO_TASK_STACK_WORDS  448u  /**< 解码任务栈（FLAC 的 LPC 历史与局部表更深） */
 #define AUDIO_DRAIN_TIMEOUT_MS  200u   /**< 输出完成等待上限 */
 #define AUDIO_PAUSE_POLL_MS     10u    /**< 暂停期间控制轮询周期 */
 #define AUDIO_DEINIT_TIMEOUT_MS 2000u  /**< 任务退出等待上限 */
@@ -23,11 +23,13 @@
 extern const audio_codec_ops_t mp3_codec_ops;
 extern const audio_codec_ops_t wav_codec_ops;
 extern const audio_codec_ops_t pcm_codec_ops;
+extern const audio_codec_ops_t flac_codec_ops;
 
 static const audio_codec_ops_t *const s_registry[AUDIO_FORMAT_COUNT] = {
-    [AUDIO_FORMAT_MP3] = &mp3_codec_ops,
-    [AUDIO_FORMAT_WAV] = &wav_codec_ops,
-    [AUDIO_FORMAT_PCM] = &pcm_codec_ops,
+    [AUDIO_FORMAT_MP3]  = &mp3_codec_ops,
+    [AUDIO_FORMAT_WAV]  = &wav_codec_ops,
+    [AUDIO_FORMAT_PCM]  = &pcm_codec_ops,
+    [AUDIO_FORMAT_FLAC] = &flac_codec_ops,
 };
 
 static audio_play_config_t s_cfg;                  /**< 已提交的配置 */

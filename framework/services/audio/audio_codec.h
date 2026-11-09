@@ -17,6 +17,7 @@ typedef enum {
     AUDIO_FORMAT_MP3  = 1,  /**< MPEG1/2/2.5 Layer 3    */
     AUDIO_FORMAT_WAV  = 2,  /**< RIFF WAVE PCM          */
     AUDIO_FORMAT_PCM  = 3,  /**< 裸 PCM 直通            */
+    AUDIO_FORMAT_FLAC = 4,  /**< FLAC（16-bit，≤48kHz） */
     AUDIO_FORMAT_COUNT
 } audio_format_t;
 

@@ -132,7 +132,8 @@ static audio_format_t player_format(const char *path)
         audio_format_t format;
     } formats[] = {
         {"mp3", AUDIO_FORMAT_MP3},
-        {"wav", AUDIO_FORMAT_WAV}
+        {"wav", AUDIO_FORMAT_WAV},
+        {"flac", AUDIO_FORMAT_FLAC}
     };
     const char *extension = fs_svc_file_get_type(path);
     uint32_t i, j;
