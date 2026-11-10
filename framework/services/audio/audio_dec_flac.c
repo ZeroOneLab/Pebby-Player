@@ -38,8 +38,7 @@
  *  可调参数
  * ================================================================ */
 
-#define FLAC_SEEK_WINDOW      (128u * 1024u) /**< 定位时向前搜索的字节窗口          */
-#define FLAC_SEEK_BACK        (32u * 1024u)  /**< 从估算点向前多扫一段，避开跨越     */
+#define FLAC_SEEK_ATTEMPTS    24u            /**< 定位逼近的最大迭代次数             */
 #define FLAC_MAX_ERRORS       32u            /**< 连续坏帧上限                       */
 #define FLAC_META_BUF         256u           /**< 单条 Vorbis 注释读取上限           */
 #define FLAC_TAG_MAX          63u
@@ -517,15 +516,21 @@ static void flac_deinit(void *ctx)
 }
 
 /*
- * 定位：按比例估算字节位置 → 向后找同步字 → 解帧头拿到起始采样号。
- * 找到覆盖目标的帧后，多出来的采样由 decode_frame 丢弃，播放位置仍然精确。
+ * 定位：先按线性比例估算字节位置，读一帧帧头拿到起始采样号，据此收紧
+ * 「目标之前的字节位置」与「目标之后的字节位置」两个边界，再在边界内用
+ * 线性插值与二分交替逼近，直到目标采样落在某帧范围内。
+ * FLAC 各帧压缩率不同，估算可能偏前或偏后几十到几百 KB，只向一个方向
+ * 扫描无法覆盖；校正后的前导采样由 decode_frame 丢弃，定位精确到采样。
  */
 static int flac_seek(void *ctx_, audio_read_fn_t read, audio_seek_fn_t seek,
                      void *ud, uint32_t target_ms, uint32_t *actual_ms)
 {
     flac_ctx_t *ctx = (flac_ctx_t *)ctx_;
     uint64_t target_sample, total;
-    uint32_t start, scanned = 0u, got = 0u;
+    uint32_t start, end, attempt;
+    uint32_t frame_pos = 0u, skip = 0u;
+    uint32_t lo, hi;
+    uint64_t lo_s, hi_s;
     int found = 0, resume;
 
     if (!seek || !actual_ms) return ERR_NOT_SUPPORT;
@@ -538,44 +543,71 @@ static int flac_seek(void *ctx_, audio_read_fn_t read, audio_seek_fn_t seek,
     total = ctx->st.total_samples;
     target_sample = (uint64_t)target_ms * ctx->st.sample_rate / 1000u;
     if (target_sample >= total) target_sample = total - 1u;
-
-    /* 数据段长度按采样数线性估算；向后搜索会纠正定位误差 */
+    end  = ctx->data_offset + ctx->data_size;
+    lo   = ctx->data_offset;
+    lo_s = 0u;
+    hi   = end;
+    hi_s = total;
     start = ctx->data_offset
           + (uint32_t)(target_sample * (uint64_t)ctx->data_size / total);
-    if (start > ctx->data_offset + FLAC_SEEK_BACK) {
-        start -= FLAC_SEEK_BACK;
-    } else {
-        start = ctx->data_offset;
-    }
 
-    ctx->in_len = 0u;
-    ctx->eof    = 0u;
-    ctx->errors = 0u;
+    for (attempt = 0u; attempt < FLAC_SEEK_ATTEMPTS && !found; attempt++) {
+        flac_frame_info_t fi;
+        uint32_t got = 0u, i, next;
+        int got_frame = 0;
 
-    while (!found && scanned < FLAC_SEEK_WINDOW) {
-        uint32_t i;
-
+        if (start < lo) start = lo;
+        if (start >= hi) start = hi - 1u;
         if (seek(ud, (int32_t)start, AUDIO_SEEK_SET) < 0) return ERR_IO;
-        got = 0u;
         if (read(ud, ctx->in_buf, ctx->in_size, &got)) return ERR_IO;
         if (got < 8u) break;
 
         for (i = 0u; i + 8u < got; i++) {
-            flac_frame_info_t fi;
-
             if (ctx->in_buf[i] != 0xFFu || (ctx->in_buf[i + 1u] & 0xFCu) != 0xF8u) continue;
             if (flac_frame_parse(&ctx->st, ctx->in_buf + i, got - i, &fi) != FLAC_OK) continue;
-            if (fi.start_sample <= target_sample
-                && target_sample < fi.start_sample + fi.blocksize) {
-                ctx->skip_frames = (uint32_t)(target_sample - fi.start_sample);
-                start += i;
-                found = 1;
-                break;
+            got_frame = 1;
+            frame_pos = start + i;
+            break;
+        }
+        if (!got_frame) {
+            start += got - 16u;
+            continue;
+        }
+
+        if (fi.start_sample <= target_sample
+            && target_sample < fi.start_sample + fi.blocksize) {
+            skip  = (uint32_t)(target_sample - fi.start_sample);
+            found = 1;
+            break;
+        }
+
+        /* 收紧边界：本帧在目标之后则抬高上界，否则用帧尾抬高下界 */
+        if (fi.start_sample > target_sample) {
+            if (frame_pos < hi) {
+                hi   = frame_pos;
+                hi_s = fi.start_sample;
+            }
+        } else {
+            uint64_t frame_end = fi.start_sample + fi.blocksize;
+
+            if (frame_pos >= lo) {
+                lo = frame_pos;
+                if (frame_end > lo_s) lo_s = frame_end;
             }
         }
-        if (found) break;
-        scanned += got - 16u;
-        start += got - 16u;
+        if (hi <= lo + 1u || hi_s <= lo_s) break;
+
+        if ((attempt & 1u) != 0u) {
+            next = lo + (hi - lo) / 2u;
+        } else {
+            uint64_t off = (target_sample > lo_s) ? (target_sample - lo_s) : 0u;
+
+            next = lo + (uint32_t)((uint64_t)(hi - lo) * off / (hi_s - lo_s));
+        }
+        if (next <= lo) next = lo + 1u;
+        if (next >= hi) next = hi - 1u;
+        if (next == start && hi > lo + 2u) next = lo + (hi - lo) / 2u;
+        start = next;
     }
 
     if (!found) {
@@ -590,11 +622,13 @@ static int flac_seek(void *ctx_, audio_read_fn_t read, audio_seek_fn_t seek,
         return ERR_NOT_SUPPORT;
     }
 
-    if (seek(ud, (int32_t)start, AUDIO_SEEK_SET) < 0) return ERR_IO;
+    if (seek(ud, (int32_t)frame_pos, AUDIO_SEEK_SET) < 0) return ERR_IO;
     ctx->in_len       = 0u;
     ctx->eof          = 0u;
+    ctx->errors       = 0u;
     ctx->block_frames = 0u;
     ctx->block_pos    = 0u;
+    ctx->skip_frames  = skip;
 
     *actual_ms = (uint32_t)(target_sample * 1000u / ctx->st.sample_rate);
     return ERR_OK;

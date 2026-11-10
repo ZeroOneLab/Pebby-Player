@@ -496,7 +496,6 @@ static void player_audio_event(audio_event_t event, int value)
         audio_svc_get_position(&s_listening.position_ms);
         s_snapshot.seeking = 0u;
         s_snapshot.seek_error = value;
-        if (value == ERR_NOT_SUPPORT) s_snapshot.meta.seekable = 0u;
         os_svc_mutex_unlock(s_snapshot_mutex);
         if (value != ERR_OK) LOG_I("seek unavailable: %d", value);
         return;

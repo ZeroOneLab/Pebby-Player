@@ -854,7 +854,7 @@ static void player_update_seek_preview(void)
     if (s_seek.waiting && !s_view.seeking) {
         s_seek.waiting = 0u;
         if (s_view.seek_error == ERR_NOT_SUPPORT)
-            wegui_push_message_tip(0, "此文件不支持定位", PLAYER_UI_TIP_MS);
+            wegui_push_message_tip(0, "定位失败，请重试", PLAYER_UI_TIP_MS);
     }
 }
 
@@ -984,7 +984,7 @@ static const char *player_lyric_text(void)
     if (s_lyric_status == ERR_OK) return s_lyric_line;
     if (s_lyric_status == ERR_FRAME) return "歌词格式错误";
     if (s_lyric_status == ERR_IO) return "歌词读取失败";
-    return "无歌词";
+    return "未找到歌词";
 }
 
 #if WEGUI_FONT_CHINESE_EN == 2

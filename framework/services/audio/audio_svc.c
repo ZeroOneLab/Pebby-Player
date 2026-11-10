@@ -176,11 +176,8 @@ static int apply_seek(const audio_play_config_t *cfg,
     if (result == ERR_OK) {
         *played = (uint64_t)actual * s_info.sample_rate / 1000u;
         s_pos_ms = actual;
-    } else {
-        os_svc_mutex_lock(s_info_mutex, OS_WAIT_FOREVER);
-        s_info.seekable = 0u;
-        os_svc_mutex_unlock(s_info_mutex);
     }
+    /* 单次定位失败不清除 seekable：可能只是存储瞬时问题，允许再次尝试 */
     s_seeking = 0u;
     if (s_state == AUDIO_STATE_STOPPING) return ERR_AGAIN;
     cfg->on_event(AUDIO_EVT_SEEKED, result);
