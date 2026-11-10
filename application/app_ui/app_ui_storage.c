@@ -169,6 +169,13 @@ static void storage_fill_flash(void)
  *  页面回调
  * ================================================================ */
 
+/* 首次进入页面立即同步状态，后续循环继续节流。 */
+void app_storage_begin(void)
+{
+    s_tick_ms = os_svc_get_tick_ms() - 2000u;
+    app_storage_loop();
+}
+
 /* 循环回调：闪存容量首刷 + SD 信息 2s 节流刷新 */
 void app_storage_loop(void)
 {
@@ -193,44 +200,14 @@ void app_storage_loop(void)
     storage_refresh_sd();
 }
 
-/* ================================================================
- *  文件浏览器
- * ================================================================ */
-
-/* 浏览器里选中普通文件的回调。
- * 播放器/文件打开通路尚未移植，这里只给出明确提示，不做任何打开动作 */
-static void storage_file_selected(const char *path)
+/* 一个弹窗同时显示总容量与剩余容量；缓冲在提示关闭前保持有效。 */
+void app_storage_show_capacity(void)
 {
-    LOG_I("file selected: %s", path);
+    static char capacity[64];
 
-    wegui_push_message_tip(0, "暂不支持播放", 2000);
-}
-
-/* 进入文件浏览器：注册文件选中回调 + 确认 SD 卷挂载状态 */
-void app_storage_browse_begin(void)
-{
-    uint8_t mounted = (fs_vol_svc_status(APP_SD0_DRIVE) == ERR_OK) ? 1u : 0u;
-#if APP_USB_MSC_EN
-    uint8_t usb_on = 0u;
-
-    if (usb_msc_svc_get_enabled(&usb_on) == ERR_OK)
-        g_app_storage_usb_on = usb_on;
-#endif
-
-    fb_set_path(APP_SD0_DRIVE);
-    fb_set_callback(storage_file_selected);
-    fb_begin();
-
-    if (g_app_storage_usb_on) {
-        wegui_push_message_tip(0, "关USB读卡器", 2000);
-    } else if (!mounted) {
-        /* 未挂载时目录项为 0，明确提示原因。 */
-        wegui_push_message_tip(0, "SD卡未就绪", 2000);
-    }
-}
-
-/* 退出文件浏览器：清理浏览状态 */
-void app_storage_browse_quit(void)
-{
-    fb_quit();
+    app_storage_begin();
+    snprintf(capacity, sizeof(capacity), wegui.setting.language == zh_CN ?
+             "总容量:%s\n剩余容量:%s" : "Total:%s\nFree:%s",
+             g_app_storage_sd_total, g_app_storage_sd_free);
+    wegui_push_message_tip(0, capacity, 3000u);
 }

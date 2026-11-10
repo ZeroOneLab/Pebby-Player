@@ -570,6 +570,7 @@ void lcd_wegui_init()
 	wegui.setting.ui_fps     = 60;//UI帧率/FPS（建议两者一致） 建议60~100
 	wegui.setting.debug_windows_en = STARTUP_DEBUG_WINDOWS_EN;//右小角调试窗口使能
 	wegui.setting.voice_volume = 5;//开机音量
+	wegui.setting.menu_loop_en = 0; //应用加载运行期设置前默认停在列表边界
 
 	wegui.sysInfo.info_fps = 0;//CPU负载
 	wegui.sysInfo.cpu_load = 0;//实时刷新率

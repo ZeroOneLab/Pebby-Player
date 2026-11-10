@@ -113,13 +113,6 @@ void app_player_ui_stereo_begin(void);
 void app_player_ui_stereo_save(void);
 
 /**
- * @brief   仅恢复音效默认，不复位音量及其他播放器参数。
- * @param   无
- * @retval  无
- */
-void app_player_ui_effects_reset(void);
-
-/**
  * @brief   在 UI 任务检查音效结果；成功后保存，失败提示但不停止播放。
  * @param   无
  * @retval  无

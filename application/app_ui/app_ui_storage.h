@@ -1,11 +1,10 @@
 /**
  * @file    app_ui_storage.h
- * @brief   存储页面 —— SD 卡状态/容量 / 文件浏览 / 闪存信息
+ * @brief   SD 卡状态/容量与 USB 读卡器菜单回调
  *
  * 设计模式：
  *   - SD 卡状态/容量为只读展示：状态来自 SD 驱动在位检测 + 卷服务挂载状态，
  *     容量在页面循环里节流查询（不触发挂载动作）
- *   - "文件浏览"挂接 WeGui 文件浏览器扩展（lcd_wegui_ext_fb），根目录为 SD 盘符
  *   - 闪存容量取自 Flash 设备注册表，首次进入时填充一次
  */
 
@@ -36,7 +35,7 @@ extern char g_app_storage_sd_free[16];     /**< SD 剩余容量（如 "12.1GB"�
 extern char g_app_storage_flash_size[16]; /**< 闪存容量（如 "8MB"） */
 
 /* ================================================================
- *  U 盘模式开关（存储页菜单项的数据源与回调）
+ *  U 盘模式开关（USB 页菜单项的数据源与回调）
  * ================================================================ */
 
 extern uint8_t g_app_storage_usb_on;   /**< U 盘模式开关：0=关（默认）/ 1=开 */
@@ -60,17 +59,17 @@ void app_storage_set_usb_mode(void);
 void app_storage_loop(void);
 
 /**
- * @brief   进入文件浏览器——重置浏览路径为 SD 根目录并初始化
+ * @brief   进入存储或 USB 页面时立即刷新 SD 和读卡器状态
  * @param   无
  * @retval  无
  */
-void app_storage_browse_begin(void);
+void app_storage_begin(void);
 
 /**
- * @brief   退出文件浏览器——清理浏览状态
+ * @brief   用只读弹窗显示 SD 总容量和剩余容量
  * @param   无
  * @retval  无
  */
-void app_storage_browse_quit(void);
+void app_storage_show_capacity(void);
 
 #endif /* APP_UI_STORAGE_H */

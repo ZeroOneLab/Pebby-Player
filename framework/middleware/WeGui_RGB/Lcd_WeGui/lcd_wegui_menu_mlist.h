@@ -19,13 +19,6 @@ limitations under the License.
 #include "lcd_wegui_driver.h"
 #include "lcd_wegui_config.h"
 
-#ifndef MLIST_MENU_CURSOR_UP_LOOP //光标往上循环使能
-	#define MLIST_MENU_CURSOR_UP_LOOP (0)
-#endif
-#ifndef MLIST_MENU_CURSOR_DOWN_LOOP//光标往下循环使能
-	#define MLIST_MENU_CURSOR_DOWN_LOOP (0)
-#endif
-
 typedef struct mList_par
 {
 	
@@ -46,7 +39,7 @@ typedef struct mList_par
 	int16_t scroll_y_offset_save;   //用于检测有无滚动页面,储存list_y_offset_cur,
 
 	uint16_t ext_item_count;        /**< 扩展：虚拟条目总数（>0=覆盖链表统计） */
-	int16_t  ext_offset;            /**< 扩展：虚拟滚动偏移（ext_item_count>0 时覆盖 list_y_offset_cur 计算滚动条位置） */
+	int32_t  ext_offset;            /**< 扩展：虚拟滚动偏移，覆盖整个 uint16_t 条目范围 */
 	
 	#if (LCD_COLOUR_BIT==1)
 	uint16_t theme_colour[2];

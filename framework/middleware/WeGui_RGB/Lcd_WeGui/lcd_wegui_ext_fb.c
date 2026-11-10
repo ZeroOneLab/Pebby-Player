@@ -375,7 +375,7 @@ static void refresh_slots(void)
 
     /* 同步滚动条：告知 mList 真实条目数和虚拟偏移 */
     mList_par.ext_item_count = s_file_total;
-    mList_par.ext_offset     = (int16_t)((s_top_idx - 1) * mList_par.list_y_scape);
+    mList_par.ext_offset     = (int32_t)(s_top_idx - 1u) * mList_par.list_y_scape;
 
     /* 重置滚动条显示计时。 */
     mList_par.scrool_timer = 0;
@@ -401,13 +401,6 @@ static uint8_t get_cursor(void)
 {
     extern uint8_t wegui_mlist_get_cursor_id(void);
     return wegui_mlist_get_cursor_id();
-}
-
-/* 光标下移 */
-static void cursor_next(void)
-{
-    extern uint8_t wegui_mlist_cursor_Next(void);
-    wegui_mlist_cursor_Next();
 }
 
 /* ================================================================
@@ -484,9 +477,9 @@ void fb_begin(void)
     memset(s_hist_idx, 0, sizeof(s_hist_idx));
     memset(fb_slots, 0, sizeof(fb_slots));
 
-    s_current_idx = 1;
     s_top_idx     = 1;
     s_file_total  = fb_fs_get_count(s_path);
+    s_current_idx = s_file_total > 0 ? 1 : 0;
     s_active = 1;
     s_suspended = 0;
 #if WEGUI_FONT_CHINESE_EN == 2
@@ -497,9 +490,7 @@ void fb_begin(void)
     refresh_slots();
     mList_par.ext_item_count = s_file_total;
 
-    if (s_file_total > 0) {
-        wegui_mlist_set_cursor_id(1);
-    }
+    sync_cursor();
 }
 
 /* 浏览器行优先使用外置字形；未命中时逐字回退片内字库（含基础菜单字）。 */
@@ -645,36 +636,50 @@ void fb_set_cursor(const char *dir, uint16_t file_idx)
  *  按键处理（1=上 2=返回 3=下 4=确认）
  * ================================================================ */
 
-void fb_key_handler(uint8_t key)
+uint8_t fb_key_handler(uint8_t key)
 {
     uint8_t cursor;
 
     /* 只处理已初始化且属于当前菜单的浏览器 */
-    if (!fb_is_active()) return;
+    if (!fb_is_active()) return 0u;
 
     cursor = get_cursor();
 
-    if (key == 1) { /* 上移 */
-        if (s_current_idx <= 1) {
-            s_current_idx = 0;
-        } else {
-            if (cursor == 0 && s_file_total > 0) cursor_next();
-        }
+    /* 标题确认与左键返回共用目录历史，保持标题/返回行语义一致。 */
+    if (key == 4 && cursor == 0) key = 2;
 
-        if (s_current_idx > 1) {
+    if (key == 1 || key == 3) {
+        uint16_t previous = s_current_idx;
+        uint16_t previous_top = s_top_idx;
+
+        /* 0 是标题行；使用真实目录索引，不让四个显示槽位独立循环。 */
+        if (key == 1 && s_current_idx > 0) {
             s_current_idx--;
-            if (s_current_idx < s_top_idx) {
-                s_top_idx--;
-                refresh_slots();
-            }
+        } else if (key == 1 && wegui.setting.menu_loop_en) {
+            s_current_idx = s_file_total;
+        } else if (key == 3 && s_current_idx < s_file_total) {
+            s_current_idx++;
+        } else if (key == 3 && wegui.setting.menu_loop_en) {
+            s_current_idx = 0;
         }
+        if (s_current_idx == previous) return 0u;
+
+        if (s_current_idx == 0) {
+            s_top_idx = 1;
+        } else if (s_current_idx < s_top_idx) {
+            s_top_idx = s_current_idx;
+        } else if (s_current_idx >= s_top_idx + FB_SLOT_COUNT) {
+            s_top_idx = s_current_idx - FB_SLOT_COUNT + 1;
+        }
+        if (s_top_idx != previous_top) refresh_slots();
+        sync_cursor();
+        return 1u;
     } else if (key == 2) { /* 返回 */
         if (s_depth == 0) {
-            wegui_mlist_Back_menu();
-            return;
+            return wegui_mlist_Back_menu();
         }
 
-        if (fb_fs_back(s_path) != 0) return;
+        if (fb_fs_back(s_path) != 0) return 0u;
 
         s_file_total   = fb_fs_get_count(s_path);
         s_depth--;
@@ -687,27 +692,9 @@ void fb_key_handler(uint8_t key)
         mList_par.list_animation_temp_y = 0;
         mList_par.list_y_offset_cur     = 0;
         mList_par.list_y_offset_target  = 0;
-    } else if (key == 3) { /* 下移 */
-        if (s_current_idx < s_file_total) {
-            s_current_idx++;
-            if (s_current_idx >= s_top_idx + FB_SLOT_COUNT) {
-                s_top_idx++;
-                refresh_slots();
-            }
-        }
     } else if (key == 4) { /* 确认 */
-        /* 标题位 → 返回 */
-        if (cursor == 0 && s_depth == 0) {
-            wegui_mlist_Back_menu();
-            return;
-        }
-        if (cursor == 0 && s_depth != 0) {
-            wegui_mlist_set_cursor_id(1);
-            return;
-        }
-
         /* 拼接选中项，路径过长时保留当前目录。 */
-        if (fb_fs_enter(s_path, s_current_idx) != 0) return;
+        if (fb_fs_enter(s_path, s_current_idx) != 0) return 0u;
 
         uint8_t is_dir = fb_fs_is_dir(s_path);
 
@@ -720,7 +707,7 @@ void fb_key_handler(uint8_t key)
             }
             fb_fs_back(s_path);              /* 回到父目录 */
             s_file_total = fb_fs_get_count(s_path);
-            return;
+            return 1u;
         }
 
         /* 进入子目录前检查深度和条目数。 */
@@ -730,14 +717,14 @@ void fb_key_handler(uint8_t key)
             wegui_push_message_tip(0, "目录层数过深", 2000);
             fb_fs_back(s_path);
             s_file_total = fb_fs_get_count(s_path);
-            return;
+            return 0u;
         }
 
         if (s_file_total == 0) {
             wegui_push_message_tip(0, "文件夹为空", 2000);
             fb_fs_back(s_path);
             s_file_total = fb_fs_get_count(s_path);
-            return;
+            return 0u;
         }
 
         /* 进入子目录 */
@@ -754,7 +741,10 @@ void fb_key_handler(uint8_t key)
         mList_par.list_animation_temp_y = 0;
         mList_par.list_y_offset_cur     = 0;
         mList_par.list_y_offset_target  = 0;
+    } else {
+        return 0u;
     }
+    return 1u;
 }
 
 #else /* !WEGUI_FB_EN */
@@ -779,9 +769,10 @@ void fb_quit(void)
 {
 }
 
-void fb_key_handler(uint8_t key)
+uint8_t fb_key_handler(uint8_t key)
 {
     (void)key;
+    return 0u;
 }
 
 uint8_t fb_is_active(void)

@@ -485,11 +485,10 @@ static void key_up_func(uint16_t ms_stick)
 				case start_long_press:	   // 开始长按
 				case long_press_trig:	   // 连续长按
 				case long_long_press_trig: // 连续超长按
-					if (wegui_mlist_cursor_Prev())
+					if (fb_is_active() ? fb_key_handler(1) : wegui_mlist_cursor_Prev())
 					{
 						buzz_play_music(music_ctrl);
 					}
-					fb_key_handler(1);
 					break;
 				default:
 					break;
@@ -560,11 +559,10 @@ static void key_down_func(uint16_t ms_stick)
 			case start_long_press:	   // 开始长按
 			case long_press_trig:	   // 连续长按
 			case long_long_press_trig: // 连续超长按
-				if (wegui_mlist_cursor_Next())
+				if (fb_is_active() ? fb_key_handler(3) : wegui_mlist_cursor_Next())
 				{
 					buzz_play_music(music_ctrl);
 				}
-				fb_key_handler(3);
 				break;
 			default:
 				break;

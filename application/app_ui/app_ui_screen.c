@@ -34,15 +34,6 @@ static uint8_t screen_current_brightness(void)
 {
     int32_t value = wegui.setting.brightness;
 
-    if (value < 0) value = 0;
-    if (value > 255) value = 255;
-    return (uint8_t)value;
-}
-
-static uint8_t screen_dim_target(void)
-{
-    int32_t value = g_app_sys_dim_brightness;
-
     if (value < 1) value = 1;
     if (value > 255) value = 255;
     return (uint8_t)value;
@@ -65,7 +56,7 @@ static void screen_restore(void)
 static void screen_dim(void)
 {
     uint8_t current = screen_current_brightness();
-    uint8_t target = screen_dim_target();
+    uint8_t target = APP_UI_SCREEN_DIM_BRIGHTNESS;
 
     if (target > current) target = current;
     lcd_set_bright(target);

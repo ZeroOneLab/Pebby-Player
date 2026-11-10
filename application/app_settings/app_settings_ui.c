@@ -7,7 +7,8 @@
  *   - sys.brightness  -> wegui.setting.brightness，apply 写屏幕对比度
  *   - sys.screen_fps  -> wegui.setting.screen_fps（wegui 每帧直接读取，无需 apply）
  *   - sys.ui_fps      -> wegui.setting.ui_fps（同上）
- *   - sys.dim_min / sys.off_min / sys.dim_bright -> 熄屏状态机直接读取
+ *   - sys.dim_min / sys.off_min -> 熄屏状态机直接读取；暗屏亮度固定为 1
+ *   - sys.menu_loop   -> 普通菜单与文件浏览共用的运行期循环开关
  */
 
 #include "app_settings_ui.h"
@@ -54,13 +55,12 @@ static void bright_apply(const param_item_t *item)
 
 static const param_item_t s_ui_settings[] = {
     PARAM_U8 ("sys.language",   g_app_sys_lang, APP_UI_LANGUAGE_DEFAULT, APP_UI_LANGUAGE_EN_US, APP_UI_LANGUAGE_ZH_CN,   lang_apply),
-    PARAM_I16("sys.brightness", wegui.setting.brightness, APP_UI_BRIGHTNESS_DEFAULT, 0,  255, bright_apply),
+    PARAM_I16("sys.brightness", wegui.setting.brightness, APP_UI_BRIGHTNESS_DEFAULT, 1,  255, bright_apply),
     PARAM_I16("sys.screen_fps", wegui.setting.screen_fps, APP_UI_SCREEN_FPS_DEFAULT,   30, 120, NULL),
     PARAM_I16("sys.ui_fps",     wegui.setting.ui_fps,     APP_UI_FPS_DEFAULT,   30, 120, NULL),
     PARAM_I16("sys.dim_min",    g_app_sys_dim_minutes, 0, 0, APP_UI_SCREEN_DIM_MAX_MINUTES, NULL),
     PARAM_I16("sys.off_min",    g_app_sys_off_minutes, 0, 0, APP_UI_SCREEN_OFF_MAX_MINUTES, NULL),
-    PARAM_I16("sys.dim_bright", g_app_sys_dim_brightness, APP_UI_SCREEN_DIM_BRIGHTNESS_DEFAULT,
-              1, 255, NULL),
+    PARAM_U8 ("sys.menu_loop",  wegui.setting.menu_loop_en, APP_UI_MENU_LOOP_DEFAULT, 0, 1, NULL),
 };
 
 /* ================================================================
@@ -77,7 +77,7 @@ static int ui_value_of(app_setting_id_t id)
     case APP_SETTING_UI_FPS:     return (int)wegui.setting.ui_fps;
     case APP_SETTING_DIM_MINUTES: return (int)g_app_sys_dim_minutes;
     case APP_SETTING_OFF_MINUTES: return (int)g_app_sys_off_minutes;
-    case APP_SETTING_DIM_BRIGHTNESS: return (int)g_app_sys_dim_brightness;
+    case APP_SETTING_MENU_LOOP:   return (int)wegui.setting.menu_loop_en;
     default:                     return 0;
     }
 }

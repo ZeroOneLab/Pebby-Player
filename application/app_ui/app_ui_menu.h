@@ -42,7 +42,6 @@ extern menu_t m_music_display_spectrum;
 extern menu_t m_music_lyric_offset;
 extern menu_t m_music_effects;
 extern menu_t m_music_stereo_strength;
-extern menu_t m_music_effects_default;
 extern menu_t m_music_timer;
 /* 描述文字随定时器状态更新，故不用 const menu_t */
 extern struct menu_t m_music_timer_remaining;
@@ -52,34 +51,29 @@ extern struct menu_t m_music_play;
 
 /* ── 存储 ── */
 extern menu_t m_storage;
-extern menu_t m_storage_sd;
 extern menu_t m_storage_sd_stat;
-extern menu_t m_storage_sd_total;
-extern menu_t m_storage_sd_free;
-extern menu_t m_storage_browse;
+extern menu_t m_storage_sd_capacity;
 extern menu_t m_storage_sd_reader;
 
 /* ── 系统 ── */
+extern menu_t m_usb;
 extern menu_t m_system;
 extern menu_t m_sys_display;
 extern menu_t m_sys_brightness;
-extern menu_t m_sys_screen_settings;
 extern menu_t m_sys_dim_time;
 extern menu_t m_sys_off_time;
-extern menu_t m_sys_dim_brightness;
 extern menu_t m_sys_screen_fps;
 extern menu_t m_sys_ui_fps;
-extern menu_t m_sys_audio;
-extern menu_t m_sys_volume;
 extern menu_t m_sys_language;
 extern menu_t m_sys_language_zh;
-extern menu_t m_sys_developer;
+extern menu_t m_sys_menu_loop;
 extern menu_t m_sys_debug_win;
 extern menu_t m_sys_about;
 extern menu_t m_sys_about_model;
 extern menu_t m_sys_about_version;
 extern menu_t m_sys_about_temp;
 extern menu_t m_sys_reboot;
+extern menu_t m_sys_reboot_confirm;
 extern menu_t m_sys_factory_reset;
 extern menu_t m_sys_factory_reset_confirm;
 

@@ -54,10 +54,9 @@ char g_app_sys_temp[8]     = "--";
 /* 语言勾选数据源（"中文"复选框直接绑定；勾选=中文，取消=English） */
 uint8_t g_app_sys_lang = APP_UI_LANGUAGE_DEFAULT;
 
-/* 熄屏设置数据源；时间单位分钟，亮度为 1~255 对比度目标。 */
+/* 熄屏设置数据源；时间单位分钟，暗屏亮度固定为 1。 */
 int16_t g_app_sys_dim_minutes = 0;
 int16_t g_app_sys_off_minutes = 0;
-int16_t g_app_sys_dim_brightness = APP_UI_SCREEN_DIM_BRIGHTNESS_DEFAULT;
 
 static int16_t s_dim_time_edit;
 static int16_t s_off_time_edit;
@@ -83,7 +82,8 @@ void app_sys_save_brightness(void)
 /* 两个时间点都非 0 时，熄屏必须晚于降亮；非法输入恢复进入前的值。 */
 static void app_sys_time_error(void)
 {
-    wegui_push_message_tip(0, "时间设置失败", APP_UI_TIME_TIP_MS);
+    wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
+                           "熄屏需晚于暗屏" : "Off must follow dim", APP_UI_TIME_TIP_MS);
 }
 
 /* 时间滑条仅确认时更新运行参数，取消不修改。 */
@@ -125,13 +125,6 @@ void app_sys_save_off_time(void)
 #endif
 }
 
-void app_sys_save_dim_brightness(void)
-{
-#if APP_STORAGE_PARAM_EN
-    app_settings_ui_save(APP_SETTING_DIM_BRIGHTNESS);
-#endif
-}
-
 /* 屏幕帧率滑条确认退出：保存（帧率由 wegui 每帧直接读取） */
 void app_sys_save_screen_fps(void)
 {
@@ -155,6 +148,23 @@ void app_sys_set_lang(void)
 #if APP_STORAGE_PARAM_EN
     app_settings_ui_save(APP_SETTING_LANGUAGE);
 #endif
+}
+
+/* 循环开关由列表按键直接读取，不重新进入页面或重置光标。 */
+void app_sys_save_menu_loop(void)
+{
+#if APP_STORAGE_PARAM_EN
+    app_settings_ui_save(APP_SETTING_MENU_LOOP);
+#endif
+}
+
+/* 开启性能窗口时简述显示内容，关闭时直接收起。 */
+void app_sys_performance_change(void)
+{
+    if (wegui.setting.debug_windows_en) {
+        wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
+                               "帧率/界面占用" : "FPS / UI CPU", APP_UI_TIME_TIP_MS);
+    }
 }
 
 /* 恢复出厂：逐组恢复并报告部分失败，不能假定多组操作是事务。 */

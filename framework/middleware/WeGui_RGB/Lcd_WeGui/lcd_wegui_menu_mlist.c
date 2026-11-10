@@ -376,7 +376,7 @@ void wegui_show_mList(uint16_t farmes)
 		mList_par.scroll_bar_len = SCREEN_HIGH;
 		//scroll_bar_pos=0;
 	}
-	uint8_t id_max=0;
+	uint16_t id_max=0;
 	uint16_t scroll_bar_len_y0;
 	uint32_t temp;//菜单下拉总行程
 
@@ -448,7 +448,7 @@ void wegui_show_mList(uint16_t farmes)
 				if(mList_par.scroll_bar_len < 10){mList_par.scroll_bar_len = 10;}
 
 				{
-					int16_t offset = (mList_par.ext_item_count > 0)
+					int32_t offset = (mList_par.ext_item_count > 0)
 						? mList_par.ext_offset
 						: mList_par.list_y_offset_cur;
 					scroll_bar_len_y0 = SCREEN_HIGH - mList_par.scroll_bar_len
@@ -477,10 +477,13 @@ uint8_t wegui_mlist_cursor_Prev()
 	}
 	else
 	{
-		#if(MLIST_MENU_CURSOR_UP_LOOP)
-		mList_par.cursor_id = Get_submenu_sum(wegui.menu);
-		return 1;
-		#endif
+		if(wegui.setting.menu_loop_en)
+		{
+			uint8_t count = Get_submenu_sum(wegui.menu);
+			if(count == 0) return 0;
+			mList_par.cursor_id = count;
+			return 1;
+		}
 	}
 	return 0;
 }
@@ -496,10 +499,11 @@ uint8_t wegui_mlist_cursor_Next()
 	}
 	else
 	{
-		#if(MLIST_MENU_CURSOR_DOWN_LOOP)
-		mList_par.cursor_id = 0;
-		return 1;
-		#endif
+		if(wegui.setting.menu_loop_en && mList_par.cursor_id > 0)
+		{
+			mList_par.cursor_id = 0;
+			return 1;
+		}
 	}
 	return 0;
 }

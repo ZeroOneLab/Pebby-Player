@@ -29,8 +29,6 @@ limitations under the License.
 // 本项目静态菜单常量化以节省 RAM；文件浏览器等动态槽位改用 struct menu_t
 #define MENU_CONST_DIS              (0) //菜单结构是否允许修改 0不可修改(省RAM) 1可修改
 #define MENU_DEEP                   (10) //设置菜单的最大层数(用于分配变量,储存光标历史位置,取小了返回菜单时可能不会回到上一次的位置)
-#define MLIST_MENU_CURSOR_UP_LOOP   (0) //mlist菜单光标往上循环 0关闭循环 1使能循环
-#define MLIST_MENU_CURSOR_DOWN_LOOP (0) //mlist菜单光标往下循环 0关闭循环 1使能循环
 #define MLIST_MENU_YSCAPE           (mList_par.list_font_high/2) //自定义mlist菜单上下间隙 (0)紧靠 (mList_par.list_font_high/2)根据utf8字体大小自动间隙
 #define STARTUP_DEBUG_WINDOWS_EN    (0) //开机右下角是否有调试窗口 0关闭 1打开
 #define WEGUI_FB_EN                 (1) //文件浏览器扩展 0=关闭

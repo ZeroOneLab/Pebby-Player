@@ -384,12 +384,6 @@ void app_player_ui_stereo_save(void)
     } else player_settings_error("submit stereo strength", rc);
 }
 
-void app_player_ui_effects_reset(void)
-{
-    g_app_player_stereo_strength = 0u;
-    app_player_ui_stereo_save();
-}
-
 /* 只在 UI 任务访问提示和持久化，不从解码任务写 Flash 或操作界面。 */
 void app_player_ui_effects_update(void)
 {
@@ -471,7 +465,7 @@ uint8_t app_player_ui_require_stopped(void)
 {
     if (!app_player_is_busy()) return 1u;
     wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
-                           "请先停止播放" : "Stop playback first", PLAYER_UI_TIP_MS);
+                           "请先结束播放" : "End playback first", PLAYER_UI_TIP_MS);
     return 0u;
 }
 

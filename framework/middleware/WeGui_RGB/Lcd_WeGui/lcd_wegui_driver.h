@@ -83,6 +83,7 @@ typedef struct Wegui_t_setting
 	int16_t screen_fps;   //屏幕刷新率/FPS（0 = 不限）
 	uint8_t debug_windows_en;//调试窗口使能
 	int16_t voice_volume;//音量
+	uint8_t menu_loop_en; /**< 列表首尾循环：标题/返回行参与，上下共用 */
 
 }setting_t;
 //-----------------系统信息------------------
