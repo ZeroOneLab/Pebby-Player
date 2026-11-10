@@ -5,21 +5,19 @@
  * 与 MP3/WAV 一样实现 audio_codec_ops_t：
  *   probe / extract_info / init / decode_frame / deinit / seek
  *
- * 内存模型（v1，16-bit、≤48kHz）：
- *   - 所有缓冲一次 malloc 申请，共约 38~41KB：输入缓冲 + 块缓冲 + 输出 staging 8KB；
+ * 内存模型（16-bit、≤48kHz）：
+ *   - 所有缓冲一次 malloc 申请，共约 44~48KB：输入缓冲 + 两块帧缓冲；
  *   - 输入缓冲：按文件的最大帧长动态分配（常见 4~14KB），必须容纳一个完整帧，
  *     总量超过 FLAC_HEAP_BUDGET 的文件在 extract_info 直接拒绝并打日志；
- *   - 块缓冲：4*max_blocksize 字节，随文件变化（4096 块 ≈16KB，4608 块 ≈18KB）；
- *     其中 [bs, 2bs) 段在解码期间被 flac_dec 当作通道 0 暂存；
- *   - 输出 staging：8KB，只用于把最后一块交给 DMA，避免解码覆盖在播数据。
+ *   - 帧缓冲：两块各 4*max_blocksize 字节（4096 块约 16KB，4608 块约 18KB），
+ *     交替用作解码目标与 DMA 输出；解码期间其中 [bs, 2bs) 段作为通道 0 暂存。
  *
- * 为什么不用静态数组：链接后剩余 SRAM 只有约 10KB（含 USB 的构建更少），
- * 放不下 12KB 输入缓冲；而这些缓冲只在播放 FLAC 时存在，MP3 会话结束
- * 会归还约 40KB 堆，正好接上，所以统一走堆。
+ * 为什么不用静态数组：链接后剩余 SRAM 只有数 KB，放不下十几 KB 的输入缓冲；
+ * 这些缓冲只在播放 FLAC 时存在，会话结束随解码器归还，所以统一走堆。
  *
- * 输出节奏：一个 FLAC 帧（44.1kHz 下 93ms）解完后按 8KB 分块交给
- * audio_svc，最后一块先拷进 staging 再启动 DMA，这样下一帧解码时
- * 块缓冲不会被 DMA 占用（详见 docs/开发资料/FLAC播放接入评估.md）。
+ * 输出节奏：一块＝一个 FLAC 帧（44.1kHz/4096 帧约 93ms），零拷贝交给 DMA。
+ * DMA 读 A 时解码写入 B，下一帧再换回 A，单帧解码（约 40~60ms）与本帧播放
+ * 完全重叠，且不会改写 DMA 正在读的缓冲。
  */
 
 #include "audio_codec.h"
@@ -40,15 +38,13 @@
  *  可调参数
  * ================================================================ */
 
-#define FLAC_CHUNK_BYTES      8192u          /**< 每次交给 DMA 的 PCM 字节数         */
-#define FLAC_CHUNK_FRAMES     (FLAC_CHUNK_BYTES / 4u)
 #define FLAC_SEEK_WINDOW      (128u * 1024u) /**< 定位时向前搜索的字节窗口          */
 #define FLAC_SEEK_BACK        (32u * 1024u)  /**< 从估算点向前多扫一段，避开跨越     */
 #define FLAC_MAX_ERRORS       32u            /**< 连续坏帧上限                       */
 #define FLAC_META_BUF         256u           /**< 单条 Vorbis 注释读取上限           */
 #define FLAC_TAG_MAX          63u
 #define FLAC_FRAME_SLACK      512u           /**< 帧长相对 STREAMINFO 的余量         */
-#define FLAC_HEAP_BUDGET      (42u * 1024u)  /**< 单个 FLAC 会话允许的堆总量         */
+#define FLAC_HEAP_BUDGET      (48u * 1024u)  /**< 单个 FLAC 会话允许的堆总量         */
 
 /* ================================================================
  *  解码上下文
@@ -56,9 +52,10 @@
 
 typedef struct {
     flac_stream_t st;                    /**< 流参数                       */
-    int16_t      *block;                 /**< 4*max_frames 字节的块缓冲    */
+    int16_t      *block;                 /**< 双缓冲 A：4*max_frames 字节  */
+    int16_t      *block_data;            /**< 当前已解码、待输出的缓冲     */
     uint8_t      *in_buf;                /**< 输入缓冲，按文件帧长申请     */
-    uint8_t      *staging;               /**< FLAC_CHUNK_BYTES 字节        */
+    uint8_t      *staging;               /**< 双缓冲 B：4*max_frames 字节  */
     uint8_t       hi[FLAC_MAX_CH0_HI_BYTES]; /**< right-side 的通道 0 高位 */
     uint32_t      max_frames;            /**< 块缓冲可容纳的最大帧数       */
     uint32_t      in_size;               /**< 输入缓冲字节数               */
@@ -69,6 +66,7 @@ typedef struct {
     uint32_t      block_pos;             /**< 当前块已输出的帧数           */
     uint32_t      skip_frames;           /**< 定位后仍要丢弃的帧数         */
     uint32_t      duration_ms;
+    uint8_t       use_stage;             /**< 下一帧解码用 staging（交替） */
     uint8_t       eof;
     uint8_t       errors;
 } flac_ctx_t;
@@ -297,7 +295,7 @@ static int flac_extract_info(audio_read_fn_t read, audio_seek_fn_t seek,
         }
         in_size = (in_size + 63u) & ~63u;
         need = (uint32_t)sizeof(flac_ctx_t) + 4u * max_bs
-             + FLAC_CHUNK_BYTES + in_size;
+             + 4u * max_bs + in_size;
         if (need > FLAC_HEAP_BUDGET) {
             LOG_W("needs %lu B heap (budget %lu), frame=%lu block=%u",
                   (unsigned long)need, (unsigned long)FLAC_HEAP_BUDGET,
@@ -305,7 +303,7 @@ static int flac_extract_info(audio_read_fn_t read, audio_seek_fn_t seek,
             return ERR_NOT_SUPPORT;
         }
         s_in_size = in_size;
-        LOG_I("flac buffers: block=%lu in=%lu total=%lu",
+        LOG_I("flac buffers: 2x%lu + in %lu, total %lu",
               (unsigned long)(4u * max_bs), (unsigned long)in_size,
               (unsigned long)need);
     }
@@ -344,7 +342,7 @@ static void *flac_init(const audio_meta_t *info)
     if (max_bs < 16u || max_bs > FLAC_MAX_BLOCK) return NULL;
 
     need = (uint32_t)sizeof(flac_ctx_t) + 4u * max_bs
-         + FLAC_CHUNK_BYTES + s_in_size;
+         + 4u * max_bs + s_in_size;
     ctx = (flac_ctx_t *)os_svc_malloc(need);
     if (!ctx) {
         LOG_E("no memory for flac context (%lu B)", (unsigned long)need);
@@ -357,12 +355,12 @@ static void *flac_init(const audio_meta_t *info)
     ctx->in_size     = s_in_size;
     ctx->block       = (int16_t *)((uint8_t *)ctx + sizeof(flac_ctx_t));
     ctx->staging     = (uint8_t *)ctx->block + 4u * max_bs;
-    ctx->in_buf      = ctx->staging + FLAC_CHUNK_BYTES;
+    ctx->in_buf      = ctx->staging + 4u * max_bs;
     ctx->duration_ms = info->duration_ms;
     ctx->data_offset = info->data_offset;
     ctx->data_size   = info->data_size;
 
-    LOG_I("flac ctx %lu B (block %lu B, in %lu B)", (unsigned long)need,
+    LOG_I("flac ctx %lu B (2x%lu B frames, in %lu B)", (unsigned long)need,
           (unsigned long)(4u * max_bs), (unsigned long)s_in_size);
     return ctx;
 }
@@ -425,16 +423,23 @@ static int flac_load_block(flac_ctx_t *ctx, audio_read_fn_t read, void *ud)
         }
 
         filled = (ctx->in_len >= ctx->in_size) ? 1u : 0u;
-        rc = flac_frame_decode(&ctx->st, ctx->in_buf, ctx->in_len, ctx->block,
-                               ctx->max_frames, ctx->hi, &fi);
-        if (rc == FLAC_OK) {
-            if (fi.frame_bytes > ctx->in_len) return ERR_FRAME;
-            ctx->in_len -= fi.frame_bytes;
-            if (ctx->in_len) memmove(ctx->in_buf, ctx->in_buf + fi.frame_bytes, ctx->in_len);
-            ctx->block_frames = fi.blocksize;
-            ctx->block_pos    = 0u;
-            ctx->errors       = 0u;
-            return 1;
+        {
+            /* 双缓冲交替：本帧解码到未被 DMA 占用的那一块，输出时零拷贝 */
+            int16_t *target = ctx->use_stage ? (int16_t *)ctx->staging : ctx->block;
+
+            rc = flac_frame_decode(&ctx->st, ctx->in_buf, ctx->in_len, target,
+                                   ctx->max_frames, ctx->hi, &fi);
+            if (rc == FLAC_OK) {
+                if (fi.frame_bytes > ctx->in_len) return ERR_FRAME;
+                ctx->in_len -= fi.frame_bytes;
+                if (ctx->in_len) memmove(ctx->in_buf, ctx->in_buf + fi.frame_bytes, ctx->in_len);
+                ctx->block_frames = fi.blocksize;
+                ctx->block_pos    = 0u;
+                ctx->block_data   = target;
+                ctx->use_stage    = (uint8_t)(ctx->use_stage ? 0u : 1u);
+                ctx->errors       = 0u;
+                return 1;
+            }
         }
 
         /* 数据还没读满：可能只是帧被截断，补数据后原地重试 */
@@ -493,14 +498,10 @@ static int flac_decode_frame(void *ctx_, audio_read_fn_t read, void *ud,
         }
 
         remain = ctx->block_frames - ctx->block_pos;
-        n = (remain > FLAC_CHUNK_FRAMES) ? FLAC_CHUNK_FRAMES : remain;
-        p = (const uint8_t *)ctx->block + ctx->block_pos * 4u;
-
-        /* 最后一块先落 staging：下一帧解码时块缓冲不能被 DMA 读 */
-        if (n == remain) {
-            memcpy(ctx->staging, p, n * 4u);
-            p = ctx->staging;
-        }
+        /* 一块＝一帧：整帧零拷贝交给 DMA，另一块缓冲留给下一帧解码，
+         * DMA 正在读的缓冲在本次传输结束前不会被改写 */
+        n = remain;
+        p = (const uint8_t *)ctx->block_data + ctx->block_pos * 4u;
 
         ctx->block_pos += n;
         *pcm_out   = (uint8_t *)p;
