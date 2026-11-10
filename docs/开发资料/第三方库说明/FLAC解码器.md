@@ -1,49 +1,51 @@
 # FLAC 解码器
 
-## 结论先说
+当前固件使用 `framework/middleware/dr_flac/` 的 **dr_flac**，项目选择上游的 **MIT No Attribution（MIT-0）** 许可。原始版权、双许可声明保留在 `dr_flac.h`，选用的许可全文见同目录 `LICENSE`。项目自身的容器适配代码继续采用仓库根目录的 MIT 许可。
 
-- 产品里 FLAC 的解码核心是 `framework/middleware/flac/`，按 **LGPL-2.1 或更高版本** 发布。
-- 仓库根目录的 MIT 许可证 **不覆盖** 这个目录，也不覆盖 `framework/services/audio/audio_dec_flac.c`
-  里会调用它的那部分链接结果。再分发固件二进制时要满足 LGPL 的条件。
-- 解码器来自公开的 FLAC 格式规范与 FFmpeg 的 FLAC 解码算法（LGPL-2.1+），
-  不是从 GPL 工程复制；参考工程里的 `flacplay.c`（TRAXMOD GPL-2.0 / Sharpufo 非商业）
-  **没有** 进入本仓库。
+旧 `framework/middleware/flac/flac_dec.c/.h` 的 LGPL 核心已从当前源码树、Keil 编译列表与链接结果移除。旧实现的源码和声明仍可在 Git 历史中查看；这一更换不改变历史版本的许可。其他第三方组件仍遵循各自许可，不据此将整个固件表述为纯 MIT。
 
-## 来源与版本
+## 来源与固定版本
 
-| 项 | 说明 |
+| 项目 | 内容 |
 | --- | --- |
-| 目录 | `framework/middleware/flac/`（`flac_dec.c` / `flac_dec.h`） |
-| 上游算法 | FFmpeg `libavcodec/flacdec.c` 的 FLAC 解码思路（LGPL-2.1+） |
-| 交叉验证 | `USB-OTG/FLAC`（FFmpeg 派生解码器）逐样本比对；主机侧另用 libFLAC（soundfile）生成的样本做参考 |
-| 版本 | 随 PEBBY Player 源码一起维护，无独立版本号；接口见 `flac_dec.h` |
-| 修改 | 重写位读取与子帧输出路径，去掉原工程的大数组与 GPL 外壳，改为 16-bit 原地交织 |
+| 上游 | David Reid，`mackron/dr_libs` 的 `dr_flac.h` |
+| 源码地址 | `https://raw.githubusercontent.com/mackron/dr_libs/master/dr_flac.h` |
+| 获取日期 | 2026-11-10 |
+| 头部版本 | `v0.13.5 - TBD`，固定源码快照，不代表正式发布版 |
+| 上游原始 SHA256（LF） | `3f010d3142a5b9df80a0bd8b325de54317468b1aff85abb257c86dbfefe9bd2a` |
+| 当前补丁后 SHA256（LF） | `886395c1320958dd65dd5c227e624ed6c233da3b7ffb6628f4673e48c3911665` |
+| 上游代码修改 | 可选 CLZ 钩子、不变查找表加 const、移除 return 后不可达的 break；详见 `framework/middleware/dr_flac/README.md` |
 
-## 许可与合规要点
+## 产品接入
 
-LGPL-2.1+ 允许在自有程序里使用该库，但再分发（尤其是静态链接进固件）时需要：
+- `dr_flac_config.h`：统一配置 512B 读取缓存，关闭 stdio、Ogg 和 SIMD，保留 CRC。
+- `dr_flac_impl.c`：唯一实现单元，禁用默认 C 堆，要求提供 allocation callbacks；AC5 通过 `__clz()` 加速 Rice 解码。
+- `audio_dec_flac.c`：使用 RTOS 堆与 PCM 双缓冲。双声道声明块长 >4096 时每块 1536 帧，其余 2048 帧；低于 16kHz 时每块 1024 帧。单声道扩成立体声；限制 16-bit、单/双声道、现有 8～48kHz 采样率白名单和最大块长 ≤4608。
+- 元数据只用 256B 缓冲提取标题/歌手/专辑；seektable 与图片均不送入 dr_flac，不产生相应的动态分配。通过虚拟数据源映射保留正常定位功能。
+- 会话申请上限 50KiB（含 heap_4 开销），音频任务栈 3KiB，系统堆为 68KiB；不允许实际帧超过声明块长时继续扩容。不变表放入 Flash 后当前链接 RAM 为 95,856B。
 
-1. **保留版权与许可声明**：本目录 `README.md`、源文件头注释；
-2. **提供对应源码**：本仓库已经包含完整源码；对外发布二进制时应同时提供该目录源码，
-   或书面提供获取方式；
-3. **允许重新链接**：LGPL 要求用户能用修改后的库重新生成本程序。本项目用 Keil 工程构建，
-   工程文件与源码都在仓库里，修改 `framework/middleware/flac/` 后重新编译即可满足内部使用；
-   对外商业分发前建议请法务确认是否需要额外的目标文件或替换机制；
-4. **不改变上游许可**：不要把这些文件改成 MIT 或删除文件头。
+## 资源预算
 
-如果后续要求"全部自有代码"，需要按 FLAC 规范重写解码核心，或改用 public domain 的
-`dr_flac`（内存约 40KB，比当前实现多 10KB 左右）。
+STM32F401RET6 的 SRAM 为 96KiB。当前完整固件链接 RAM（RW + ZI）为 **95,856B / 93.61KiB**，其中包含 68KiB 系统堆；链接剩余 2,448B 不等于运行时空闲堆。
 
-## 与产品的关系
+按 heap_4 的 8B 块头与 8B 对齐、14,984B 常驻堆模型（已含音频任务栈与 TCB）计算：
 
-- 上层封装：`framework/services/audio/audio_dec_flac.c`（MIT，属于项目自有代码）。
-- 格式注册：`audio_codec.h` 的 `AUDIO_FORMAT_FLAC`、`audio_svc.c` 的注册表、
-  `app_player.c` 的扩展名表。
-- 产品限制：16-bit、≤48kHz、单帧 ≤12KB、blocksize ≤4608；24-bit 与多声道明确拒绝。
-- 内存：播放时一次性申请约 40KB（12KB 输入 + 4×块长 + 8KB staging），停止后释放。
+| 项目 | 4096 双声道 | 4608 双声道 |
+| --- | ---: | ---: |
+| PCM 双缓冲 | 2×2048 帧 / 16KiB | 2×1536 帧 / 12KiB |
+| 会话堆，含核心、输出与分配开销 | 50,112B | 50,112B |
+| 音频动态资源，含任务栈与 TCB | 53,320B | 53,320B |
+| 系统堆预计已用 | 65,096B | 65,096B |
+| 系统堆预计剩余，扣除尾部 8B | **4,528B / 4.42KiB** | **4,528B / 4.42KiB** |
+| 单块 PCM 窗口，44.1 / 48kHz | 46.44 / 42.67ms | 34.83 / 32ms |
 
-## 参考
+剩余堆是模型值，未计碎片和并发临时资源，实际余量以设备日志为准。单声道仍使用双声道输出；低于 16kHz 时每块输出 1024 帧，使单块播放时长不超过 128ms，低于现有 200ms 输出等待上限。
 
-- FLAC 格式规范：<https://xiph.org/flac/format.html>
-- LGPL-2.1 全文：<https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html>
-- FFmpeg：<https://ffmpeg.org/>
+## 验证范围（v0.6.3）
+
+- Keil AC5 完整重建通过，0 错误、0 警告；RAM 统计来自 `build/listing/Project.map`。
+- 迁移时通过 AC5 + Unicorn 执行生产 codec 目标文件，覆盖 26 组正常用例、19 组异常/边界和 12 次反复开关；比较逐样本 PCM、定位、双缓冲数据保持、短读、大元数据、格式拒绝、CRC 损坏、分配/I/O 失败与释放。临时脚本、样本和重复评估文档在集成后清理。
+- ARM 回归观察到的最大栈写入：打开 1,360B、解码 792B、定位 1,000B、关闭 56B。内存数据源和 OS/日志桩不代表真实 FatFs/SD 的栈深度，3KiB 音频栈仍需实板高水位验收。
+- 实板已确认 44.1kHz、16-bit 双声道、4096 块长文件可播放。4608／48kHz、UI/频谱并发、长播、切歌/定位压力及堆/栈最低余量尚未完成实板验收。
+
+打开日志记录会话堆、剩余堆和 PCM 帧数；停止日志的 `max decode/read` 包含读取耗时，`I/O` 为该次最慢调用内部的读取耗时，`late` 统计解码超出配置窗口的次数，不是 DMA 断流计数。跨帧仍会一次解完整个 FLAC 块，平均吞吐不能替代最坏调用期限验证。

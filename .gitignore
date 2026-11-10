@@ -9,6 +9,7 @@ build/listing/*
 tools/UPDATE.BIN
 
 # Keil per-user debug/layout files
+board/MDK-ARM/*.uvguix.*
 bootloader/MDK-ARM/DebugConfig/
 bootloader/MDK-ARM/*.uvguix.*
 
