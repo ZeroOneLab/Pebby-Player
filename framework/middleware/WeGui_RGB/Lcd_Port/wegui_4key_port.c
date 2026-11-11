@@ -767,7 +767,7 @@ static void key_right_func(uint16_t ms_stick)
 static void key_center_func(uint16_t ms_stick)
 {
 	Key_return_t event = Keysw_det(&s_key_center_state, key_center_is_pressed(), ms_stick);
-	if (event != key_return_none && wegui.menu->menuType == mPorgram &&
+	if (event != key_return_none && (wegui.menu->menuType == mPorgram || fb_is_active()) &&
 	    (wegui.tip.state == FREE || wegui.tip.state == EXITING))
 		program_key_event(5, event);
 }

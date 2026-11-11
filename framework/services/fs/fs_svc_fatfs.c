@@ -31,6 +31,7 @@ typedef struct fs_vol {
     FATFS   fs;                 /**< FATFS 对象                            */
     char    drive[4];           /**< 盘符字符串（如 "0:"），含结尾 '\0'       */
     uint8_t mounted;            /**< 是否已挂载                             */
+    uint32_t generation;        /**< 本次挂载编号，拒绝跨介质的延迟操作 */
 
     DIR     dir;                /**< 目录遍历句柄                           */
     uint8_t dir_opened;         /**< 目录是否已打开                         */
@@ -54,6 +55,7 @@ static fs_vol_t          *s_default_vol;    /**< 默认卷（第一个挂载的�
 static os_mutex_handle_t s_file_mutex;  /**< 文件、目录操作与卸载互斥 */
 static fs_vol_t          *s_dir_vol;        /**< 当前打开目录所属的卷      */
 static fs_fd_entry_t      s_fds[FS_MAX_OPEN_FILES];  /**< 全局 fd 表    */
+static uint32_t s_generation;
 
 /* ================================================================
  *  FRESULT → err_code_t 翻译
@@ -199,6 +201,8 @@ fs_vol_t *fs_svc_mount(const char *drive)
     }
 
     vol->mounted = 1;
+    if (++s_generation == 0u) ++s_generation;
+    vol->generation = s_generation;
 
     /* 链入全局链表 */
     vol->next  = s_vol_list;
@@ -425,6 +429,87 @@ int fs_svc_read_spans(const char *path, const fs_read_span_t *spans, uint32_t co
     os_svc_mutex_unlock(s_file_mutex);
     os_svc_free(file);
     return rc;
+}
+
+/* 挂载编号只在文件锁内读取，不保留可能被卸载释放的卷指针。 */
+int fs_svc_get_generation(const char *path, uint32_t *generation)
+{
+    fs_vol_t *vol;
+    int rc;
+
+    if (!path || !generation) return ERR_PARAM;
+    if (!s_file_mutex) return ERR_NOT_READY;
+    rc = os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER);
+    if (rc != ERR_OK) return rc;
+    vol = vol_from_path(path);
+    rc = vol && vol->mounted ? ERR_OK : ERR_NOT_READY;
+    if (rc == ERR_OK) *generation = vol->generation;
+    os_svc_mutex_unlock(s_file_mutex);
+    return rc;
+}
+
+/* 单次短事务共享一个临时 FIL；先核对挂载编号再打开，避免请求落到新卡。 */
+static int fs_access_at(const char *path, uint32_t generation, uint32_t offset,
+                        void *buffer, uint32_t size, uint32_t *actual,
+                        uint8_t writing, uint8_t truncate)
+{
+    fs_vol_t *vol;
+    FIL *file;
+    FRESULT fr, close_fr;
+    UINT done = 0u;
+    int rc;
+
+    if (!path || !generation || !buffer || !size || offset > UINT32_MAX - size)
+        return ERR_PARAM;
+    if (actual) *actual = 0u;
+    if (!s_file_mutex) return ERR_NOT_READY;
+    file = os_svc_malloc(sizeof(*file));
+    if (!file) return ERR_NO_MEM;
+    rc = os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER);
+    if (rc != ERR_OK) { os_svc_free(file); return rc; }
+    vol = vol_from_path(path);
+    if (!vol || !vol->mounted || vol->generation != generation) {
+        rc = ERR_NOT_READY;
+    } else {
+        fr = f_open(file, path, writing ? (FA_WRITE | FA_OPEN_ALWAYS) : FA_READ);
+        if (fr == FR_OK) {
+            if (offset > f_size(file)) {
+                fr = writing ? FR_INVALID_PARAMETER : FR_OK;
+            } else {
+                fr = f_lseek(file, offset);
+                if (fr == FR_OK) {
+                    if (writing) fr = f_write(file, buffer, size, &done);
+                    else fr = f_read(file, buffer, size, &done);
+                }
+                if (fr == FR_OK && writing && done == size && truncate)
+                    fr = f_truncate(file);
+                if (fr == FR_OK && writing && done == size) fr = f_sync(file);
+            }
+            close_fr = f_close(file);
+            if (fr == FR_OK) fr = close_fr;
+        }
+        rc = fr_to_err(fr);
+        if (rc == ERR_OK && writing && done != size) rc = ERR_FS_FULL;
+        if (rc == ERR_OK && actual) *actual = done;
+    }
+    os_svc_mutex_unlock(s_file_mutex);
+    os_svc_free(file);
+    return rc;
+}
+
+/* 读取到 EOF 返回实际长度，输出数据只在成功时有效。 */
+int fs_svc_read_at(const char *path, uint32_t generation, uint32_t offset,
+                   void *buffer, uint32_t size, uint32_t *actual)
+{
+    if (!actual) return ERR_PARAM;
+    return fs_access_at(path, generation, offset, buffer, size, actual, 0u, 0u);
+}
+
+/* 仅完整写入才截尾；失败保留可由上层校验识别的尾部。 */
+int fs_svc_write_at(const char *path, uint32_t generation, uint32_t offset,
+                    const void *buffer, uint32_t size, uint8_t truncate)
+{
+    return fs_access_at(path, generation, offset, (void *)buffer, size, NULL, 1u, truncate);
 }
 
 int fs_svc_write(uint8_t fd, const void *buf, uint32_t size, uint32_t *bw)

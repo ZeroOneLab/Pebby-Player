@@ -60,6 +60,7 @@ typedef struct {
     app_player_mode_t mode;                /**< 当前播放模式 */
     app_player_scope_t scope;              /**< 当前播放范围 */
     uint8_t display_flags;                 /**< APP_PLAYER_DISPLAY_* 组合 */
+    uint8_t favorites;                     /**< 非零表示后续选曲限定收藏列表 */
     int16_t lyric_offset_ms;               /**< 用户歌词偏移（ms，正=提前） */
     int error;                            /**< 播放错误码 */
 } app_player_snapshot_t;
@@ -109,6 +110,29 @@ int app_player_get_media(app_player_media_t *media);
  * @retval  ERR_RANGE 路径过长；ERR_NOT_READY 设备或介质未就绪
  */
 int app_player_play(const char *path);
+
+/**
+ * @brief   从收藏列表播放路径，同曲只切换选曲来源，不重播
+ * @param   [in] path: 已收藏的完整路径
+ * @retval  ERR_OK 已接受；ERR_NOT_FOUND 已移除；其他 ERR_* 同 play 或收藏读取错误
+ */
+int app_player_play_favorite(const char *path);
+
+/**
+ * @brief   查询指定曲目会话的收藏状态
+ * @param   [in] track_id: UI 正在展示的会话编号
+ * @param   [out] selected: 是否已收藏
+ * @retval  ERR_OK 成功；ERR_NOT_READY 会话已变化；其他 ERR_* 收藏读取失败
+ */
+int app_player_favorite_status(uint32_t track_id, uint8_t *selected);
+
+/**
+ * @brief   提交指定曲目会话的收藏切换请求
+ * @param   [in] track_id: 双击时展示的会话编号
+ * @retval  ERR_OK 已提交；ERR_NOT_READY 会话已变化或不可收藏；ERR_BUSY 前次请求未完成
+ * @note    只复制路径，写入由现有应用循环执行；结果由收藏模块领取。
+ */
+int app_player_favorite_request(uint32_t track_id);
 
 /**
  * @brief   请求停止，完成状态通过快照查询

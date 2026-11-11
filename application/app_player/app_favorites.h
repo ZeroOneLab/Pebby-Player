@@ -1,0 +1,91 @@
+/**
+ * @file    app_favorites.h
+ * @brief   SD 卡收藏路径与有界索引
+ */
+
+#ifndef APP_FAVORITES_H
+#define APP_FAVORITES_H
+
+#include <stdint.h>
+
+#define APP_FAVORITES_MAX 128u /**< 每张卡的收藏上限；索引占 256 字节 */
+#define APP_FAVORITES_NONE UINT16_MAX /**< 无收藏记录 */
+
+/**
+ * @brief   创建收藏互斥锁，不读取 SD 卡
+ * @param   无
+ * @retval  ERR_OK 成功；ERR_NO_MEM 锁分配失败
+ */
+int app_favorites_init(void);
+
+/**
+ * @brief   查询收藏数量，首次访问本次挂载时恢复索引
+ * @param   [out] count: 收藏数量
+ * @retval  ERR_OK 成功；其他 ERR_* 介质、内存或格式错误
+ */
+int app_favorites_count(uint16_t *count);
+
+/**
+ * @brief   读取一项收藏的完整路径
+ * @param   [in] index: 收藏序号，从 1 开始
+ * @param   [out] path: 路径缓冲区
+ * @param   [in] size: 缓冲区字节数
+ * @param   [out] record: 可为 NULL；本次播放期间稳定的记录编号
+ * @retval  ERR_OK 成功；ERR_RANGE 序号或缓冲区越界；其他 ERR_* 读取失败
+ * @note    记录编号在无播放会话的文件整理后改变，不用于掉电保存。
+ */
+int app_favorites_get(uint16_t index, char *path, uint32_t size, uint16_t *record);
+
+/**
+ * @brief   按完整路径查找收藏，ASCII 大小写不敏感
+ * @param   [in] path: 歌曲路径
+ * @param   [out] index: 可为 NULL；命中时为 1 起的序号
+ * @param   [out] record: 可为 NULL；命中时为记录编号
+ * @retval  ERR_OK 找到；ERR_NOT_FOUND 未收藏；其他 ERR_* 查询失败
+ */
+int app_favorites_find(const char *path, uint16_t *index, uint16_t *record);
+
+/**
+ * @brief   按收藏顺序选择相邻项，当前记录已移除时仍能找到后继
+ * @param   [in] current: 当前记录编号
+ * @param   [in] direction: 正数下一首，负数上一首，零仅查询当前项
+ * @param   [in] wrap: 非零允许首尾回绕
+ * @param   [out] path: 至少 128 字节的路径缓冲区
+ * @param   [out] record: 选中的记录编号
+ * @retval  ERR_OK 成功；ERR_EMPTY 无候选；其他 ERR_* 读取失败
+ */
+int app_favorites_adjacent(uint16_t current, int direction, uint8_t wrap,
+                            char *path, uint16_t *record);
+
+/**
+ * @brief   复制并绑定本次挂载的收藏切换请求，不在调用处写卡
+ * @param   [in] path: 至多 127 字节的完整歌曲路径
+ * @retval  ERR_OK 已提交；ERR_BUSY 前次请求未领取；其他 ERR_* 请求无效
+ */
+int app_favorites_request(const char *path);
+
+/**
+ * @brief   由现有应用循环执行一项收藏请求
+ * @param   无
+ * @retval  无
+ * @note    任务上下文调用；不持有播放器快照锁，结果由 UI 领取。
+ */
+void app_favorites_update(void);
+
+/**
+ * @brief   领取异步收藏结果，未完成时保留请求
+ * @param   [out] selected: 成功时的收藏状态
+ * @param   [out] result: 写入或查询结果
+ * @retval  ERR_OK 结果已领取；ERR_AGAIN 尚无结果；ERR_NOT_READY 未初始化
+ */
+int app_favorites_result(uint8_t *selected, int *result);
+
+/**
+ * @brief   达到阈值时整理收藏文件，仅在播放会话已释放时调用
+ * @param   无
+ * @retval  无
+ * @note    调用方须阻止新播放会话并发开始；双文件交替提交，失败保留原文件。
+ */
+void app_favorites_compact(void);
+
+#endif /* APP_FAVORITES_H */

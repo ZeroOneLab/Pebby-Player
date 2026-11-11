@@ -189,7 +189,7 @@ static void app_ui_program_key(uint8_t key, Key_return_t ev)
     if (wegui.menu == &m_clock_show)
         app_clock_user_key(key, ev);
 #if APP_PLAYER_EN
-    else if (wegui.menu == &m_music_play)
+    else if (wegui.menu == &m_music_play || wegui.menu == &m_music_favorites)
         app_player_ui_key(key, ev);
 #endif
 }

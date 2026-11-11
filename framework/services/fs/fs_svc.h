@@ -140,6 +140,44 @@ typedef struct {
  */
 int fs_svc_read_spans(const char *path, const fs_read_span_t *spans, uint32_t count);
 
+/**
+ * @brief   查询本次挂载的编号，重新挂载后编号改变
+ * @param   [in] path: 带盘符的路径
+ * @param   [out] generation: 非零挂载编号
+ * @retval  ERR_OK 成功；ERR_PARAM 参数无效；ERR_NOT_READY 卷不可访问
+ */
+int fs_svc_get_generation(const char *path, uint32_t *generation);
+
+/**
+ * @brief   临时打开文件读取一个区域，不占用公共文件描述符
+ * @param   [in] path: 文件路径
+ * @param   [in] generation: get_generation 返回的挂载编号，拒绝跨卡访问
+ * @param   [in] offset: 文件内字节位置
+ * @param   [out] buffer: 读取缓冲区
+ * @param   [in] size: 缓冲区大小，非零
+ * @param   [out] actual: 实际读取字节数，允许 EOF 短读
+ * @retval  ERR_OK 成功；ERR_PARAM 参数无效；ERR_NOT_READY 挂载已改变
+ * @retval  ERR_NO_MEM 临时对象分配失败；其他 ERR_* 文件操作失败
+ * @note    仅任务上下文调用；一次操作与卷卸载互斥，不在绘制或目录回调中调用。
+ */
+int fs_svc_read_at(const char *path, uint32_t generation, uint32_t offset,
+                   void *buffer, uint32_t size, uint32_t *actual);
+
+/**
+ * @brief   临时打开或创建文件写入一个区域，同步后关闭
+ * @param   [in] path: 文件路径
+ * @param   [in] generation: get_generation 返回的挂载编号
+ * @param   [in] offset: 写入位置，不得超过已有文件长度
+ * @param   [in] buffer: 待写入数据
+ * @param   [in] size: 数据字节数，非零
+ * @param   [in] truncate: 非零时成功写入后截去尾部，否则保留后续数据
+ * @retval  ERR_OK 完整写入并关闭；ERR_FS_FULL 短写；ERR_NOT_READY 挂载已改变
+ * @retval  ERR_PARAM 参数无效；ERR_NO_MEM 临时对象分配失败；其他 ERR_* 操作失败
+ * @note    不占用公共描述符；失败不保证回滚，调用方须提供格式校验和恢复策略。
+ */
+int fs_svc_write_at(const char *path, uint32_t generation, uint32_t offset,
+                    const void *buffer, uint32_t size, uint8_t truncate);
+
 
 /**
  * @brief   写入文件数据

@@ -348,7 +348,7 @@ menu_t m_music = {
 menu_t m_music_browse = {
     .fatherMenu = &m_music,
     .subMenu = APP_STORAGE_FB_ROOT,
-    .nextMenu = &m_music_now_playing,
+    .nextMenu = &m_music_favorites,
     .titel =
         {
             .str_zh_CN = "播放音乐",
@@ -378,8 +378,8 @@ menu_t m_music_now_playing = {
         },
     .discribe =
         {
-            .str_zh_CN = "2.返回播放",
-            .str_en_US = "2.Now Playing",
+            .str_zh_CN = "3.返回播放",
+            .str_en_US = "3.Now Playing",
         },
     .menuType = wMessage,
     .menuPar.wMessage_Par =
@@ -398,8 +398,8 @@ menu_t m_music_stop = {
         },
     .discribe =
         {
-            .str_zh_CN = "3.结束播放",
-            .str_en_US = "3.Stop",
+            .str_zh_CN = "4.结束播放",
+            .str_en_US = "4.Stop",
         },
     .menuType = wMessage,
     .menuPar.wMessage_Par =
@@ -419,8 +419,8 @@ menu_t m_music_settings = {
         },
     .discribe =
         {
-            .str_zh_CN = "4.播放设置",
-            .str_en_US = "4.Playback",
+            .str_zh_CN = "5.播放设置",
+            .str_en_US = "5.Playback",
         },
     .menuType = mList,
     .menuPar.mList_Par =
@@ -679,8 +679,8 @@ menu_t m_music_effects = {
         },
     .discribe =
         {
-            .str_zh_CN = "5.声音设置",
-            .str_en_US = "5.Sound",
+            .str_zh_CN = "6.声音设置",
+            .str_en_US = "6.Sound",
         },
     .menuType = mList,
     .menuPar.mList_Par =
@@ -759,8 +759,8 @@ menu_t m_music_display = {
         },
     .discribe =
         {
-            .str_zh_CN = "6.播放显示",
-            .str_en_US = "6.Player View",
+            .str_zh_CN = "7.播放显示",
+            .str_en_US = "7.Player View",
         },
     .menuType = mList,
     .menuPar.mList_Par =
@@ -872,8 +872,8 @@ menu_t m_music_listening_time = {
         },
     .discribe =
         {
-            .str_zh_CN = "7.累计听歌时间",
-            .str_en_US = "7.Listening Time",
+            .str_zh_CN = "8.累计听歌时间",
+            .str_en_US = "8.Listening Time",
         },
     .menuType = wMessage,
     .menuPar.wMessage_Par =
@@ -885,9 +885,8 @@ menu_t m_music_listening_time = {
 menu_t m_music_info = {
     .fatherMenu = &m_music,
     .subMenu = &m_music_info_mp3,
-    .nextMenu = &m_music_favorites,
     .titel = { .str_zh_CN = "音乐说明", .str_en_US = "Format Guide" },
-    .discribe = { .str_zh_CN = "8.音乐说明", .str_en_US = "8.Format Guide" },
+    .discribe = { .str_zh_CN = "9.音乐说明", .str_en_US = "9.Format Guide" },
     .menuType = mList,
 };
 
@@ -919,11 +918,15 @@ menu_t m_music_info_wav = {
 
 menu_t m_music_favorites = {
     .fatherMenu = &m_music,
+    .subMenu = APP_STORAGE_FB_ROOT,
+    .nextMenu = &m_music_now_playing,
     .titel = { .str_zh_CN = "我的收藏", .str_en_US = "Favorites" },
-    .discribe = { .str_zh_CN = "9.我的收藏", .str_en_US = "9.Favorites" },
-    .menuType = wMessage,
-    .menuPar.wMessage_Par = {
-        .Tip_string = { .str_zh_CN = "暂未开放", .str_en_US = "Not available" },
+    .discribe = { .str_zh_CN = "2.我的收藏", .str_en_US = "2.Favorites" },
+    .menuType = mList,
+    .menuPar.mList_Par = {
+        .begin_fun = app_player_ui_browser_begin,
+        .loop_fun = app_player_ui_browser_loop,
+        .quit_fun = app_player_ui_browser_quit,
     },
 };
 

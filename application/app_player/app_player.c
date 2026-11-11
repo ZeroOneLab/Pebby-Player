@@ -11,6 +11,7 @@
 #include "error_code.h"
 #include "app_config.h"
 #include "app_player_scan.h"
+#include "app_favorites.h"
 #include "app_settings_player.h"
 #include "audio_svc.h"
 #include "event_svc.h"
@@ -41,6 +42,11 @@ static volatile uint8_t s_busy;                   /**< 会话尚未释放 */
 static volatile uint8_t s_cancel;                 /**< 停止整个播放序列 */
 static int8_t s_direction;                      /**< 待执行的切歌方向 */
 static uint8_t s_auto_advance;                   /**< 当前曲目由自动连播选中 */
+static uint8_t s_favorites;
+static uint8_t s_pending_favorites;
+static uint16_t s_favorite_record;
+static uint16_t s_pending_record;
+static uint16_t s_favorite_failures;             /**< 连续错误最多检查一轮收藏 */
 static char s_skip_first[PLAYER_PATH_LEN];       /**< 连续失败的首曲，防止绕圈重试 */
 static app_player_mode_t s_skip_mode;
 static app_player_scope_t s_skip_scope;
@@ -495,6 +501,43 @@ static uint8_t player_track_error(int rc)
                      rc == ERR_PERM || rc == ERR_RANGE);
 }
 
+/* 收藏选曲不访问歌曲目录；移除当前项后按原追加编号找下一项。 */
+static int player_find_favorite(app_player_mode_t mode, int direction,
+                                 uint8_t failed, char *path)
+{
+    uint16_t count, record, index;
+    int rc = app_favorites_count(&count);
+    uint8_t wrap = direction || mode != APP_PLAYER_MODE_SEQUENCE;
+
+    if (rc != ERR_OK) return rc;
+    if (!count) return ERR_EMPTY;
+    if (failed) {
+        if (++s_favorite_failures >= count) return ERR_EMPTY;
+        rc = app_favorites_adjacent(s_favorite_record, 1, wrap, path, &record);
+    } else if (mode == APP_PLAYER_MODE_RANDOM) {
+        s_random ^= os_svc_get_tick_ms();
+        if (!s_random) s_random = 0x6D2B79F5u;
+        s_random ^= s_random << 13;
+        s_random ^= s_random >> 17;
+        s_random ^= s_random << 5;
+        index = (uint16_t)(s_random % count + 1u);
+        rc = app_favorites_get(index, path, PLAYER_PATH_LEN, &record);
+        if (rc == ERR_OK && count > 1u && record == s_favorite_record)
+            rc = app_favorites_get((uint16_t)(index % count + 1u), path, PLAYER_PATH_LEN, &record);
+    } else {
+        int step = direction ? direction : mode == APP_PLAYER_MODE_SINGLE_LOOP ? 0 : 1;
+        rc = app_favorites_adjacent(s_favorite_record, step, wrap, path, &record);
+        if (rc == ERR_EMPTY && !step)
+            rc = app_favorites_adjacent(s_favorite_record, 1, 1u, path, &record);
+    }
+    if (rc == ERR_OK) {
+        os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+        s_favorite_record = record;
+        os_svc_mutex_unlock(s_snapshot_mutex);
+    }
+    return rc;
+}
+
 /* 结束回调在音频任务清理之后运行，可直接提交相邻歌曲 */
 static void player_audio_event(audio_event_t event, int value)
 {
@@ -504,7 +547,7 @@ static void player_audio_event(audio_event_t event, int value)
     app_player_mode_t mode;
     app_player_scope_t scope;
     app_player_scan_ops_t scan_ops;
-    uint8_t timer_expired, replace_track, skip_failed;
+    uint8_t timer_expired, replace_track, skip_failed, favorites;
 
     if (event == AUDIO_EVT_META) {
         player_publish_meta();
@@ -542,7 +585,12 @@ static void player_audio_event(audio_event_t event, int value)
     timer_expired = player_timer_expired();
     skip_failed = event == AUDIO_EVT_ERROR && s_auto_advance && player_track_error(value);
     replace_track = s_pending_path[0] != '\0';
-    if (replace_track) strcpy(path, s_pending_path);
+    if (replace_track) {
+        strcpy(path, s_pending_path);
+        s_favorites = s_pending_favorites;
+        s_favorite_record = s_pending_record;
+    }
+    favorites = s_favorites;
     s_pending_path[0] = '\0';
     s_direction = 0;
     if (!s_cancel) s_snapshot.state = APP_PLAYER_PREPARING;
@@ -554,8 +602,13 @@ static void player_audio_event(audio_event_t event, int value)
 
     if (!s_cancel && !s_source.removed && !timer_expired && (skip_failed || event == AUDIO_EVT_COMPLETED ||
         (event == AUDIO_EVT_STOPPED && (direction || replace_track)))) {
-        if (!skip_failed) s_skip_first[0] = '\0';
-        if (skip_failed) {
+        if (!skip_failed) {
+            s_skip_first[0] = '\0';
+            s_favorite_failures = 0u;
+        }
+        if (replace_track) rc = ERR_OK;
+        else if (favorites) rc = player_find_favorite(mode, direction, skip_failed, path);
+        else if (skip_failed) {
             uint8_t wrap = (uint8_t)(mode != APP_PLAYER_MODE_SEQUENCE);
 
             LOG_W("skip unplayable: %d, file=%s", value, s_source.path);
@@ -572,8 +625,7 @@ static void player_audio_event(audio_event_t event, int value)
             else
                 rc = player_find_adjacent(1, wrap, path);
             if (rc == ERR_OK && strcmp(path, s_skip_first) == 0) rc = ERR_EMPTY;
-        } else if (replace_track) rc = ERR_OK;
-        else if (mode == APP_PLAYER_MODE_RANDOM) rc = player_find_random(path);
+        } else if (mode == APP_PLAYER_MODE_RANDOM) rc = player_find_random(path);
         else if (direction) {
             /* 手动切歌保持首尾回绕；随机仍只扫当前目录。 */
             if (scope == APP_PLAYER_SCOPE_RECURSIVE)
@@ -593,7 +645,8 @@ static void player_audio_event(audio_event_t event, int value)
             else
                 rc = player_find_adjacent(1, wrap, path);
         }
-        if (rc == ERR_EMPTY && !skip_failed && !direction && mode == APP_PLAYER_MODE_SEQUENCE) {
+        if (rc == ERR_EMPTY && !skip_failed && (favorites ||
+            (!direction && mode == APP_PLAYER_MODE_SEQUENCE))) {
             player_finish(event, ERR_OK);
             return;
         }
@@ -646,6 +699,8 @@ int app_player_init(audio_dev_base_t *dev, const char *drive)
         return rc;
     }
     audio_svc_set_volume(APP_PLAYER_VOLUME_DEFAULT);
+    rc = app_favorites_init();
+    if (rc != ERR_OK) LOG_W("favorites unavailable: %d", rc);
     s_initialized = 1u;
     return ERR_OK;
 }
@@ -666,11 +721,12 @@ int app_player_get_media(app_player_media_t *media)
 }
 
 /* 同曲只恢复页面；新曲先暂存，等旧会话清理后再建立数据源。 */
-int app_player_play(const char *path)
+static int player_play(const char *path, uint8_t favorites)
 {
     app_player_media_t media;
     audio_state_t state;
     int rc;
+    uint16_t record = APP_FAVORITES_NONE;
 
     if (!s_initialized) return ERR_NOT_READY;
     if (!path || !path[0]) return ERR_PARAM;
@@ -686,19 +742,37 @@ int app_player_play(const char *path)
         audio_svc_get_state(&state);
         if (s_cancel || s_source.removed ||
             (state != AUDIO_STATE_PLAYING && state != AUDIO_STATE_PAUSED)) rc = ERR_BUSY;
-        else if (strcmp(path, s_source.path) == 0) rc = ERR_OK;
+        else if (strcmp(path, s_source.path) == 0) {
+            rc = favorites ? app_favorites_find(path, NULL, &record) : ERR_OK;
+            if (rc == ERR_OK) {
+                s_favorites = favorites;
+                s_favorite_record = record;
+                s_favorite_failures = 0u;
+            }
+        }
         else if (player_timer_expired()) rc = ERR_BUSY;
         else {
-            rc = audio_svc_stop();
+            rc = favorites ? app_favorites_find(path, NULL, &record) : ERR_OK;
+            if (rc == ERR_OK) rc = audio_svc_stop();
             if (rc == ERR_OK) {
                 strcpy(s_pending_path, path);
+                s_pending_favorites = favorites;
+                s_pending_record = record;
                 s_direction = 0;
             }
         }
         os_svc_mutex_unlock(s_snapshot_mutex);
         return rc;
     }
+    rc = favorites ? app_favorites_find(path, NULL, &record) : ERR_OK;
+    if (rc != ERR_OK) {
+        os_svc_mutex_unlock(s_snapshot_mutex);
+        return rc;
+    }
     s_pending_path[0] = '\0';
+    s_favorites = favorites;
+    s_favorite_record = record;
+    s_favorite_failures = 0u;
     s_busy = 1u;
     s_cancel = 0u;
     s_direction = 0;
@@ -708,6 +782,54 @@ int app_player_play(const char *path)
     os_svc_mutex_unlock(s_snapshot_mutex);
     rc = player_start(path);
     if (rc != ERR_OK) player_finish(AUDIO_EVT_ERROR, rc);
+    return rc;
+}
+
+/* 文件浏览选择显式恢复普通目录选曲来源。 */
+int app_player_play(const char *path)
+{
+    return player_play(path, 0u);
+}
+
+/* 收藏来源与当前页面独立，切页、熄屏和返回播放不改变它。 */
+int app_player_play_favorite(const char *path)
+{
+    return player_play(path, 1u);
+}
+
+/* 快照锁固定会话路径，收藏模块不会反向获取此锁。 */
+int app_player_favorite_status(uint32_t track_id, uint8_t *selected)
+{
+    int rc;
+    if (!selected) return ERR_PARAM;
+    if (!s_initialized) return ERR_NOT_READY;
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    if (!track_id || track_id != s_snapshot.track_id) rc = ERR_NOT_READY;
+    else {
+        rc = app_favorites_find(s_source.path, NULL, NULL);
+        if (rc == ERR_OK || rc == ERR_NOT_FOUND) {
+            *selected = rc == ERR_OK;
+            rc = ERR_OK;
+        }
+    }
+    os_svc_mutex_unlock(s_snapshot_mutex);
+    return rc;
+}
+
+/* 双击只提交受会话编号保护的路径，不从 UI 写卡。 */
+int app_player_favorite_request(uint32_t track_id)
+{
+    audio_state_t state;
+    int rc;
+
+    if (!s_initialized) return ERR_NOT_READY;
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    audio_svc_get_state(&state);
+    if (!track_id || track_id != s_snapshot.track_id || !s_busy || s_cancel ||
+        s_source.removed || (state != AUDIO_STATE_PLAYING && state != AUDIO_STATE_PAUSED))
+        rc = ERR_NOT_READY;
+    else rc = app_favorites_request(s_source.path);
+    os_svc_mutex_unlock(s_snapshot_mutex);
     return rc;
 }
 
@@ -760,6 +882,11 @@ void app_player_update(void)
         s_listening.save_pending = 0u;
         if (rc != ERR_OK) LOG_W("save listening time failed: %d", rc);
     }
+    os_svc_mutex_unlock(s_snapshot_mutex);
+    app_favorites_update();
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    /* 快照锁阻止整理期间开始新会话，记录编号只在无播放时改变。 */
+    if (!s_busy) app_favorites_compact();
     os_svc_mutex_unlock(s_snapshot_mutex);
 }
 
@@ -1110,6 +1237,7 @@ int app_player_get_snapshot(app_player_snapshot_t *snapshot)
     snapshot->mode = s_mode;
     snapshot->scope = s_scope;
     snapshot->display_flags = s_display_flags;
+    snapshot->favorites = s_favorites;
     snapshot->lyric_offset_ms = s_lyric_offset_ms;
     audio_svc_get_volume(&snapshot->volume);
     audio_svc_get_state(&state);

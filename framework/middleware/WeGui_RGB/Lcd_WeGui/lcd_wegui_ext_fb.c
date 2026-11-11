@@ -230,6 +230,7 @@ static uint16_t s_hist_top[FB_MAX_DEPTH];   /**< 每层离开时的顶部下标 
 
 static uint8_t          s_active;               /**< 文件浏览器是否激活中      */
 static fb_callback_t    s_callback;             /**< 文件选中回调              */
+static const fb_list_source_t *s_list_source;   /**< 可选平铺列表，静态借用 */
 static menu_t          *s_owner;                /**< 当前拥有者菜单            */
 
 static uint8_t   s_suspended;             /**< 挂起标志：1=状态保留中，0=正常/已销毁 */
@@ -351,7 +352,18 @@ static void refresh_slots(void)
     memset(s_name_buf, 0, sizeof(s_name_buf));
     window.first = s_top_idx;
     window.count = valid;
-    if (valid && fs_svc_dir_walk(s_path, fb_fill_names, &window) != ERR_OK) {
+    if (s_list_source) {
+        for (uint8_t i = 0u; i < valid; i++) {
+            char *name = s_name_buf[i];
+            const char *leaf;
+            if (s_list_source->path((uint16_t)(s_top_idx + i), name, FB_NAME_LEN) != ERR_OK) {
+                name[0] = '\0';
+                continue;
+            }
+            leaf = fs_svc_path_name(name);
+            memmove(name, leaf, strlen(leaf) + 1u);
+        }
+    } else if (valid && fs_svc_dir_walk(s_path, fb_fill_names, &window) != ERR_OK) {
         memset(s_name_buf, 0, sizeof(s_name_buf));
     }
     for (uint8_t i = 0; i < FB_SLOT_COUNT; i++) {
@@ -477,6 +489,7 @@ void fb_tick(uint16_t ms)
 
 void fb_begin(void)
 {
+    s_list_source = NULL;
     s_owner = wegui.menu;
     memset(s_hist_idx, 0, sizeof(s_hist_idx));
     memset(fb_slots, 0, sizeof(fb_slots));
@@ -495,6 +508,36 @@ void fb_begin(void)
     mList_par.ext_item_count = s_file_total;
 
     sync_cursor();
+}
+
+/* 平铺列表仅替换数据读取，共用窗口、字形和菜单绘制。 */
+int fb_list_begin(const fb_list_source_t *source)
+{
+    uint16_t count;
+    int rc;
+
+    if (!source || !source->count || !source->path) return ERR_PARAM;
+    rc = source->count(&count);
+    if (rc != ERR_OK) return rc;
+    s_list_source = source;
+    s_owner = wegui.menu;
+    s_top_idx = 1u;
+    s_file_total = count;
+    s_current_idx = count ? 1u : 0u;
+    s_active = 1u;
+    s_suspended = 0u;
+#if WEGUI_FONT_CHINESE_EN == 2
+    s_font_notice = 0u;
+#endif
+    refresh_slots();
+    sync_cursor();
+    return ERR_OK;
+}
+
+/* 返回真实列表序号，显示槽位序号只用于绘制。 */
+uint16_t fb_get_index(void)
+{
+    return fb_is_active() ? s_current_idx : 0u;
 }
 
 /* 浏览器行优先使用外置字形；未命中时逐字回退片内字库（含基础菜单字）。 */
@@ -558,6 +601,7 @@ void fb_quit(void)
     s_active    = 0;
     s_depth     = 0;
     s_callback  = 0x00;
+    s_list_source = NULL;
     s_owner     = 0x00;
     s_suspended = 0;
     mList_par.ext_item_count = 0;
@@ -592,7 +636,9 @@ void fb_resume(void)
 #endif
 
     /* 重新扫描目录（文件可能增减） */
-    s_file_total = fb_fs_get_count(s_path);
+    if (s_list_source) {
+        if (s_list_source->count(&s_file_total) != ERR_OK) s_file_total = 0u;
+    } else s_file_total = fb_fs_get_count(s_path);
 
     /* 边界修正：文件数减少时防止越界 */
     if (s_current_idx > s_file_total) s_current_idx = s_file_total;
@@ -608,10 +654,10 @@ void fb_resume(void)
 /* 定位光标到指定目录下的文件（用于切歌跟随、外部跳转等场景） */
 void fb_set_cursor(const char *dir, uint16_t file_idx)
 {
-    if (!dir) return;
+    if (!dir && !s_list_source) return;
 
     /* 目录变更则重新定位 */
-    if (strcmp(s_path, dir) != 0) {
+    if (!s_list_source && strcmp(s_path, dir) != 0) {
         strncpy(s_path, dir, sizeof(s_path) - 1);
         s_path[sizeof(s_path) - 1] = '\0';
         s_file_total = fb_fs_get_count(s_path);
@@ -679,7 +725,7 @@ uint8_t fb_key_handler(uint8_t key, uint8_t allow_loop)
         sync_cursor();
         return 1u;
     } else if (key == 2) { /* 返回 */
-        if (s_depth == 0) {
+        if (s_list_source || s_depth == 0) {
             return wegui_mlist_Back_menu();
         }
 
@@ -697,6 +743,13 @@ uint8_t fb_key_handler(uint8_t key, uint8_t allow_loop)
         mList_par.list_y_offset_cur     = 0;
         mList_par.list_y_offset_target  = 0;
     } else if (key == 4) { /* 确认 */
+        if (s_list_source) {
+            char path[FB_PATH_LEN];
+            if (s_current_idx && s_callback &&
+                s_list_source->path(s_current_idx, path, sizeof(path)) == ERR_OK)
+                s_callback(path);
+            return 1u;
+        }
         /* 拼接选中项，路径过长时保留当前目录。 */
         if (fb_fs_enter(s_path, s_current_idx) != 0) return 0u;
 
@@ -770,6 +823,17 @@ void fb_set_callback(fb_callback_t cb)
 
 void fb_begin(void)
 {
+}
+
+int fb_list_begin(const fb_list_source_t *source)
+{
+    (void)source;
+    return ERR_NOT_SUPPORT;
+}
+
+uint16_t fb_get_index(void)
+{
+    return 0u;
 }
 
 void fb_quit(void)

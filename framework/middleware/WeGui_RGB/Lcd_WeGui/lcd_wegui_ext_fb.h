@@ -88,6 +88,12 @@ extern struct menu_t fb_slots[FB_SLOT_COUNT];  /**< 文件浏览器动态菜单�
 /** @brief 文件选中回调：用户确认选择文件时调用，参数为完整路径 */
 typedef void (*fb_callback_t)(const char *path);
 
+/** 平铺列表的数据入口；回调仅在 UI 任务读取阶段调用，返回 ERR_*。 */
+typedef struct {
+    int (*count)(uint16_t *count); /**< 返回真实条目数，错误不解释为空列表 */
+    int (*path)(uint16_t index, char *path, uint32_t size); /**< 1 起序号，输出完整路径 */
+} fb_list_source_t;
+
 /* ================================================================
  *  API
  * ================================================================ */
@@ -100,6 +106,21 @@ void fb_set_callback(fb_callback_t cb);
 
 /** @brief 进入文件浏览器 */
 void fb_begin(void);
+
+/**
+ * @brief   使用平铺路径列表启动浏览，共用文件浏览器的四个显示槽位
+ * @param   [in] source: 调用方静态持有的数据入口
+ * @retval  ERR_OK 成功；ERR_PARAM 回调缺失；其他 ERR_* 数量读取失败
+ * @note    不提供目录层级；确认交给 fb_set_callback，返回键退出当前菜单。
+ */
+int fb_list_begin(const fb_list_source_t *source);
+
+/**
+ * @brief   查询当前列表中的真实选中序号
+ * @param   无
+ * @return  1 起序号；0 表示标题或浏览器未激活。
+ */
+uint16_t fb_get_index(void);
 
 #if WEGUI_FB_EN
 #define FB_NAME_X 10u /**< 文件名文字区域左边距 */
