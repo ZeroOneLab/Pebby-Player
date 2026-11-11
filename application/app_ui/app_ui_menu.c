@@ -15,7 +15,7 @@ menu_t m_main = {
 #if APP_PLAYER_EN
     .subMenu = &m_music,
 #else
-    .subMenu = &m_clock,
+    .subMenu = &m_ebook,
 #endif
     .titel =
         {
@@ -28,6 +28,71 @@ menu_t m_main = {
             .str_en_US = "",
         },
     .menuType = mList,
+};
+
+/* 占位项只显示只读消息，不进入阅读、游戏或文件操作。 */
+menu_t m_ebook = {
+    .fatherMenu = &m_main,
+    .nextMenu = &m_games,
+    .titel = { .str_zh_CN = "电子书", .str_en_US = "E-books" },
+    .discribe = {
+#if APP_PLAYER_EN
+        .str_zh_CN = "2.电子书", .str_en_US = "2.E-books",
+#else
+        .str_zh_CN = "1.电子书", .str_en_US = "1.E-books",
+#endif
+    },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par = {
+        .Tip_string = { .str_zh_CN = "暂未开放", .str_en_US = "Not available" },
+    },
+};
+
+menu_t m_games = {
+    .fatherMenu = &m_main,
+    .subMenu = &m_game_snake,
+    .nextMenu = &m_clock,
+    .titel = { .str_zh_CN = "游戏", .str_en_US = "Games" },
+    .discribe = {
+#if APP_PLAYER_EN
+        .str_zh_CN = "3.游戏", .str_en_US = "3.Games",
+#else
+        .str_zh_CN = "2.游戏", .str_en_US = "2.Games",
+#endif
+    },
+    .menuType = mList,
+};
+
+menu_t m_game_snake = {
+    .fatherMenu = &m_games,
+    .nextMenu = &m_game_tetris,
+    .titel = { .str_zh_CN = "贪吃蛇", .str_en_US = "Snake" },
+    .discribe = { .str_zh_CN = "1.贪吃蛇", .str_en_US = "1.Snake" },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par = {
+        .Tip_string = { .str_zh_CN = "暂未开放", .str_en_US = "Not available" },
+    },
+};
+
+menu_t m_game_tetris = {
+    .fatherMenu = &m_games,
+    .nextMenu = &m_game_sokoban,
+    .titel = { .str_zh_CN = "俄罗斯方块", .str_en_US = "Tetris" },
+    .discribe = { .str_zh_CN = "2.俄罗斯方块", .str_en_US = "2.Tetris" },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par = {
+        .Tip_string = { .str_zh_CN = "暂未开放", .str_en_US = "Not available" },
+    },
+};
+
+menu_t m_game_sokoban = {
+    .fatherMenu = &m_games,
+    .titel = { .str_zh_CN = "推箱子", .str_en_US = "Sokoban" },
+    .discribe = { .str_zh_CN = "3.推箱子", .str_en_US = "3.Sokoban" },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par = {
+        .Tip_string = { .str_zh_CN = "暂未开放", .str_en_US = "Not available" },
+    },
 };
 
 /* 时钟 */
@@ -44,11 +109,11 @@ menu_t m_clock = {
     .discribe =
         {
 #if APP_PLAYER_EN
-            .str_zh_CN = "2.时钟",
-            .str_en_US = "2.Clock",
+            .str_zh_CN = "4.时钟",
+            .str_en_US = "4.Clock",
 #else
-            .str_zh_CN = "1.时钟",
-            .str_en_US = "1.Clock",
+            .str_zh_CN = "3.时钟",
+            .str_en_US = "3.Clock",
 #endif
         },
     .menuType = mList, // 菜单类型
@@ -266,7 +331,7 @@ menu_t m_clock_time_settings_second = {
 menu_t m_music = {
     .fatherMenu = &m_main,
     .subMenu = &m_music_browse,
-    .nextMenu = &m_clock,
+    .nextMenu = &m_ebook,
     .titel =
         {
             .str_zh_CN = "音乐",
@@ -820,6 +885,7 @@ menu_t m_music_listening_time = {
 menu_t m_music_info = {
     .fatherMenu = &m_music,
     .subMenu = &m_music_info_mp3,
+    .nextMenu = &m_music_favorites,
     .titel = { .str_zh_CN = "音乐说明", .str_en_US = "Format Guide" },
     .discribe = { .str_zh_CN = "8.音乐说明", .str_en_US = "8.Format Guide" },
     .menuType = mList,
@@ -849,6 +915,16 @@ menu_t m_music_info_wav = {
     .discribe = { .str_zh_CN = "3.WAV", .str_en_US = "3.WAV" },
     .menuType = wMessage,
     .menuPar.wMessage_Par = { .Press_func = app_player_ui_wav_info },
+};
+
+menu_t m_music_favorites = {
+    .fatherMenu = &m_music,
+    .titel = { .str_zh_CN = "我的收藏", .str_en_US = "Favorites" },
+    .discribe = { .str_zh_CN = "9.我的收藏", .str_en_US = "9.Favorites" },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par = {
+        .Tip_string = { .str_zh_CN = "暂未开放", .str_en_US = "Not available" },
+    },
 };
 
 /* 运行期改写返回目标，故不用 const menu_t。 */
@@ -889,11 +965,11 @@ menu_t m_sys_display = {
     .discribe =
         {
 #if APP_PLAYER_EN
-            .str_zh_CN = "3.显示",
-            .str_en_US = "3.Display",
+            .str_zh_CN = "5.显示",
+            .str_en_US = "5.Display",
 #else
-            .str_zh_CN = "2.显示",
-            .str_en_US = "2.Display",
+            .str_zh_CN = "4.显示",
+            .str_en_US = "4.Display",
 #endif
         },
     .menuType = mList, // 菜单类型
@@ -1066,11 +1142,11 @@ menu_t m_storage = {
     .discribe =
         {
 #if APP_PLAYER_EN
-            .str_zh_CN = "4.存储",
-            .str_en_US = "4.Storage",
+            .str_zh_CN = "6.存储",
+            .str_en_US = "6.Storage",
 #else
-            .str_zh_CN = "3.存储",
-            .str_en_US = "3.Storage",
+            .str_zh_CN = "5.存储",
+            .str_en_US = "5.Storage",
 #endif
         },
     .menuType = mList, // 菜单类型
@@ -1127,9 +1203,9 @@ menu_t m_usb = {
     .titel = { .str_zh_CN = "USB功能", .str_en_US = "USB" },
     .discribe = {
 #if APP_PLAYER_EN
-        .str_zh_CN = "5.USB功能", .str_en_US = "5.USB",
+        .str_zh_CN = "7.USB功能", .str_en_US = "7.USB",
 #else
-        .str_zh_CN = "4.USB功能", .str_en_US = "4.USB",
+        .str_zh_CN = "6.USB功能", .str_en_US = "6.USB",
 #endif
     },
     .menuType = mList,
@@ -1189,11 +1265,11 @@ menu_t m_sys_language = {
     .discribe =
         {
 #if APP_PLAYER_EN
-            .str_zh_CN = "6.语言/Language",
-            .str_en_US = "6.Language",
+            .str_zh_CN = "8.语言/Language",
+            .str_en_US = "8.Language",
 #else
-            .str_zh_CN = "5.语言/Language",
-            .str_en_US = "5.Language",
+            .str_zh_CN = "7.语言/Language",
+            .str_en_US = "7.Language",
 #endif
         },
     .menuType = mList, // 菜单类型
@@ -1246,11 +1322,11 @@ menu_t m_system = {
     .discribe =
         {
 #if APP_PLAYER_EN
-            .str_zh_CN = "7.其他",
-            .str_en_US = "7.Other",
+            .str_zh_CN = "9.其他",
+            .str_en_US = "9.Other",
 #else
-            .str_zh_CN = "6.其他",
-            .str_en_US = "6.Other",
+            .str_zh_CN = "8.其他",
+            .str_en_US = "8.Other",
 #endif
         },
     .menuType = mList, // 菜单类型
@@ -1455,11 +1531,11 @@ menu_t m_sys_reboot = {
     .discribe =
         {
 #if APP_PLAYER_EN
-            .str_zh_CN = "8.重启",
-            .str_en_US = "8.Reboot",
+            .str_zh_CN = "10.重启",
+            .str_en_US = "10.Reboot",
 #else
-            .str_zh_CN = "7.重启",
-            .str_en_US = "7.Reboot",
+            .str_zh_CN = "9.重启",
+            .str_en_US = "9.Reboot",
 #endif
         },
     .menuType = mList,

@@ -9,6 +9,13 @@
 
 extern menu_t m_main;
 
+/* ── 电子书与游戏占位 ── */
+extern menu_t m_ebook;
+extern menu_t m_games;
+extern menu_t m_game_snake;
+extern menu_t m_game_tetris;
+extern menu_t m_game_sokoban;
+
 /* ── 时钟 ── */
 extern menu_t m_clock;
 extern menu_t m_clock_show;
@@ -30,6 +37,7 @@ extern menu_t m_music_info;
 extern menu_t m_music_info_mp3;
 extern menu_t m_music_info_flac;
 extern menu_t m_music_info_wav;
+extern menu_t m_music_favorites;
 extern menu_t m_music_settings;
 extern menu_t m_music_mode;
 extern menu_t m_music_mode_sequence;
