@@ -33,6 +33,10 @@ static Shell             s_shell;           /**< 控制台实例（UART 与 USB 
 static char              s_buffer[256];
 static os_mutex_handle_t s_mutex;           /**< 命令表/输出互斥 */
 static os_queue_handle_t s_rx_queue;        /**< 串口中断 → shell 任务的字节队列 */
+#if APP_SHELL_USB_CDC_EN
+static uint32_t s_usb_session;
+static uint8_t s_usb_input_pending;
+#endif
 
 /* ================================================================
  *  letter-shell 回调实现（UART 与 USB CDC 双源合流）
@@ -59,29 +63,60 @@ static void shell_rx_hook(void *arg, const uint8_t *data, uint16_t len)
     }
 }
 
+#if APP_SHELL_USB_CDC_EN
+/* 只在 Shell 任务中取消含 USB 输入的半行；纯 UART 输入跨开关保持。 */
+static void shell_sync_usb_session(void)
+{
+    uint32_t session = usb_cdc_if_get_session();
+
+    if (s_shell.parser.length == 0u && s_shell.parser.keyValue == 0)
+        s_usb_input_pending = 0u;
+    if (session == s_usb_session) return;
+    s_usb_session = session;
+    if (!s_usb_input_pending) return;
+
+    os_svc_mutex_lock_recursive(s_mutex, OS_WAIT_FOREVER);
+    s_shell.parser.length = 0u;
+    s_shell.parser.cursor = 0u;
+    s_shell.parser.paramCount = 0u;
+    s_shell.parser.keyValue = 0;
+    s_shell.parser.buffer[0] = '\0';
+    s_shell.status.tabFlag = 0u;
+#if SHELL_HISTORY_MAX_NUMBER > 0
+    s_shell.history.offset = 0;
+#endif
+    s_usb_input_pending = 0u;
+    /* 空输入只刷新提示符，不执行命令，也不新增历史。 */
+    shellHandler(&s_shell, '\r');
+    os_svc_mutex_unlock_recursive(s_mutex);
+}
+#endif
+
 /* shell 读回调 —— 双源合流：UART 队列（带超时等待）+ USB CDC 缓冲（轮询）；
    VCP 未启用时为纯 UART 阻塞读 */
 static short shell_read(char *data, unsigned short len)
 {
 #if APP_SHELL_USB_CDC_EN
-    unsigned short got = 0;
+    if (len == 0u) return 0;
 
-    while (got < len) {
+    for (;;) {
+        shell_sync_usb_session();
         /* UART 优先；USB 未就绪时降低轮询频率，避免卡住 tickless。 */
         uint32_t poll_ms = usb_cdc_if_is_ready() ? SHELL_READ_POLL_MS : SHELL_READ_IDLE_MS;
 
-        if (os_svc_queue_recv(s_rx_queue, &data[got], poll_ms) == ERR_OK) {
-            got++;
-            continue;
+        if (os_svc_queue_recv(s_rx_queue, data, poll_ms) == ERR_OK) {
+            shell_sync_usb_session();
+            return 1;
         }
 
-        /* USB CDC：非阻塞补充 */
-        int n = usb_cdc_if_read((uint8_t *)&data[got], (uint32_t)(len - got));
-        if (n > 0) {
-            got = (unsigned short)(got + (unsigned short)n);
+        shell_sync_usb_session();
+        /* letter-shell 每次处理一个字节；跨会话读到的字节不交给解析器。 */
+        int n = usb_cdc_if_read((uint8_t *)data, 1u);
+        if (n == 1 && s_usb_session == usb_cdc_if_get_session()) {
+            s_usb_input_pending = 1u;
+            return 1;
         }
     }
-    return (short)len;
 #else
     for (unsigned short i = 0; i < len; i++) {
         if (os_svc_queue_recv(s_rx_queue, &data[i], OS_WAIT_FOREVER) != ERR_OK) {
@@ -149,6 +184,9 @@ int shell_svc_init(void)
     s_shell.unlock = shell_unlock;
 
     shellInit(&s_shell, s_buffer, sizeof(s_buffer));
+#if APP_SHELL_USB_CDC_EN
+    s_usb_session = usb_cdc_if_get_session();
+#endif
 
     /* 5. 创建 shell 任务（无输入时阻塞在队列等待 / CDC 轮询） */
     /* 320 字：实测栈高水位 194 字，保留约 126 字余量 */

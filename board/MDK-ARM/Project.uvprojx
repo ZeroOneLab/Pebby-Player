@@ -533,6 +533,11 @@
               <FileType>1</FileType>
               <FilePath>..\..\application\app_settings\app_settings_player.c</FilePath>
             </File>
+            <File>
+              <FileName>app_settings_usb.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\application\app_settings\app_settings_usb.c</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>

@@ -1106,6 +1106,9 @@ menu_t m_usb = {
 
 menu_t m_storage_sd_reader = {
     .fatherMenu = &m_usb,
+#if APP_USB_VCP_EN
+    .nextMenu = &m_usb_cdc,
+#endif
     .titel =
         {
             .str_zh_CN = "读卡器",
@@ -1123,6 +1126,19 @@ menu_t m_storage_sd_reader = {
             .Change_Value = app_storage_set_usb_mode,
         },
 };
+
+#if APP_USB_VCP_EN
+menu_t m_usb_cdc = {
+    .fatherMenu = &m_usb,
+    .titel = { .str_zh_CN = "虚拟串口", .str_en_US = "Serial Console" },
+    .discribe = { .str_zh_CN = "2.虚拟串口", .str_en_US = "2.Serial Console" },
+    .menuType = wCheckBox,
+    .menuPar.wCheckBox_Par = {
+        .pstr = &g_app_storage_cdc_on,
+        .Change_Value = app_storage_set_cdc_mode,
+    },
+};
+#endif
 
 /* 语言 */
 

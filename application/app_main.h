@@ -11,11 +11,38 @@
 void app_main(void);
 
 /**
- * @brief   串行化 UI 读卡器开关与 USB 启停
+ * @brief   提交读卡器开关请求；开启时后台按需启动 USB 并等待主机枚举
  * @param   [in] enabled: 0=关闭读卡器，非 0=打开
- * @retval  ERR_OK/ERR_NOT_READY/ERR_BUSY，或 usb_msc_svc_set_enabled 的错误
- * @note    仅在 APP_USB_MSC_EN 下有效；USB 未启动或主机未配置时拒绝打开。
+ * @retval  ERR_OK         请求已受理或关闭已完成
+ * @retval  ERR_NOT_READY  设备、卷服务或外供未就绪
+ * @retval  ERR_BUSY       生命周期锁不可用
+ * @retval  ERR_NOT_SUPPORT  未编译读卡器
+ * @retval  ERR_WRONG_CONTEXT  ISR 调用
+ * @retval  其他错误码     介质服务或 USB 停止失败
+ * @note    任务上下文。开启请求在 3 秒内完成枚举后才暂停本地卷，失败自动取消；
+ *          未连接电脑不占用本地卷。关闭最后一项功能后停止整个 USB。
  */
 int app_usb_reader_set(uint8_t enabled);
+
+/**
+ * @brief   查询读卡器请求开关（含等待枚举）；失败或失去外供后后台清零
+ * @param   [out] enabled: 0 关闭，1 请求开启或已开启
+ * @retval  ERR_OK         成功
+ * @retval  ERR_PARAM      输出指针为空
+ * @retval  ERR_NOT_READY  应用 USB 管理尚未初始化
+ * @retval  ERR_BUSY       状态正在切换，输出保持原值
+ * @retval  ERR_NOT_SUPPORT  未编译读卡器
+ * @retval  ERR_WRONG_CONTEXT  ISR 调用
+ */
+int app_usb_reader_get(uint8_t *enabled);
+
+/**
+ * @brief   UI 任务周期推进读卡器枚举后的介质交接；无 UI 构建由主任务处理
+ * @param   无
+ * @retval  无
+ * @note    无请求或未枚举时立即返回；交接时沿用卷卸载的清理等待。
+ *          不在 ISR 中执行；未编译 USB/MSC 时不做操作。
+ */
+void app_usb_reader_poll(void);
 
 #endif

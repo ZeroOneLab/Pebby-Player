@@ -36,7 +36,33 @@ int usb_cdc_if_init(void);
 int usb_cdc_if_is_initialized(void);
 
 /**
- * @brief   查询是否已配置且未挂起/故障；不以 DTR 作为收发的硬条件
+ * @brief   切换应用通信；任务上下文，可在 USB 初始化前调用，默认开启
+ * @param   [in] enabled: 0 关闭，1 开启
+ * @retval  ERR_OK       成功
+ * @retval  ERR_PARAM    超出 0/1
+ * @retval  ERR_WRONG_CONTEXT  ISR 调用
+ * @note    丢弃软件收发队列；在途发送包仍可完成。保留 CDC 枚举及 MSC，
+ *          关闭期间收到的 OUT 包直接丢弃；总线复位不改变开关。
+ */
+int usb_cdc_if_set_enabled(uint8_t enabled);
+
+/**
+ * @brief   查询应用通信开关，可在初始化前调用
+ * @param   无
+ * @retval  1 开启
+ * @retval  0 关闭
+ */
+uint8_t usb_cdc_if_is_enabled(void);
+
+/**
+ * @brief   获取会话编号；连接复位及通信开关改变时递增，32 位自然回绕
+ * @param   无
+ * @retval  会话编号 单次原子快照；不表示设备已就绪
+ */
+uint32_t usb_cdc_if_get_session(void);
+
+/**
+ * @brief   查询是否通信开启、已配置且未挂起/故障；不以 DTR 作为收发硬条件
  * @param   无
  * @retval  非 0 可用
  * @retval  0    不可用或 ISR 调用
@@ -50,7 +76,7 @@ int usb_cdc_if_is_ready(void);
  * @retval  非负数 实际进入队列的字节数，可小于 len（与历史未实现契约不同）
  * @retval  ERR_BUSY       发送锁被占用
  * @retval  ERR_FULL       未接纳任何字节，队列已满
- * @retval  ERR_NOT_READY  未准备、未配置、挂起或会话已切换
+ * @retval  ERR_NOT_READY  通信关闭、未准备、未配置、挂起或会话已切换
  * @retval  ERR_HW         传输故障，等待 USB 复位恢复
  * @retval  ERR_PARAM      参数无效
  * @retval  ERR_WRONG_CONTEXT  ISR 调用
@@ -85,7 +111,7 @@ int usb_cdc_if_read(uint8_t *data, uint32_t max_len);
  * @param   [in] timeout_ms: 有限毫秒预算；0 仅查询，其他值均按所给预算等待
  * @retval  ERR_OK         已配置且 DTR 有效，不保证主机正在读取
  * @retval  ERR_TIMEOUT    到期（包括终端不使用 DTR 的情况）
- * @retval  ERR_NOT_READY  数据面未初始化
+ * @retval  ERR_NOT_READY  数据面未初始化或通信关闭（立即结束等待）
  * @retval  ERR_HW         传输故障
  * @retval  ERR_WRONG_CONTEXT  ISR 调用
  * @note    UINT32_MAX 仍为有限预算，不表示永久等待。

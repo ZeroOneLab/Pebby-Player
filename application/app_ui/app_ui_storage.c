@@ -7,6 +7,7 @@
 
 #include "app_config.h"
 #include "app_main.h"
+#include "app_settings_usb.h"
 #if APP_UI_EN && APP_PLAYER_EN
 #include "app_ui_player.h"
 #endif
@@ -22,7 +23,6 @@
 #include "sd_dev.h"
 
 #if APP_USB_MSC_EN
-#include "usb_device.h"
 #include "usb_msc_svc.h"
 #endif
 
@@ -51,9 +51,22 @@ static uint8_t  s_flash_ready; /**< 闪存信息已填充标志 */
  *  U 盘模式开关（RAM 状态，默认关；不持久化）
  * ================================================================ */
 
-uint8_t g_app_storage_usb_on;   /**< 0=U盘模式关（默认）/ 1=开 */
+uint8_t g_app_storage_usb_on;   /**< 读卡器请求：0=关 / 1=等待枚举或已开启 */
+uint8_t g_app_storage_cdc_on = 1u;
 
-/* 读卡器需独占介质；播放仍占用时只提示，不代用户停止。 */
+/* 通信开关可在离线时保存；写入失败回读原状态并提示。 */
+void app_storage_set_cdc_mode(void)
+{
+    int ret = app_settings_usb_set_enabled(g_app_storage_cdc_on);
+    g_app_storage_cdc_on = app_settings_usb_get_enabled();
+    if (ret != ERR_OK) {
+        LOG_W("USB console setting failed: %d", ret);
+        wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
+                               "保存失败" : "Save failed", 2000u);
+    }
+}
+
+/* 读卡器请求由后台等待枚举；播放占用时只提示，不代用户停止。 */
 void app_storage_set_usb_mode(void)
 {
 #if APP_USB_MSC_EN
@@ -61,22 +74,16 @@ void app_storage_set_usb_mode(void)
     uint8_t actual = 0u;
     int rc;
 
-    if (desired && usb_device_host_on_bus() != ERR_OK) {
-        g_app_storage_usb_on = 0u;
-        wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
-                               "USB未就绪" : "USB not ready", 2000);
-        return;
-    }
-
 #if APP_UI_EN && APP_PLAYER_EN
     if (desired && !app_player_ui_require_stopped()) {
-        (void)usb_msc_svc_get_enabled(&actual);
+        (void)app_usb_reader_get(&actual);
         g_app_storage_usb_on = actual;
         return;
     }
 #endif
     rc = app_usb_reader_set(desired);
-    (void)usb_msc_svc_get_enabled(&actual);
+    actual = rc == ERR_OK ? desired : (desired ? 0u : 1u);
+    (void)app_usb_reader_get(&actual);
     g_app_storage_usb_on = actual;
 
     if (rc != ERR_OK) {
@@ -180,6 +187,7 @@ static void storage_fill_flash(void)
 /* 首次进入页面立即同步状态，后续循环继续节流。 */
 void app_storage_begin(void)
 {
+    g_app_storage_cdc_on = app_settings_usb_get_enabled();
     s_tick_ms = os_svc_get_tick_ms() - 2000u;
     app_storage_loop();
 }
@@ -200,9 +208,13 @@ void app_storage_loop(void)
     {
         uint8_t usb_on = 0u;
 
-        /* USB 拔掉时后台会强制关读卡器，界面状态跟随实际值。 */
-        if (usb_msc_svc_get_enabled(&usb_on) == ERR_OK)
+        /* 枚举失败或失去外供时后台取消请求，提示一次并取消勾选。 */
+        if (app_usb_reader_get(&usb_on) == ERR_OK) {
+            if (g_app_storage_usb_on && !usb_on)
+                wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
+                                       "USB未就绪" : "USB not ready", 2000u);
             g_app_storage_usb_on = usb_on;
+        }
     }
 #endif
     storage_refresh_sd();

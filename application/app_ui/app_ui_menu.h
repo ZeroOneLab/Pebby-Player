@@ -1,6 +1,7 @@
 #ifndef APP_UI_MENU_H
 #define APP_UI_MENU_H
 
+#include "app_config.h"
 #include "lcd_wegui_driver.h"
 
 /* 全部静态菜单节点集中在本文件声明；
@@ -57,6 +58,9 @@ extern menu_t m_storage_sd_reader;
 
 /* ── 系统 ── */
 extern menu_t m_usb;
+#if APP_USB_VCP_EN
+extern menu_t m_usb_cdc;
+#endif
 extern menu_t m_system;
 extern menu_t m_sys_display;
 extern menu_t m_sys_brightness;

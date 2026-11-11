@@ -14,6 +14,9 @@
 #include "app_config.h"
 
 #include "app_settings_ui.h"
+#if APP_USB_VCP_EN
+#include "app_settings_usb.h"
+#endif
 #if APP_PLAYER_EN
 #include "app_player.h"
 #if APP_UI_EN
@@ -201,6 +204,10 @@ void app_sys_factory_reset(void)
     if (!app_player_ui_require_stopped()) return;
 #endif
     ret = app_settings_ui_reset();
+#if APP_USB_VCP_EN
+    int usb_ret = app_settings_usb_reset();
+    if (ret == ERR_OK) ret = usb_ret;
+#endif
 #if APP_PLAYER_EN
 #if APP_STORAGE_PARAM_EN
     int player_ret = app_settings_player_reset();

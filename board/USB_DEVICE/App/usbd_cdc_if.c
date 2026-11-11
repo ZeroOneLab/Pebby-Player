@@ -21,6 +21,7 @@
 static os_mutex_handle_t s_tx_mutex;
 static volatile uint8_t s_initialized;
 static volatile uint8_t s_active;
+static volatile uint8_t s_enabled = 1u;
 static volatile uint8_t s_tx_inflight;
 static volatile uint8_t s_rx_armed;
 static volatile uint8_t s_control_lines;
@@ -41,7 +42,7 @@ static uint8_t s_line_coding[7] = {0x00u, 0xc2u, 0x01u, 0x00u, 0u, 0u, 8u};
 
 static int cdc_ready(void)
 {
-    return s_initialized && s_active && usb_device_ready();
+    return s_enabled && s_initialized && s_active && usb_device_ready();
 }
 
 /* 只在 USB ISR 或屏蔽该 IRQ 的任务临界区内调用。每次最多复制 64 字节。 */
@@ -78,7 +79,8 @@ static void cdc_tx_kick(void)
 static void cdc_rx_rearm(void)
 {
     uint8_t class_id;
-    if (!cdc_ready() || s_rx_armed ||
+    /* 通信关闭后继续接收并丢弃 OUT 包，避免主机旧命令积压到下次开启。 */
+    if (!s_initialized || !s_active || !usb_device_ready() || s_rx_armed ||
         CDC_RX_SIZE - (s_rx_write - s_rx_read) < CDC_PACKET_SIZE) return;
     class_id = g_usb_device.classId;
     g_usb_device.classId = USB_CDC_CLASS_ID;
@@ -159,9 +161,11 @@ static int8_t cdc_receive(uint8_t *buf, uint32_t *len)
         usb_device_record_error();
         return (int8_t)USBD_FAIL;
     }
-    for (uint32_t i = 0u; i < *len; i++)
-        s_rx_ring[(s_rx_write + i) & (CDC_RX_SIZE - 1u)] = buf[i];
-    s_rx_write += *len;
+    if (s_enabled) {
+        for (uint32_t i = 0u; i < *len; i++)
+            s_rx_ring[(s_rx_write + i) & (CDC_RX_SIZE - 1u)] = buf[i];
+        s_rx_write += *len;
+    }
     /* 空间不足一个包时不再装填 OUT，主机收到 NAK；任务读出后恢复。 */
     cdc_rx_rearm();
     return (int8_t)USBD_OK;
@@ -198,6 +202,35 @@ int usb_cdc_if_is_initialized(void)
     return s_initialized != 0u;
 }
 
+/* 仅切换应用通信，保留枚举、端点及已经交给硬件的发送包。 */
+int usb_cdc_if_set_enabled(uint8_t enabled)
+{
+    if (os_svc_in_isr()) return ERR_WRONG_CONTEXT;
+    if (enabled > 1u) return ERR_PARAM;
+    os_svc_enter_critical();
+    if (s_enabled != enabled) {
+        s_enabled = enabled;
+        s_session++;
+        s_tx_read = s_tx_write = 0u;
+        s_rx_read = s_rx_write = 0u;
+        cdc_rx_rearm();
+    }
+    os_svc_exit_critical();
+    return ERR_OK;
+}
+
+/* 单字节快照可在 USB 初始化前读取。 */
+uint8_t usb_cdc_if_is_enabled(void)
+{
+    return s_enabled;
+}
+
+/* 会话编号用于读者丢弃跨连接或开关切换的未完成输入。 */
+uint32_t usb_cdc_if_get_session(void)
+{
+    return s_session;
+}
+
 int usb_cdc_if_is_ready(void)
 {
     int ready;
@@ -230,9 +263,18 @@ int usb_cdc_if_write_timeout(const uint8_t *data, uint32_t len, uint32_t timeout
     if ((data == NULL && len != 0u) || len > INT32_MAX)
         return ERR_PARAM;
     if (len == 0u) return 0;
-    if (!s_initialized) return ERR_NOT_READY;
+    if (!s_initialized || !s_enabled) return ERR_NOT_READY;
+    session = s_session;
     previous = os_svc_get_tick_ms();
     for (;;) {
+        os_svc_enter_critical();
+        if (!cdc_ready() || s_session != session) {
+            error = usb_device_faulted() ? ERR_HW : ERR_NOT_READY;
+            s_tx_rejected += len;
+            os_svc_exit_critical();
+            return error;
+        }
+        os_svc_exit_critical();
         /* 分段拿锁，避免把 UINT32_MAX 的有限预算解释为 OS_WAIT_FOREVER。 */
         if (os_svc_mutex_lock(s_tx_mutex, lock_wait) == ERR_OK) break;
         remaining = cdc_remaining_ms(&previous, remaining);
@@ -244,7 +286,6 @@ int usb_cdc_if_write_timeout(const uint8_t *data, uint32_t len, uint32_t timeout
         }
         lock_wait = remaining < 10u ? remaining : 10u;
     }
-    session = s_session;
     while (sent < len) {
         uint32_t chunk;
         remaining = cdc_remaining_ms(&previous, remaining);
@@ -318,11 +359,12 @@ int usb_cdc_if_wait_open(uint32_t timeout_ms)
     uint32_t previous;
     uint32_t remaining = timeout_ms;
     if (os_svc_in_isr()) return ERR_WRONG_CONTEXT;
-    if (!s_initialized) return ERR_NOT_READY;
+    if (!s_initialized || !s_enabled) return ERR_NOT_READY;
     previous = os_svc_get_tick_ms();
     for (;;) {
         int opened;
         int fault;
+        if (!s_enabled) return ERR_NOT_READY;
         os_svc_enter_critical();
         opened = cdc_ready() && (s_control_lines & 1u);
         fault = usb_device_faulted();

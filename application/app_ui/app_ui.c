@@ -6,6 +6,7 @@
 #include "app_ui.h"
 
 #include "app_config.h"
+#include "app_main.h"
 #include "error_code.h"
 #define LOG_TAG "app_ui"
 #include "log_svc.h"
@@ -129,6 +130,9 @@ static void ui_app_task(void *arg)
         app_ui_screen_tick(now_ms);
         app_sys_status_tick(now_ms);
         wegui_loop_func();
+#if APP_USB_MSC_EN
+        app_usb_reader_poll();
+#endif
 #if APP_PLAYER_EN
         app_player_ui_effects_update();
 #endif

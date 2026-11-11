@@ -14,7 +14,7 @@
 #include "board_config.h"
 
 /* 固件标识 */
-#define APP_FIRMWARE_VERSION            "0.7.1"
+#define APP_FIRMWARE_VERSION            "0.7.2"
 #define APP_PRODUCT_MODEL               "Pebby-Player"
 
 /* 通用基础功能 */
@@ -111,7 +111,7 @@
 #define APP_LOG_USB_CDC_EN              (APP_LOG_EN     && 1)
 #define APP_SHELL_USB_CDC_EN            (APP_SHELL_EN   && 1)
 #define APP_USB_BOOT_WAIT_MS            3000u           /**< 开机 USB 日志等待预算（ms）；0 不等待 */
-#define APP_USB_GATE_BY_POWER           1               /**< 1=仅外供时初始化 USB；0=始终初始化 */
+#define APP_USB_GATE_BY_POWER           1               /**< 1=USB 需求还须满足外供；0=不限制供电来源 */
 #define APP_SHELL_USB_WRITE_TIMEOUT_MS  50u             /**< 单次输出等锁、等队列的总预算 */
 
 /* 当前目标支持边界 */

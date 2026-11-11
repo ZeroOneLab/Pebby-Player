@@ -38,10 +38,18 @@ extern char g_app_storage_flash_size[16]; /**< 闪存容量（如 "8MB"） */
  *  U 盘模式开关（USB 页菜单项的数据源与回调）
  * ================================================================ */
 
-extern uint8_t g_app_storage_usb_on;   /**< U 盘模式开关：0=关（默认）/ 1=开 */
+extern uint8_t g_app_storage_usb_on;   /**< 读卡器请求：0=关（默认）/ 1=等待枚举或已开启 */
+extern uint8_t g_app_storage_cdc_on;   /**< 虚拟串口通信开关：0=关 / 1=开（默认） */
 
 /**
- * @brief   读卡器勾选变化——调用 MSC 服务启停，并回读实际状态
+ * @brief   保存虚拟串口通信开关并回读状态，不要求 USB 已连接
+ * @param   无
+ * @retval  无
+ */
+void app_storage_set_cdc_mode(void);
+
+/**
+ * @brief   提交读卡器开关请求并回读；开启后由后台等待枚举并交接介质
  * @param   无
  * @retval  无
  */
@@ -59,7 +67,7 @@ void app_storage_set_usb_mode(void);
 void app_storage_loop(void);
 
 /**
- * @brief   进入存储或 USB 页面时立即刷新 SD 和读卡器状态
+ * @brief   进入存储或 USB 页面时刷新 SD、读卡器及虚拟串口状态
  * @param   无
  * @retval  无
  */
