@@ -46,7 +46,8 @@ int fb_ext_font_get_bitmap(uint32_t unicode, uint8_t *bitmap, uint32_t size);
  * @param   [in] second: 第二条 UTF-8 文本，可为 NULL
  * @retval  ERR_OK 读取成功或无需外置字形（片内字库已覆盖）
  * @retval  其他 ERR_* 字库不可用或读取失败，此时缓存为空，绘制回退片内字库
- * @note    只在文本变化后调用，绘制阶段不访问文件。与文件浏览器缓存相互独立。
+ * @note    仅在 UI 任务的普通页面调用；准备时使浏览字模缓存失效，返回浏览页须重新准备。
+ *          只在文本变化后调用，绘制阶段不访问文件。
  */
 int fb_text_prepare(const char *first, const char *second);
 
@@ -56,7 +57,8 @@ int fb_text_prepare(const char *first, const char *second);
  * @param   [in] count: 元素个数
  * @retval  ERR_OK 读取成功或无需外置字形（片内字库已覆盖）
  * @retval  其他 ERR_* 字库不可用或读取失败，此时缓存为空，绘制回退片内字库
- * @note    歌名、歌手和当前歌词共用同一组缓存；超过缓存上限的后续字符回退片内字库。
+ * @note    与 fb_text_prepare 使用相同的 UI 任务及页面切换约束。
+ *          歌名、歌手和当前歌词共用缓存；超过缓存上限的后续字符回退片内字库。
  */
 int fb_text_prepare_list(const char *const *texts, uint8_t count);
 

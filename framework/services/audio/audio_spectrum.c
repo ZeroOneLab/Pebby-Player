@@ -36,7 +36,6 @@ static const uint8_t s_band_edges[AUDIO_SPECTRUM_BANDS + 1u] = {
 };
 
 static int16_t s_pcm[SPECTRUM_SAMPLES][2];
-static int16_t s_real[SPECTRUM_SAMPLES];
 static int16_t s_imag[SPECTRUM_SAMPLES];
 static uint32_t s_power[AUDIO_SPECTRUM_BANDS];
 static uint8_t s_levels[AUDIO_SPECTRUM_BANDS];
@@ -102,7 +101,9 @@ static int32_t spectrum_sine(uint32_t phase)
     return -s_sine_quarter[SPECTRUM_SAMPLES - phase];
 }
 
-/* 每级除二，输入额外保留一位余量，避免蝶形运算写回 int16_t 时溢出。 */
+/* 当前声道快照原位存放实部，另一声道在处理前保持不变。
+ * 每级除二，输入额外保留一位余量，避免蝶形运算写回 int16_t 时溢出。
+ */
 static void spectrum_transform(uint32_t channel)
 {
     int32_t mean = 0;
@@ -113,8 +114,8 @@ static void spectrum_transform(uint32_t channel)
     for (uint32_t i = 0; i < SPECTRUM_SAMPLES; i++) {
         int32_t window = (32767 - spectrum_sine(i + 64u)) / 2;
 
-        s_real[i] = (int16_t)(((s_pcm[i][channel] - mean) * window /
-                              SPECTRUM_Q15_SCALE) / 2);
+        s_pcm[i][channel] = (int16_t)(((s_pcm[i][channel] - mean) * window /
+                                      SPECTRUM_Q15_SCALE) / 2);
         s_imag[i] = 0;
     }
     for (uint32_t i = 1; i < SPECTRUM_SAMPLES; i++) {
@@ -126,10 +127,10 @@ static void spectrum_transform(uint32_t channel)
         }
         reverse ^= bit;
         if (i < reverse) {
-            int16_t value = s_real[i];
+            int16_t value = s_pcm[i][channel];
 
-            s_real[i] = s_real[reverse];
-            s_real[reverse] = value;
+            s_pcm[i][channel] = s_pcm[reverse][channel];
+            s_pcm[reverse][channel] = value;
         }
     }
     for (uint32_t length = 2u; length <= SPECTRUM_SAMPLES; length *= 2u) {
@@ -142,23 +143,23 @@ static void spectrum_transform(uint32_t channel)
                 uint32_t odd = even + half;
                 int32_t sine = spectrum_sine(i * step);
                 int32_t cosine = spectrum_sine(i * step + 64u);
-                int32_t real = (cosine * s_real[odd] + sine * s_imag[odd]) /
+                int32_t real = (cosine * s_pcm[odd][channel] + sine * s_imag[odd]) /
                                SPECTRUM_Q15_SCALE;
-                int32_t imag = (cosine * s_imag[odd] - sine * s_real[odd]) /
+                int32_t imag = (cosine * s_imag[odd] - sine * s_pcm[odd][channel]) /
                                SPECTRUM_Q15_SCALE;
-                int32_t old_real = s_real[even];
+                int32_t old_real = s_pcm[even][channel];
                 int32_t old_imag = s_imag[even];
 
-                s_real[even] = (int16_t)((old_real + real) / 2);
+                s_pcm[even][channel] = (int16_t)((old_real + real) / 2);
                 s_imag[even] = (int16_t)((old_imag + imag) / 2);
-                s_real[odd] = (int16_t)((old_real - real) / 2);
+                s_pcm[odd][channel] = (int16_t)((old_real - real) / 2);
                 s_imag[odd] = (int16_t)((old_imag - imag) / 2);
             }
         }
     }
     for (uint32_t band = 0u; band < AUDIO_SPECTRUM_BANDS; band++) {
         for (uint32_t bin = s_band_edges[band]; bin < s_band_edges[band + 1u]; bin++) {
-            int32_t real = s_real[bin];
+            int32_t real = s_pcm[bin][channel];
             int32_t imag = s_imag[bin];
             uint32_t power = (uint32_t)(real * real) + (uint32_t)(imag * imag);
 
