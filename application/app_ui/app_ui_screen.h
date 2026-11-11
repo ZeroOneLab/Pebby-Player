@@ -1,6 +1,6 @@
 /**
  * @file    app_ui_screen.h
- * @brief   屏幕亮度与显示开关策略：自动暗屏、自动/手动熄屏、按键唤醒
+ * @brief   屏幕空闲策略、熄屏预提示和按键唤醒接口
  *
  * 只在 UI 任务调用。时间基准为 OS 毫秒 tick，不依赖页面刷新或播放内容。
  */
@@ -11,35 +11,35 @@
 #include <stdint.h>
 
 /**
- * @brief   初始化屏幕状态并注册按键输入门禁
+ * @brief   初始化空闲计时，注册按键门禁和预提示绘制回调
  * @param   无
  * @retval  无
- * @note    需在 UI 设置加载完成、WeGUI 初始化之后调用。
+ * @note    在 UI 设置加载完成、WeGui 初始化之后调用；后续计时由按键门禁推进。
  */
 void app_ui_screen_init(void);
 
 /**
- * @brief   立即进入与自动熄屏相同的状态，不修改亮度和定时设置
+ * @brief   立即熄屏，保留用户亮度和空闲时间设置
  * @param   无
  * @retval  无
- * @note    仅 UI 任务调用；触发按键全部松开后，下次按键只唤醒。
+ * @note    跳过预提示；触发按键全部松开后，下次按键只唤醒，不传给当前页面。
  */
 void app_ui_screen_off_now(void);
 
 /**
- * @brief   按最近一次按键时间推进降亮/熄屏状态
- * @param   [in] now_ms: 当前 OS 毫秒 tick
+ * @brief   按最近一次按键时间推进降亮、预提示和熄屏状态
+ * @param   [in] now_ms: 当前 OS tick，单位毫秒
  * @retval  无
- * @note    由 UI 主循环周期调用；熄屏状态只由按键门禁唤醒。
+ * @note    不采集按键；输入门禁须先更新本轮按键活动再调用，避免临界点误熄屏。
+ *          预提示不重置空闲起点；熄屏后仅由按键门禁唤醒。
  */
 void app_ui_screen_tick(uint32_t now_ms);
 
 /**
- * @brief   查询屏幕是否仍在显示，暗屏也视为开启
+ * @brief   查询显示是否开启
  * @param   无
- * @retval  1 亮屏或暗屏
- * @retval  0 熄屏
- * @note    仅 UI 任务调用，不唤醒屏幕或重置空闲计时。
+ * @return  亮屏、暗屏或预提示时返回 1，熄屏时返回 0。
+ * @note    只查询状态，不唤醒屏幕或重置空闲计时。
  */
 uint8_t app_ui_screen_is_on(void);
 

@@ -19,6 +19,7 @@ typedef struct {
     app_power_supply_t supply; /**< 当前供电来源 */
     uint8_t percent;           /**< 电池估算百分比 0~100，外供时为 0 且无电量语义 */
     uint8_t low_voltage;       /**< 电池电压低于放电曲线下限，0=否，1=是 */
+    uint16_t voltage_mv;       /**< 最近有效 SYS 采样还原值，mV，未做电量估算的 IIR 滤波 */
 } app_power_status_t;
 
 /**
@@ -52,11 +53,12 @@ int app_power_update(void);
 /**
  * @brief   读取最近一次更新的电源状态快照
  * @param   [out] status: 状态输出，仅在 ERR_OK 时写入
- * @retval  ERR_OK        快照有效，percent 严格为 0~100
+ * @retval  ERR_OK        快照有效，含 SYS 采样电压，percent 严格为 0~100
  * @retval  ERR_PARAM     输出指针为空
  * @retval  ERR_NOT_READY 尚未完成首次有效更新或传感器未就绪
  * @retval  其他负值      最近一次更新的错误
- * @note    SYS 外供电压不代表电池电量、正在充电或已经充满。
+ * @note    voltage_mv 为分压还原后、百分比滤波前的电压，不是由电量百分比反推。
+ *          SYS 外供电压不代表电池端电压、正在充电或已经充满。
  */
 int app_power_get_status(app_power_status_t *status);
 

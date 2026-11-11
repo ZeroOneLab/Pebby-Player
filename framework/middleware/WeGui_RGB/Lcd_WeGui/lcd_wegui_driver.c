@@ -474,10 +474,13 @@ void wegui_loop_func()
 					default:
 						break;
 				}
+				/* 在背景和弹窗之后叠加前景，即使背景无需重画也提交前景。 */
+				if(wegui.draw_overlay && wegui.draw_overlay()) refresh = 1;
 				ui_farmes = 0;
 				time_count = 0;
 				if(refresh==0){break;}//0不刷新屏幕
 			}while(LCD_Refresh());
+			wegui.redraw = 0;
 
 
 
@@ -553,6 +556,9 @@ void wegui_1ms_stick()
 
 void lcd_wegui_init()
 {
+	wegui.redraw = 1;
+	wegui.draw_overlay = 0x00;
+	wegui.draw_menu_status = 0x00;
 	//-------交互接口初始化----------
 	#if(WEGUI_PORT != 0)
 	wegui_port_init();//按键/编码器/蜂鸣器/自定义

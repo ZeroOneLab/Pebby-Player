@@ -799,6 +799,7 @@ menu_t m_music_lyric_offset = {
 
 menu_t m_music_listening_time = {
     .fatherMenu = &m_music,
+    .nextMenu = &m_music_info,
     .titel =
         {
             .str_zh_CN = "累计听歌时间",
@@ -814,6 +815,40 @@ menu_t m_music_listening_time = {
         {
             .Press_func = app_player_ui_listening_time,
         },
+};
+
+menu_t m_music_info = {
+    .fatherMenu = &m_music,
+    .subMenu = &m_music_info_mp3,
+    .titel = { .str_zh_CN = "音乐说明", .str_en_US = "Format Guide" },
+    .discribe = { .str_zh_CN = "8.音乐说明", .str_en_US = "8.Format Guide" },
+    .menuType = mList,
+};
+
+menu_t m_music_info_mp3 = {
+    .fatherMenu = &m_music_info,
+    .nextMenu = &m_music_info_flac,
+    .titel = { .str_zh_CN = "MP3", .str_en_US = "MP3" },
+    .discribe = { .str_zh_CN = "1.MP3", .str_en_US = "1.MP3" },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par = { .Press_func = app_player_ui_mp3_info },
+};
+
+menu_t m_music_info_flac = {
+    .fatherMenu = &m_music_info,
+    .nextMenu = &m_music_info_wav,
+    .titel = { .str_zh_CN = "FLAC", .str_en_US = "FLAC" },
+    .discribe = { .str_zh_CN = "2.FLAC", .str_en_US = "2.FLAC" },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par = { .Press_func = app_player_ui_flac_info },
+};
+
+menu_t m_music_info_wav = {
+    .fatherMenu = &m_music_info,
+    .titel = { .str_zh_CN = "WAV", .str_en_US = "WAV" },
+    .discribe = { .str_zh_CN = "3.WAV", .str_en_US = "3.WAV" },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par = { .Press_func = app_player_ui_wav_info },
 };
 
 /* 运行期改写返回目标，故不用 const menu_t。 */
@@ -1303,7 +1338,7 @@ menu_t m_sys_menu_loop = {
 
 menu_t m_sys_about_temp = {
     .fatherMenu = &m_system,
-    .nextMenu = &m_sys_debug_win,
+    .nextMenu = &m_sys_battery,
     .titel =
         {
             .str_zh_CN = "芯片温度",
@@ -1327,6 +1362,30 @@ menu_t m_sys_about_temp = {
         },
 };
 
+menu_t m_sys_battery = {
+    .fatherMenu = &m_system,
+    .nextMenu = &m_sys_voltage,
+    .titel = { .str_zh_CN = "电池电量", .str_en_US = "Battery Level" },
+    .discribe = { .str_zh_CN = "4.电池电量", .str_en_US = "4.Battery Level" },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par = {
+        .Press_func = app_sys_show_battery,
+        .Value_string = g_app_sys_battery,
+    },
+};
+
+menu_t m_sys_voltage = {
+    .fatherMenu = &m_system,
+    .nextMenu = &m_sys_debug_win,
+    .titel = { .str_zh_CN = "电池电压", .str_en_US = "Battery Voltage" },
+    .discribe = { .str_zh_CN = "5.电池电压", .str_en_US = "5.Voltage" },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par = {
+        .Press_func = app_sys_show_voltage,
+        .Value_string = g_app_sys_voltage,
+    },
+};
+
 menu_t m_sys_debug_win = {
     .fatherMenu = &m_system,
     .nextMenu = &m_sys_factory_reset,
@@ -1337,8 +1396,8 @@ menu_t m_sys_debug_win = {
         },
     .discribe =
         {
-            .str_zh_CN = "4.性能显示",
-            .str_en_US = "4.Performance",
+            .str_zh_CN = "6.性能显示",
+            .str_en_US = "6.Performance",
         },
     .menuType = wCheckBox, // 菜单类型
     .menuPar.wCheckBox_Par =
@@ -1358,8 +1417,8 @@ menu_t m_sys_factory_reset = {
         },
     .discribe =
         {
-            .str_zh_CN = "5.恢复出厂设置",
-            .str_en_US = "5.Factory Reset",
+            .str_zh_CN = "7.恢复出厂设置",
+            .str_en_US = "7.Factory Reset",
         },
     .menuType = mList,
 };

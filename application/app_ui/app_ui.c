@@ -11,6 +11,9 @@
 #define LOG_TAG "app_ui"
 #include "log_svc.h"
 #include "os_svc.h"
+#include "time_svc.h"
+
+#include <stdio.h>
 
 #include "lcd_driver.h"
 #include "lcd_wegui_config.h"
@@ -31,7 +34,7 @@
 #include "app_settings_ui.h"
 
 /* ================================================================
- *  顶部电源状态（播放页 / 时钟页共用）
+ *  顶部电源状态（菜单 / 播放页 / 时钟页共用）
  * ================================================================ */
 
 #if APP_POWER_EN
@@ -80,6 +83,33 @@ void app_ui_draw_power(int16_t x, int16_t y, const app_power_status_t *status)
 #endif
 }
 
+/* 菜单状态区随标题滚动，清除长标题和反色光标后绘制时间、电量。 */
+static void app_ui_draw_menu_status(int16_t y)
+{
+    char text[6];
+    uint8_t hour, minute, second;
+    int16_t bottom = (int16_t)(y + 11);
+
+    if (y >= SCREEN_HIGH || bottom < 0) return;
+    lcd_set_driver_mode(write_0);
+    lcd_fill_box(76, y < 0 ? 0 : y, SCREEN_WIDTH - 1,
+                 bottom >= SCREEN_HIGH ? SCREEN_HIGH - 1 : bottom);
+    lcd_set_driver_mode(write_1);
+
+    if (time_svc_get_time(&hour, &minute, &second) == ERR_OK)
+        snprintf(text, sizeof(text), "%02u:%02u", (unsigned)hour, (unsigned)minute);
+    else
+        snprintf(text, sizeof(text), "--:--");
+    lcd_draw_utf8_string(78, y, text);
+#if APP_POWER_EN
+    app_power_status_t power;
+    int rc = app_power_get_status(&power);
+
+    app_ui_draw_power(APP_UI_POWER_X, (int16_t)(y + APP_UI_POWER_Y),
+                      rc == ERR_OK ? &power : NULL);
+#endif
+}
+
 /* ================================================================
  *  UI 任务
  * ================================================================ */
@@ -106,6 +136,7 @@ static void ui_app_task(void *arg)
     wegui_bind_keys(&keys);
     lcd_driver_init();
     lcd_wegui_init();
+    wegui.draw_menu_status = app_ui_draw_menu_status;
     wegui_set_program_key_callback(app_ui_program_key);
 
     /* 默认设置始终生效，持久化不可用不阻止进入首页。 */
@@ -127,7 +158,6 @@ static void ui_app_task(void *arg)
             wegui_1ms_stick();
 
         now_ms = os_svc_get_tick_ms();
-        app_ui_screen_tick(now_ms);
         app_sys_status_tick(now_ms);
         wegui_loop_func();
 #if APP_USB_MSC_EN

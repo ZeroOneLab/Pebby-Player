@@ -1,12 +1,6 @@
 /**
  * @file    app_ui_system.c
- * @brief   系统设置页面 —— 显示设置 / 语言 / 关于设备 / 重启
- *
- * 设计模式：
- *   - 显示类设置项直接绑定框架 wegui.setting 字段（滑条 / 勾选框），改动即时生效；
- *     亮度在变化回调里写屏幕，语言在勾选回调里同步 wegui.setting.language
- *   - "关于设备"的型号 / 版本由编译期常量确定
- *   - 持久化（APP_STORAGE_PARAM_EN=0 时本页设置仅 RAM 生效，不复位即丢）
+ * @brief   系统设置回调与温度、电量、电压显示
  */
 
 #include "app_ui_system.h"
@@ -37,6 +31,9 @@
 #include "sensor_dev.h"
 #include "sensor_svc.h"
 #endif
+#if APP_POWER_EN
+#include "app_power.h"
+#endif
 
 #include <stdio.h>
 
@@ -44,7 +41,7 @@
 #include "log_svc.h"
 
 #define APP_UI_TIME_TIP_MS  2000u
-#define APP_UI_SYS_TEMP_REFRESH_MS 2000u   /**< 芯片温度显示刷新周期（ms） */
+#define APP_UI_SYS_STATUS_REFRESH_MS 2000u /**< 温度与电源快照的显示刷新周期（ms） */
 
 /* ================================================================
  *  显示缓冲与控件数据源
@@ -53,6 +50,10 @@
 char g_app_sys_model[16]   = APP_PRODUCT_MODEL;
 char g_app_sys_version[16] = APP_FIRMWARE_VERSION;
 char g_app_sys_temp[8]     = "--";
+char g_app_sys_battery[8]  = "--";
+char g_app_sys_voltage[8]  = "--";
+static char s_battery_tip[32]; /**< 消息弹窗引用的文本，需保持到弹窗结束 */
+static char s_voltage_tip[32]; /**< 电压消息使用独立缓冲，避免周期刷新覆盖其内容 */
 
 /* 持久化值与两个互斥选项分开，重复选择当前语言不会取消勾选。 */
 uint8_t g_app_sys_lang = APP_UI_LANGUAGE_DEFAULT;
@@ -252,19 +253,73 @@ void app_sys_reboot(void)
     bsp_system_reset();
 }
 
-/* 芯片温度显示：传感器每 10s 采一次，这里限频读取缓存并格式化。 */
+/* 同步电量和采样电压文本；外供电量和无效快照使用状态文字。 */
+static void app_sys_battery_update(void)
+{
+    const char *message = wegui.setting.language == zh_CN ?
+                          "电量暂不可用" : "Battery unavailable";
+#if APP_POWER_EN
+    app_power_status_t status;
+
+    if (app_power_get_status(&status) == ERR_OK) {
+        snprintf(g_app_sys_voltage, sizeof(g_app_sys_voltage), "%u.%03uV",
+                 (unsigned)(status.voltage_mv / 1000u), (unsigned)(status.voltage_mv % 1000u));
+        snprintf(s_voltage_tip, sizeof(s_voltage_tip),
+                 wegui.setting.language == zh_CN ?
+                     (status.supply == APP_POWER_SUPPLY_EXTERNAL ? "外供SYS电压\n%s" : "SYS电压\n%s") :
+                     (status.supply == APP_POWER_SUPPLY_EXTERNAL ? "External SYS\n%s" : "SYS Voltage\n%s"),
+                 g_app_sys_voltage);
+        if (status.supply == APP_POWER_SUPPLY_EXTERNAL) {
+            snprintf(g_app_sys_battery, sizeof(g_app_sys_battery), "EXT");
+            message = wegui.setting.language == zh_CN ? "外部供电" : "External power";
+        } else {
+            snprintf(g_app_sys_battery, sizeof(g_app_sys_battery), "%u%%", (unsigned)status.percent);
+            snprintf(s_battery_tip, sizeof(s_battery_tip),
+                     wegui.setting.language == zh_CN ? "电池电量 %u%%" : "Battery: %u%%",
+                     (unsigned)status.percent);
+            return;
+        }
+    } else
+#endif
+    {
+        snprintf(g_app_sys_battery, sizeof(g_app_sys_battery), "--");
+        snprintf(g_app_sys_voltage, sizeof(g_app_sys_voltage), "--");
+        snprintf(s_voltage_tip, sizeof(s_voltage_tip), "%s",
+                 wegui.setting.language == zh_CN ? "电压暂不可用" : "Voltage unavailable");
+    }
+    snprintf(s_battery_tip, sizeof(s_battery_tip), "%s", message);
+}
+
+/* 同步电量快照并显示只读消息。 */
+void app_sys_show_battery(void)
+{
+    app_sys_battery_update();
+    wegui_push_message_tip(8, s_battery_tip, 3000u);
+}
+
+/* 显示百分比滤波前的采样电压，外供时标明测量点为 SYS。 */
+void app_sys_show_voltage(void)
+{
+    app_sys_battery_update();
+    wegui_push_message_tip(8, s_voltage_tip, 3000u);
+}
+
+/* 限频更新温度和电源显示文本，仅读取已有采样快照。 */
 void app_sys_status_tick(uint32_t now_ms)
 {
-#if APP_SENSOR_TEMP_EN
     static uint32_t last_ms;
     static uint8_t started;
+#if APP_SENSOR_TEMP_EN
     static sensor_dev_base_t *sensor;
     float temp;
+#endif
 
-    if (started && (uint32_t)(now_ms - last_ms) < APP_UI_SYS_TEMP_REFRESH_MS) return;
+    if (started && (uint32_t)(now_ms - last_ms) < APP_UI_SYS_STATUS_REFRESH_MS) return;
     started = 1u;
     last_ms = now_ms;
+    app_sys_battery_update();
 
+#if APP_SENSOR_TEMP_EN
     /* 设备名由应用装配决定，这里按名字查找，不跨模块持有驱动实例。 */
     if (!sensor) sensor = sensor_dev_registry_find(APP_SENSOR_TEMP_DEV_NAME);
     if (!sensor) return;
@@ -272,7 +327,5 @@ void app_sys_status_tick(uint32_t now_ms)
 
     int whole = (int)(temp >= 0.0f ? temp + 0.5f : temp - 0.5f);
     snprintf(g_app_sys_temp, sizeof(g_app_sys_temp), "%dC", whole);
-#else
-    (void)now_ms;
 #endif
 }

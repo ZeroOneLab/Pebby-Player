@@ -1296,6 +1296,33 @@ static void player_seek_key(uint8_t key, Key_return_t event)
     }
 }
 
+/* 按当前语言显示四行格式说明，统一弹窗位置和停留时间。 */
+static void player_show_format_info(char *zh, char *en)
+{
+    wegui_push_message_tip(4, wegui.setting.language == zh_CN ? zh : en, 8000u);
+}
+
+/* 显示 MP3 格式说明，码率字段采用常规 Layer III 上限。 */
+void app_player_ui_mp3_info(void)
+{
+    player_show_format_info("MP3 <=320kbps\n采样 <=48kHz\n位宽 输出16bit\n声道 单/双声道",
+                            "MP3 <=320kbps\nRate: <=48kHz\nBits: 16bit out\nCh: mono/stereo");
+}
+
+/* 显示 FLAC 格式说明，区分源位宽和 16-bit 输出位宽。 */
+void app_player_ui_flac_info(void)
+{
+    player_show_format_info("FLAC 可变码率\n采样 <=48kHz\n位宽 16/24转16bit\n声道 单/双声道",
+                            "FLAC variable kbps\nRate: <=48kHz\nBits:16/24->16bit\nCh: mono/stereo");
+}
+
+/* 显示 WAV PCM16 格式说明，码率字段为未压缩 PCM 数据率。 */
+void app_player_ui_wav_info(void)
+{
+    player_show_format_info("WAV <=3072kbps\n采样 <=96kHz\n位宽 PCM16bit\n声道 单/双声道",
+                            "WAV <=3072kbps\nRate: <=96kHz\nBits: PCM16bit\nCh: mono/stereo");
+}
+
 /* 五键由播放页自行解释，菜单返回逻辑不介入 */
 void app_player_ui_key(uint8_t key, Key_return_t event)
 {

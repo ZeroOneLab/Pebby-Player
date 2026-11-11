@@ -93,7 +93,7 @@ int app_power_init(sensor_dev_base_t *sensor)
 /* 校验缓存电压并更新供电来源、滤波电量与欠压标志。 */
 int app_power_update(void)
 {
-    app_power_status_t status = {APP_POWER_SUPPLY_BATTERY, 0u, 0u};
+    app_power_status_t status = {APP_POWER_SUPPLY_BATTERY, 0u, 0u, 0u};
     float voltage;
     uint32_t mv;
     uint8_t external;
@@ -110,6 +110,7 @@ int app_power_update(void)
         return rc;
     }
     mv = (uint32_t)(voltage * 1000.0f + 0.5f);
+    status.voltage_mv = (uint16_t)mv;
     external = s_external ? mv > APP_POWER_EXTERNAL_MV - APP_POWER_EXTERNAL_HYSTERESIS_MV :
                             mv >= APP_POWER_EXTERNAL_MV;
     if (external != s_external) s_filtered_mv = 0u;

@@ -89,6 +89,7 @@ void wegui_show_mList(uint16_t farmes)
 	#define LINE0_START_X_SCAPE 3  //标题位置
 	#define LINE1_START_X_SCAPE 10 //菜单位置
 	int16_t temp_y;
+	int16_t header_y = 0;
 	char* string;
 	uint8_t id;//序号
 	uint8_t id_min;//当前界面可视的最小菜单id号
@@ -163,6 +164,7 @@ void wegui_show_mList(uint16_t farmes)
 		}
 		string=wegui_get_string(wegui.menu->titel,wegui.setting.language);
 		lcd_draw_utf8_string(LINE0_START_X_SCAPE,temp_y,string);
+		header_y = temp_y;
 
 		/*
 		uint8_t str[6];
@@ -172,6 +174,7 @@ void wegui_show_mList(uint16_t farmes)
 															temp_y,
 															str);
 		*/
+		if (!wegui.draw_menu_status) {
 		#if (LCD_COLOUR_BIT == 1)
 			lcd_draw_utf8_string	(SCREEN_WIDTH - 1 - lcd_get_utf8_string_xlen("OLED") - 2,
 															temp_y,
@@ -181,6 +184,7 @@ void wegui_show_mList(uint16_t farmes)
 															temp_y,
 															"RGB");//LOGO
 		#endif
+		}
 
 
 	}
@@ -288,7 +292,11 @@ void wegui_show_mList(uint16_t farmes)
 	int16_t curr_target_y0;//光标左上角目标位置y
 
 	p = wegui.menu->subMenu;
-	if(p==0x00){mList_par.cursor_box_x0=0;mList_par.cursor_box_y0=0;mList_par.cursor_box_x1=0;mList_par.cursor_box_y1=0;return;}
+	if(p==0x00){
+		mList_par.cursor_box_x0=0;mList_par.cursor_box_y0=0;mList_par.cursor_box_x1=0;mList_par.cursor_box_y1=0;
+		if (id_min == 0 && wegui.draw_menu_status) wegui.draw_menu_status(header_y);
+		return;
+	}
 
 	//调整菜单位置使得光标完全显示
 
@@ -463,6 +471,8 @@ void wegui_show_mList(uint16_t farmes)
 			}
 
 		}
+	/* 状态区最后绘制，避免长标题、反色光标和滚动条覆盖其中的内容。 */
+	if (id_min == 0 && wegui.draw_menu_status) wegui.draw_menu_status(header_y);
 }
 
 

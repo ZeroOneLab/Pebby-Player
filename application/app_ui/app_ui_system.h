@@ -1,16 +1,6 @@
 /**
  * @file    app_ui_system.h
- * @brief   系统设置页面 —— 显示设置 / 语言 / 关于设备 / 恢复出厂 / 重启
- *
- * 设计模式：
- *   - 显示类设置项直接绑定框架 wegui.setting 字段（滑条 / 勾选框），改动即时生效；
- *     亮度在变化回调里写屏幕，语言在勾选回调里同步 wegui.setting.language
- *   - 滑条在"确定"退出时保存（End_tip_func），语言勾选切换即保存
- *   - "关于设备"的型号 / 版本由编译期常量确定
- *   - 恢复出厂：恢复 UI / 播放设置、清零听歌时长，全部成功后复位
- *
- * 使用示例：
- *   wegui_enter_menu(&m_system);   // 菜单项已挂在主菜单链上，进入即用
+ * @brief   系统设置回调与温度、电量、电压显示接口
  */
 
 #ifndef APP_UI_SYSTEM_H
@@ -19,12 +9,31 @@
 #include <stdint.h>
 
 /* ================================================================
- *  显示缓冲（wMessage 的 Value_string / Tip_string 指向此处）
+ *  显示缓冲与只读消息入口
  * ================================================================ */
 
 extern char g_app_sys_model[16];   /**< 产品型号    */
 extern char g_app_sys_version[16]; /**< 固件版本     */
 extern char g_app_sys_temp[8];     /**< 芯片温度（"42C"），未就绪时为 "--" */
+extern char g_app_sys_battery[8];  /**< 估算电量 "0%"～"100%"，外供 "EXT"，不可用 "--" */
+extern char g_app_sys_voltage[8];  /**< SYS 采样电压，单位 V，保留三位小数，不可用时为 "--" */
+
+/**
+ * @brief   显示当前电量或供电状态的只读消息
+ * @param   无
+ * @retval  无
+ * @note    仅 UI 任务调用；读取已有快照，不触发 ADC 采样。外供和不可用状态不显示百分比。
+ */
+void app_sys_show_battery(void);
+
+/**
+ * @brief   显示实际采样换算的 SYS 电压
+ * @param   无
+ * @retval  无
+ * @note    仅 UI 任务调用；复用电源快照，未做电量估算的 IIR 滤波。
+ *          外供时注明 SYS，不将该电压解释为电池端电压。
+ */
+void app_sys_show_voltage(void);
 
 /* ================================================================
  *  控件数据源（复选框直接绑定）
@@ -139,10 +148,10 @@ void app_sys_factory_reset(void);
 void app_sys_reboot(void);
 
 /**
- * @brief   系统页状态刷新——按固定周期更新芯片温度字符串
- * @param   [in] now_ms: 当前 OS 毫秒 tick
+ * @brief   按刷新周期更新温度、电量与电压显示文本
+ * @param   [in] now_ms: 当前 OS tick，单位毫秒
  * @retval  无
- * @note    内部限频，可由 UI 任务每帧调用；传感器未就绪时保留原显示。
+ * @note    仅 UI 任务调用，内部限频；温度读取失败时保留原值，电量不可用时显示 "--"。
  */
 void app_sys_status_tick(uint32_t now_ms);
 

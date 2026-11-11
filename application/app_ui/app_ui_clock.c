@@ -219,14 +219,10 @@ void app_clock_user_key(uint8_t key, Key_return_t key_value)
     }
 }
 
-/** @brief 时钟界面刷新绘制
- *  @param  [in] ui_farmes:  帧计数
- *  @param  [in] time_count: 时间计数
- *  @retval 1 表示持续刷新 */
+/* 按时间、焦点、弹窗或背景重绘请求绘制时钟页面。 */
 uint8_t app_clock_refresh(uint8_t ui_farmes, uint16_t time_count)
 {
-    /* 只在秒变化、按键/焦点变化或提示弹窗时重绘 */
-    if (!s_clock_dirty && wegui.tip.state == FREE) return 0;
+    if (!s_clock_dirty && wegui.tip.state == FREE && !wegui.redraw) return 0;
     s_clock_dirty = 0u;
 
     lcd_clear_gram();

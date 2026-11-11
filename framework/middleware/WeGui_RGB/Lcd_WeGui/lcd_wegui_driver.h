@@ -268,6 +268,17 @@ typedef struct wegui_t
 	sysInfo_t sysInfo;
 	
 	uint16_t ms_stick;//运行时间基准
+	uint8_t redraw; /**< 自绘页面应响应此背景重绘请求；绘制循环处理后清零 */
+	/**
+	 * 前景绘制回调，仅在 UI 任务中设置和调用。
+	 * 在页面、弹窗和调试信息之后绘制；返回非零时提交本帧，NULL 表示不绘制前景。
+	 */
+	uint8_t (*draw_overlay)(void);
+	/**
+	 * 菜单标题状态区绘制，仅在 UI 任务中设置和调用；y 为随标题滚动的左上坐标。
+	 * 在光标和滚动条之后、弹窗之前调用；NULL 保留默认屏幕标识。
+	 */
+	void (*draw_menu_status)(int16_t y);
 }wegui_t;
 
 #include "lcd_driver.h"

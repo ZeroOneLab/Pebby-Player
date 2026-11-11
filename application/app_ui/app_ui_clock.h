@@ -24,6 +24,14 @@ void app_clock_set_second(void);
 void app_clock_begin(void);
 void app_clock_quit(void);
 void app_clock_loop(void);
+
+/**
+ * @brief   绘制时钟页面并响应背景重绘请求
+ * @param   [in] ui_farmes: 累计绘制帧数，本页未使用
+ * @param   [in] time_count: 累计绘制间隔，单位毫秒，本页未使用
+ * @return  有内容重绘时返回 1，无需重绘时返回 0。
+ * @note    仅 UI 任务调用；使用页面缓存，不推进 RTC 同步或按键业务。
+ */
 uint8_t app_clock_refresh(uint8_t ui_farmes, uint16_t time_count);
 
 /* 自绘页面按键回调（由 app_ui.c 的 app_ui_program_key 分发） */
