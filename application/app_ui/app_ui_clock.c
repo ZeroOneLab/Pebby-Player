@@ -93,7 +93,7 @@ static void app_clock_set_failed(void)
 
     char *message = ret == ERR_OK ?
         (wegui.setting.language == zh_CN ? "时间设置失败" : "Time set failed") :
-        (wegui.setting.language == zh_CN ? "设置失败，回读失败" : "Set/read failed");
+        (wegui.setting.language == zh_CN ? "设置失败\n回读失败" : "Set/read failed");
     wegui_push_message_tip(0, message, 1500u);
 }
 
@@ -258,27 +258,33 @@ uint8_t app_clock_refresh(uint8_t ui_farmes, uint16_t time_count)
             "星期?", "星期一", "星期二", "星期三",
             "星期四", "星期五", "星期六", "星期日"
         };
+        static const char *const weekdays_en[] = {
+            "---", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"
+        };
         uint8_t index = sWeekday < sizeof(weekdays) / sizeof(weekdays[0]) ? sWeekday : 0u;
-        lcd_draw_utf8_string(64 - 18, 64 - 12, (char *)weekdays[index]);
+        char *weekday = (char *)(wegui.setting.language == zh_CN ? weekdays[index] : weekdays_en[index]);
+        lcd_draw_utf8_string((int16_t)((SCREEN_WIDTH - lcd_get_utf8_string_xlen(weekday)) / 2),
+                             SCREEN_HIGH - 12, weekday);
     }
 
-    // 绘制"设置"按钮，当s_user_index==0时反色
-    if (s_user_index == 1)
     {
-        lcd_draw_utf8_string(0, 64 - 12, "设置");
-        lcd_set_driver_mode(write_1);
-        lcd_fill_box(128 - 12 * 2 - 4, 64 - 12, 128 - 4, 64); // 反色背景矩形
-        lcd_set_driver_mode(write_0);
-        lcd_draw_utf8_string(128 - 12 * 2 - 4, 64 - 12, "菜单");
-    }
+        char *left = wegui.setting.language == zh_CN ? "设置" : "Set";
+        char *right = wegui.setting.language == zh_CN ? "菜单" : "Menu";
+        int16_t left_width = (int16_t)lcd_get_utf8_string_xlen(left);
+        int16_t right_x = (int16_t)(SCREEN_WIDTH - 4 - lcd_get_utf8_string_xlen(right));
 
-    else if (s_user_index == 0)
-    {
-        lcd_draw_utf8_string(128 - 12 * 2 - 4, 64 - 12, "菜单");
+        /* 按实际文字宽度对齐按钮和反色背景，英文不沿用中文固定坐标。 */
+        if (s_user_index == 0) {
+            lcd_fill_box(0, SCREEN_HIGH - 12, left_width + 3, SCREEN_HIGH - 1);
+            lcd_set_driver_mode(write_0);
+        }
+        lcd_draw_utf8_string(2, SCREEN_HIGH - 12, left);
         lcd_set_driver_mode(write_1);
-        lcd_fill_box(0, 64 - 12, 0 + 12 * 2 + 4, 64); // 反色背景矩形
-        lcd_set_driver_mode(write_0);
-        lcd_draw_utf8_string(0, 64 - 12, "设置");
+        if (s_user_index == 1) {
+            lcd_fill_box(right_x - 2, SCREEN_HIGH - 12, SCREEN_WIDTH - 3, SCREEN_HIGH - 1);
+            lcd_set_driver_mode(write_0);
+        }
+        lcd_draw_utf8_string(right_x, SCREEN_HIGH - 12, right);
     }
 
     return 1;

@@ -51,8 +51,9 @@ char g_app_sys_model[16]   = APP_PRODUCT_MODEL;
 char g_app_sys_version[16] = APP_FIRMWARE_VERSION;
 char g_app_sys_temp[8]     = "--";
 
-/* 语言勾选数据源（"中文"复选框直接绑定；勾选=中文，取消=English） */
+/* 持久化值与两个互斥选项分开，重复选择当前语言不会取消勾选。 */
 uint8_t g_app_sys_lang = APP_UI_LANGUAGE_DEFAULT;
+uint8_t g_app_sys_lang_selected[2];
 
 /* 熄屏设置数据源；时间单位分钟，暗屏亮度固定为 1。 */
 int16_t g_app_sys_dim_minutes = 0;
@@ -83,7 +84,7 @@ void app_sys_save_brightness(void)
 static void app_sys_time_error(void)
 {
     wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
-                           "熄屏需晚于暗屏" : "Off must follow dim", APP_UI_TIME_TIP_MS);
+                           "熄屏需晚于暗屏" : "Screen off must\nfollow dim", APP_UI_TIME_TIP_MS);
 }
 
 /* 时间滑条仅确认时更新运行参数，取消不修改。 */
@@ -141,13 +142,37 @@ void app_sys_save_ui_fps(void)
 #endif
 }
 
-/* 语言勾选变化：中/英切换并保存（勾选=中文，取消=English） */
-void app_sys_set_lang(void)
+/* 按已加载的语言同步界面和两个互斥选项。 */
+void app_sys_language_begin(void)
 {
     wegui.setting.language = (g_app_sys_lang == APP_UI_LANGUAGE_ZH_CN) ? zh_CN : en_US;
+    g_app_sys_lang_selected[APP_UI_LANGUAGE_ZH_CN] = wegui.setting.language == zh_CN;
+    g_app_sys_lang_selected[APP_UI_LANGUAGE_EN_US] = wegui.setting.language == en_US;
+}
+
+static void app_sys_select_language(uint8_t language)
+{
+    uint8_t changed = g_app_sys_lang != language;
+
+    g_app_sys_lang = language;
+    app_sys_language_begin();
 #if APP_STORAGE_PARAM_EN
-    app_settings_ui_save(APP_SETTING_LANGUAGE);
+    if (changed) app_settings_ui_save(APP_SETTING_LANGUAGE);
+#else
+    (void)changed;
 #endif
+}
+
+/* 中文选项始终表示选择中文，不允许把当前项取消。 */
+void app_sys_select_language_zh(void)
+{
+    app_sys_select_language(APP_UI_LANGUAGE_ZH_CN);
+}
+
+/* 英文选项始终表示选择英文，不允许把当前项取消。 */
+void app_sys_select_language_en(void)
+{
+    app_sys_select_language(APP_UI_LANGUAGE_EN_US);
 }
 
 /* 循环开关由列表按键直接读取，不重新进入页面或重置光标。 */

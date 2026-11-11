@@ -55,10 +55,10 @@ typedef struct mList_par
 uint8_t wegui_mlist_Back_menu(void);
 //进入光标位置菜单 操作成功返回1 操作失败返回0
 uint8_t wegui_mlist_Enter_cursor(void);
-//光标前一个 操作成功返回1 操作失败返回0
-uint8_t wegui_mlist_cursor_Prev(void);
-//光标下一个 操作成功返回1 操作失败返回0
-uint8_t wegui_mlist_cursor_Next(void);
+//光标前一个 操作成功返回1 操作失败返回0；allow_loop=0 时到边界停住
+uint8_t wegui_mlist_cursor_Prev(uint8_t allow_loop);
+//光标下一个 操作成功返回1 操作失败返回0；allow_loop=0 时到边界停住
+uint8_t wegui_mlist_cursor_Next(uint8_t allow_loop);
 
 
 //初始化

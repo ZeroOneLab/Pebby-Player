@@ -300,7 +300,9 @@ static void fb_font_prepare(uint8_t force)
         s_font_count = count;
         s_font_notice = 0u;
     } else if (!s_font_notice) {
-        char *message = rc == ERR_FS_CORRUPT ? "字库损坏" : "无字库";
+        char *message = wegui.setting.language == zh_CN ?
+            (rc == ERR_FS_CORRUPT ? "字库损坏" : "无字库") :
+            (rc == ERR_FS_CORRUPT ? "Font damaged" : "Font missing");
         LOG_W("font unavailable: %d", rc);
         wegui_push_message_tip(0, message, 2000);
         s_font_notice = 1u;
@@ -351,12 +353,11 @@ static void refresh_slots(void)
     }
     for (uint8_t i = 0; i < FB_SLOT_COUNT; i++) {
         if (i < valid) {
-            char *name = s_name_buf[i][0] ? s_name_buf[i] : "名称过长或读取失败";
+            char *name = s_name_buf[i];
             /* 两种界面语言共用同一文件名。 */
-            fb_slots[i].titel.str_zh_CN    = name;
-            fb_slots[i].titel.str_en_US    = name;
-            fb_slots[i].discribe.str_zh_CN = name;
-            fb_slots[i].discribe.str_en_US = name;
+            fb_slots[i].titel.str_zh_CN    = name[0] ? name : "名称不可用";
+            fb_slots[i].titel.str_en_US    = name[0] ? name : "Name unavailable";
+            fb_slots[i].discribe = fb_slots[i].titel;
         } else {
             fb_slots[i].titel.str_zh_CN    = "";
             fb_slots[i].titel.str_en_US    = "";
@@ -636,7 +637,7 @@ void fb_set_cursor(const char *dir, uint16_t file_idx)
  *  按键处理（1=上 2=返回 3=下 4=确认）
  * ================================================================ */
 
-uint8_t fb_key_handler(uint8_t key)
+uint8_t fb_key_handler(uint8_t key, uint8_t allow_loop)
 {
     uint8_t cursor;
 
@@ -655,11 +656,11 @@ uint8_t fb_key_handler(uint8_t key)
         /* 0 是标题行；使用真实目录索引，不让四个显示槽位独立循环。 */
         if (key == 1 && s_current_idx > 0) {
             s_current_idx--;
-        } else if (key == 1 && wegui.setting.menu_loop_en) {
+        } else if (key == 1 && allow_loop && wegui.setting.menu_loop_en) {
             s_current_idx = s_file_total;
         } else if (key == 3 && s_current_idx < s_file_total) {
             s_current_idx++;
-        } else if (key == 3 && wegui.setting.menu_loop_en) {
+        } else if (key == 3 && allow_loop && wegui.setting.menu_loop_en) {
             s_current_idx = 0;
         }
         if (s_current_idx == previous) return 0u;
@@ -703,7 +704,8 @@ uint8_t fb_key_handler(uint8_t key)
             if (s_callback) {
                 s_callback(s_path);
             } else {
-                wegui_push_message_tip(0, "暂不支持播放", 2000);
+                wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
+                                       "暂不支持播放" : "Cannot play", 2000);
             }
             fb_fs_back(s_path);              /* 回到父目录 */
             s_file_total = fb_fs_get_count(s_path);
@@ -714,14 +716,16 @@ uint8_t fb_key_handler(uint8_t key)
         s_file_total = fb_fs_get_count(s_path);
 
         if (s_depth >= FB_MAX_DEPTH) {
-            wegui_push_message_tip(0, "目录层数过深", 2000);
+            wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
+                                   "目录层数过深" : "Folder depth limit", 2000);
             fb_fs_back(s_path);
             s_file_total = fb_fs_get_count(s_path);
             return 0u;
         }
 
         if (s_file_total == 0) {
-            wegui_push_message_tip(0, "文件夹为空", 2000);
+            wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
+                                   "文件夹为空" : "Folder is empty", 2000);
             fb_fs_back(s_path);
             s_file_total = fb_fs_get_count(s_path);
             return 0u;
@@ -769,9 +773,10 @@ void fb_quit(void)
 {
 }
 
-uint8_t fb_key_handler(uint8_t key)
+uint8_t fb_key_handler(uint8_t key, uint8_t allow_loop)
 {
     (void)key;
+    (void)allow_loop;
     return 0u;
 }
 

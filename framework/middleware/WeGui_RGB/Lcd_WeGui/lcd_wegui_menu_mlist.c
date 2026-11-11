@@ -467,7 +467,7 @@ void wegui_show_mList(uint16_t farmes)
 
 
 //光标前一个
-uint8_t wegui_mlist_cursor_Prev()
+uint8_t wegui_mlist_cursor_Prev(uint8_t allow_loop)
 {
 	if(mList_par.cursor_id > 0)
 	{
@@ -477,7 +477,7 @@ uint8_t wegui_mlist_cursor_Prev()
 	}
 	else
 	{
-		if(wegui.setting.menu_loop_en)
+		if(allow_loop && wegui.setting.menu_loop_en)
 		{
 			uint8_t count = Get_submenu_sum(wegui.menu);
 			if(count == 0) return 0;
@@ -488,7 +488,7 @@ uint8_t wegui_mlist_cursor_Prev()
 	return 0;
 }
 //光标下一个
-uint8_t wegui_mlist_cursor_Next()
+uint8_t wegui_mlist_cursor_Next(uint8_t allow_loop)
 {
 		//当前光标位置 < 子菜单总数量
 	if(mList_par.cursor_id < Get_submenu_sum(wegui.menu))
@@ -499,7 +499,7 @@ uint8_t wegui_mlist_cursor_Next()
 	}
 	else
 	{
-		if(wegui.setting.menu_loop_en && mList_par.cursor_id > 0)
+		if(allow_loop && wegui.setting.menu_loop_en && mList_par.cursor_id > 0)
 		{
 			mList_par.cursor_id = 0;
 			return 1;

@@ -1,6 +1,6 @@
 /**
  * @file    app_ui_screen.h
- * @brief   屏幕亮度与显示开关策略：自动暗屏、自动熄屏、按键唤醒
+ * @brief   屏幕亮度与显示开关策略：自动暗屏、自动/手动熄屏、按键唤醒
  *
  * 只在 UI 任务调用。时间基准为 OS 毫秒 tick，不依赖页面刷新或播放内容。
  */
@@ -17,6 +17,14 @@
  * @note    需在 UI 设置加载完成、WeGUI 初始化之后调用。
  */
 void app_ui_screen_init(void);
+
+/**
+ * @brief   立即进入与自动熄屏相同的状态，不修改亮度和定时设置
+ * @param   无
+ * @retval  无
+ * @note    仅 UI 任务调用；触发按键全部松开后，下次按键只唤醒。
+ */
+void app_ui_screen_off_now(void);
 
 /**
  * @brief   按最近一次按键时间推进降亮/熄屏状态

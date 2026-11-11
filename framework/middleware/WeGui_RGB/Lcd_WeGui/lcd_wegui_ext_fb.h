@@ -127,10 +127,11 @@ void fb_quit(void);
 /**
  * @brief   按键处理，由浏览器独立更新目录索引与显示光标
  * @param   [in] key: 1=上，2=返回，3=下，4=确认
+ * @param   [in] allow_loop: 上下移动时是否允许首尾循环，长按连发传 0
  * @retval  1 操作已执行
  * @retval  0 非当前浏览器、边界未移动或操作失败
  */
-uint8_t fb_key_handler(uint8_t key);
+uint8_t fb_key_handler(uint8_t key, uint8_t allow_loop);
 
 /** @brief 查询当前菜单是否为已激活的文件浏览器 */
 uint8_t fb_is_active(void);

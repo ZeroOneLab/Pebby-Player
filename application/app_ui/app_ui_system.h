@@ -30,7 +30,8 @@ extern char g_app_sys_temp[8];     /**< 芯片温度（"42C"），未就绪时�
  *  控件数据源（复选框直接绑定）
  * ================================================================ */
 
-extern uint8_t g_app_sys_lang;   /**< 语言勾选：0=English(en_US) / 1=中文(zh_CN) */
+extern uint8_t g_app_sys_lang;   /**< 持久化语言：0=English(en_US) / 1=中文(zh_CN) */
+extern uint8_t g_app_sys_lang_selected[2]; /**< 互斥语言选项；下标为 APP_UI_LANGUAGE_* */
 
 /* 两个时间点均为分钟，0 表示关闭对应阶段；暗屏亮度固定为 1。 */
 extern int16_t g_app_sys_dim_minutes;
@@ -89,11 +90,25 @@ void app_sys_save_screen_fps(void);
 void app_sys_save_ui_fps(void);
 
 /**
- * @brief   语言勾选变化回调——中/英切换并保存（勾选=中文，取消=English）
+ * @brief   按持久化语言同步界面与两个互斥勾选；进入菜单、加载/恢复设置时调用
  * @param   无
  * @retval  无
  */
-void app_sys_set_lang(void);
+void app_sys_language_begin(void);
+
+/**
+ * @brief   选择中文；重复选择保持选中，仅语言改变时保存
+ * @param   无
+ * @retval  无
+ */
+void app_sys_select_language_zh(void);
+
+/**
+ * @brief   选择英文；重复选择保持选中，仅语言改变时保存
+ * @param   无
+ * @retval  无
+ */
+void app_sys_select_language_en(void);
 
 /**
  * @brief   保存菜单循环开关，普通菜单与文件浏览立即读取新值

@@ -37,7 +37,7 @@
  *  显示缓冲
  * ================================================================ */
 
-char g_app_storage_sd_stat[16]    = "未就绪";
+char g_app_storage_sd_stat[16]    = "--";
 char g_app_storage_sd_total[16]   = "--";
 char g_app_storage_sd_free[16]    = "--";
 char g_app_storage_flash_size[16] = "--";
@@ -63,7 +63,8 @@ void app_storage_set_usb_mode(void)
 
     if (desired && usb_device_host_on_bus() != ERR_OK) {
         g_app_storage_usb_on = 0u;
-        wegui_push_message_tip(0, "USB未就绪", 2000);
+        wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
+                               "USB未就绪" : "USB not ready", 2000);
         return;
     }
 
@@ -80,13 +81,18 @@ void app_storage_set_usb_mode(void)
 
     if (rc != ERR_OK) {
         LOG_E("reader set %u failed: %d", (unsigned)desired, rc);
-        if (desired)
-            wegui_push_message_tip(0, rc == ERR_NOT_READY ? "USB未就绪" : "设置失败", 2000);
+        if (desired) {
+            char *text = wegui.setting.language == zh_CN ?
+                (rc == ERR_NOT_READY ? "USB未就绪" : "设置失败") :
+                (rc == ERR_NOT_READY ? "USB not ready" : "Settings failed");
+            wegui_push_message_tip(0, text, 2000);
+        }
     }
     s_tick_ms = os_svc_get_tick_ms() - 2000u;
 #else
     g_app_storage_usb_on = 0u;
-    wegui_push_message_tip(0, "暂不支持", 2000);
+    wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
+                           "暂不支持" : "Not supported", 2000);
 #endif
 }
 
@@ -118,9 +124,11 @@ static void storage_refresh_sd(void)
     uint8_t   mounted = 0;
     uint32_t  total_kb = 0;
     uint32_t  free_kb  = 0;
+    uint8_t chinese = wegui.setting.language == zh_CN;
 #if APP_USB_MSC_EN
     if (g_app_storage_usb_on) {
-        const char *text = usb_msc_svc_is_ejected() ? "Ejected" : "读卡器";
+        const char *text = usb_msc_svc_is_ejected() ?
+            (chinese ? "已弹出" : "Ejected") : (chinese ? "读卡器" : "USB mode");
         snprintf(g_app_storage_sd_stat, sizeof(g_app_storage_sd_stat), "%s", text);
         snprintf(g_app_storage_sd_total, sizeof(g_app_storage_sd_total), "--");
         snprintf(g_app_storage_sd_free, sizeof(g_app_storage_sd_free), "--");
@@ -131,13 +139,13 @@ static void storage_refresh_sd(void)
     sd = sd_dev_registry_get(APP_SD0_DEV_NAME);
 
     if (sd == NULL) {
-        snprintf(g_app_storage_sd_stat, sizeof(g_app_storage_sd_stat), "未就绪");
+        snprintf(g_app_storage_sd_stat, sizeof(g_app_storage_sd_stat), "%s", chinese ? "未就绪" : "Not ready");
     } else if (sd_dev_is_available(sd) != ERR_OK) {
-        snprintf(g_app_storage_sd_stat, sizeof(g_app_storage_sd_stat), "未插入");
+        snprintf(g_app_storage_sd_stat, sizeof(g_app_storage_sd_stat), "%s", chinese ? "未插入" : "No card");
     } else if (fs_vol_svc_status(APP_SD0_DRIVE) != ERR_OK) {
-        snprintf(g_app_storage_sd_stat, sizeof(g_app_storage_sd_stat), "已插入");
+        snprintf(g_app_storage_sd_stat, sizeof(g_app_storage_sd_stat), "%s", chinese ? "已插入" : "Inserted");
     } else {
-        snprintf(g_app_storage_sd_stat, sizeof(g_app_storage_sd_stat), "已挂载");
+        snprintf(g_app_storage_sd_stat, sizeof(g_app_storage_sd_stat), "%s", chinese ? "已挂载" : "Mounted");
         mounted = 1;
     }
 

@@ -485,7 +485,9 @@ static void key_up_func(uint16_t ms_stick)
 				case start_long_press:	   // 开始长按
 				case long_press_trig:	   // 连续长按
 				case long_long_press_trig: // 连续超长按
-					if (fb_is_active() ? fb_key_handler(1) : wegui_mlist_cursor_Prev())
+					/* 只有首次按下允许循环，长按连发到边界后停住。 */
+					if (fb_is_active() ? fb_key_handler(1, i == start_short_press)
+					                   : wegui_mlist_cursor_Prev(i == start_short_press))
 					{
 						buzz_play_music(music_ctrl);
 					}
@@ -559,7 +561,9 @@ static void key_down_func(uint16_t ms_stick)
 			case start_long_press:	   // 开始长按
 			case long_press_trig:	   // 连续长按
 			case long_long_press_trig: // 连续超长按
-				if (fb_is_active() ? fb_key_handler(3) : wegui_mlist_cursor_Next())
+				/* 松开再按才允许跨过边界，超长按加速也遵循此规则。 */
+				if (fb_is_active() ? fb_key_handler(3, i == start_short_press)
+				                   : wegui_mlist_cursor_Next(i == start_short_press))
 				{
 					buzz_play_music(music_ctrl);
 				}
@@ -646,7 +650,7 @@ static void key_left_func(uint16_t ms_stick)
 			case start_short_press: // 开始短按
 				if (fb_is_active())
 				{
-					fb_key_handler(2);
+					fb_key_handler(2, 0);
 				}
 				else if (wegui_mlist_Back_menu())
 				{
@@ -732,7 +736,7 @@ static void key_right_func(uint16_t ms_stick)
 			{
 				if (fb_is_active())
 				{
-					fb_key_handler(4);
+					fb_key_handler(4, 0);
 				}
 				else if (wegui_mlist_Enter_cursor()) // 光标确认
 				{

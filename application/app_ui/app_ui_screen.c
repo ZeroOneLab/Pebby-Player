@@ -105,6 +105,13 @@ uint8_t app_ui_screen_is_on(void)
     return s_state != SCREEN_OFF ? 1u : 0u;
 }
 
+/* 手动关屏复用自动熄屏状态，保留当前按键的门禁记录。 */
+void app_ui_screen_off_now(void)
+{
+    /* 保留按键门禁记录：触发熄屏的这次按住必须先松开，才能再次唤醒。 */
+    if (s_state != SCREEN_OFF) screen_off();
+}
+
 void app_ui_screen_tick(uint32_t now_ms)
 {
     uint32_t elapsed;

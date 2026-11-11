@@ -3,7 +3,7 @@
  * @brief   UI 参数组 —— 语言 / 亮度 / 帧率的持久化
  *
  * 参数绑定：
- *   - sys.language    -> g_app_sys_lang（复选框数据源），apply 同步 wegui.setting.language
+ *   - sys.language    -> g_app_sys_lang，apply 同步界面语言和两个互斥选项
  *   - sys.brightness  -> wegui.setting.brightness，apply 写屏幕对比度
  *   - sys.screen_fps  -> wegui.setting.screen_fps（wegui 每帧直接读取，无需 apply）
  *   - sys.ui_fps      -> wegui.setting.ui_fps（同上）
@@ -40,7 +40,8 @@ static settings_group_t s_ui_group;   /**< UI 参数组（本组 save / reset �
 /* 语言：同步到 WeGUI 设置（下一帧绘制生效） */
 static void lang_apply(const param_item_t *item)
 {
-    wegui.setting.language = (*(const uint8_t *)item->var == APP_UI_LANGUAGE_ZH_CN) ? zh_CN : en_US;
+    (void)item;
+    app_sys_language_begin();
 }
 
 /* 亮度：写屏幕对比度 */

@@ -1,6 +1,7 @@
 #include "app_ui_menu.h"
 
 #include "app_ui_clock.h"
+#include "app_ui_screen.h"
 #include "app_ui_storage.h"
 #include "app_ui_system.h"
 #include "app_config.h"
@@ -64,7 +65,7 @@ menu_t m_clock_show = {
     .discribe =
         {
             .str_zh_CN = "1.时钟显示",      // 中文描述
-            .str_en_US = "1.Clock Display", // 英文描述
+            .str_en_US = "1.Clock", // 英文描述
         },
     .menuType = mPorgram, // 菜单类型
     .menuPar.mPorgram_Par =
@@ -82,12 +83,12 @@ menu_t m_clock_time_settings = {
     .titel =
         {
             .str_zh_CN = "时钟设置",
-            .str_en_US = "Clock Settings",
+            .str_en_US = "Set Time",
         },
     .discribe =
         {
             .str_zh_CN = "2.时钟设置",
-            .str_en_US = "2.Clock Settings",
+            .str_en_US = "2.Set Time",
         },
     .menuType = mList, // 菜单类型
 };
@@ -98,12 +99,12 @@ menu_t m_clock_time_settings_year = {
     .titel =
         {
             .str_zh_CN = "年份设置",      // 中文标题
-            .str_en_US = "Year Settings", // 英文标题
+            .str_en_US = "Year", // 英文标题
         },
     .discribe =
         {
             .str_zh_CN = "1.年份设置",      // 中文描述
-            .str_en_US = "1.Year Settings", // 英文描述
+            .str_en_US = "1.Year", // 英文描述
         },
     .menuType = wSlider, // 菜单类型
     .menuPar.wSliderTip_Par =
@@ -126,12 +127,12 @@ menu_t m_clock_time_settings_month = {
     .titel =
         {
             .str_zh_CN = "月份设置",       // 中文标题
-            .str_en_US = "Month Settings", // 英文标题
+            .str_en_US = "Month", // 英文标题
         },
     .discribe =
         {
             .str_zh_CN = "2.月份设置",       // 中文描述
-            .str_en_US = "2.Month Settings", // 英文描述
+            .str_en_US = "2.Month", // 英文描述
         },
     .menuType = wSlider, // 菜单类型
     .menuPar.wSliderTip_Par =
@@ -154,12 +155,12 @@ menu_t m_clock_time_settings_day = {
     .titel =
         {
             .str_zh_CN = "日期设置",     // 中文标题
-            .str_en_US = "Day Settings", // 英文标题
+            .str_en_US = "Day", // 英文标题
         },
     .discribe =
         {
             .str_zh_CN = "3.日期设置",     // 中文描述
-            .str_en_US = "3.Day Settings", // 英文描述
+            .str_en_US = "3.Day", // 英文描述
         },
     .menuType = wSlider, // 菜单类型
     .menuPar.wSliderTip_Par =
@@ -182,12 +183,12 @@ menu_t m_clock_time_settings_hour = {
     .titel =
         {
             .str_zh_CN = "小时设置",      // 中文标题
-            .str_en_US = "Hour Settings", // 英文标题
+            .str_en_US = "Hour", // 英文标题
         },
     .discribe =
         {
             .str_zh_CN = "4.小时设置",      // 中文描述
-            .str_en_US = "4.Hour Settings", // 英文描述
+            .str_en_US = "4.Hour", // 英文描述
         },
     .menuType = wSlider, // 菜单类型
     .menuPar.wSliderTip_Par =
@@ -210,12 +211,12 @@ menu_t m_clock_time_settings_minute = {
     .titel =
         {
             .str_zh_CN = "分钟设置",        // 中文标题
-            .str_en_US = "Minute Settings", // 英文标题
+            .str_en_US = "Minute", // 英文标题
         },
     .discribe =
         {
             .str_zh_CN = "5.分钟设置",        // 中文描述
-            .str_en_US = "5.Minute Settings", // 英文描述
+            .str_en_US = "5.Minute", // 英文描述
         },
     .menuType = wSlider, // 菜单类型
     .menuPar.wSliderTip_Par =
@@ -237,12 +238,12 @@ menu_t m_clock_time_settings_second = {
     .titel =
         {
             .str_zh_CN = "秒数设置",        // 中文标题
-            .str_en_US = "Second Settings", // 英文标题
+            .str_en_US = "Second", // 英文标题
         },
     .discribe =
         {
             .str_zh_CN = "6.秒数设置",        // 中文描述
-            .str_en_US = "6.Second Settings", // 英文描述
+            .str_en_US = "6.Second", // 英文描述
         },
     .menuType = wSlider, // 菜单类型
     .menuPar.wSliderTip_Par =
@@ -286,12 +287,12 @@ menu_t m_music_browse = {
     .titel =
         {
             .str_zh_CN = "播放音乐",
-            .str_en_US = "Play Music",
+            .str_en_US = "Browse",
         },
     .discribe =
         {
             .str_zh_CN = "1.播放音乐",
-            .str_en_US = "1.Play Music",
+            .str_en_US = "1.Browse",
         },
     .menuType = mList,
     .menuPar.mList_Par =
@@ -308,12 +309,12 @@ menu_t m_music_now_playing = {
     .titel =
         {
             .str_zh_CN = "返回播放",
-            .str_en_US = "Back to Player",
+            .str_en_US = "Now Playing",
         },
     .discribe =
         {
             .str_zh_CN = "2.返回播放",
-            .str_en_US = "2.Back to Player",
+            .str_en_US = "2.Now Playing",
         },
     .menuType = wMessage,
     .menuPar.wMessage_Par =
@@ -328,12 +329,12 @@ menu_t m_music_stop = {
     .titel =
         {
             .str_zh_CN = "结束播放",
-            .str_en_US = "End Playback",
+            .str_en_US = "Stop",
         },
     .discribe =
         {
             .str_zh_CN = "3.结束播放",
-            .str_en_US = "3.End Playback",
+            .str_en_US = "3.Stop",
         },
     .menuType = wMessage,
     .menuPar.wMessage_Par =
@@ -412,12 +413,12 @@ menu_t m_music_mode_directory = {
     .titel =
         {
             .str_zh_CN = "目录循环",
-            .str_en_US = "Directory Loop",
+            .str_en_US = "Folder Loop",
         },
     .discribe =
         {
             .str_zh_CN = "2.目录循环",
-            .str_en_US = "2.Directory Loop",
+            .str_en_US = "2.Folder Loop",
         },
     .menuType = wCheckBox,
     .menuPar.wCheckBox_Par =
@@ -558,12 +559,12 @@ struct menu_t m_music_timer_remaining = {
     .titel =
         {
             .str_zh_CN = "剩余分钟",
-            .str_en_US = "Remaining Minutes",
+            .str_en_US = "Minutes Left",
         },
     .discribe =
         {
             .str_zh_CN = "1.剩余分钟",
-            .str_en_US = "1.Remaining Minutes",
+            .str_en_US = "1.Minutes Left",
         },
     .menuType = wSlider,
     .menuPar.wSliderTip_Par =
@@ -587,12 +588,12 @@ menu_t m_music_timer_finish = {
     .titel =
         {
             .str_zh_CN = "到时播完本曲",
-            .str_en_US = "Finish Current Song",
+            .str_en_US = "Finish Track",
         },
     .discribe =
         {
             .str_zh_CN = "2.到时播完本曲",
-            .str_en_US = "2.Finish Current Song",
+            .str_en_US = "2.Finish Track",
         },
     .menuType = wCheckBox,
     .menuPar.wCheckBox_Par =
@@ -689,12 +690,12 @@ menu_t m_music_display = {
     .titel =
         {
             .str_zh_CN = "播放显示",
-            .str_en_US = "Player Display",
+            .str_en_US = "Player View",
         },
     .discribe =
         {
             .str_zh_CN = "6.播放显示",
-            .str_en_US = "6.Player Display",
+            .str_en_US = "6.Player View",
         },
     .menuType = mList,
     .menuPar.mList_Par =
@@ -777,7 +778,7 @@ menu_t m_music_lyric_offset = {
     .discribe =
         {
             .str_zh_CN = "4.歌词偏移",
-            .str_en_US = "4.Lyric Offset",
+            .str_en_US = "4.Lyric Shift",
         },
     .menuType = wSlider,
     .menuPar.wSliderTip_Par =
@@ -982,15 +983,16 @@ menu_t m_sys_screen_fps = {
 
 menu_t m_sys_ui_fps = {
     .fatherMenu = &m_sys_display, // 父菜单
+    .nextMenu = &m_sys_screen_off,
     .titel =
         {
             .str_zh_CN = "动画帧率",
-            .str_en_US = "Animation FPS",
+            .str_en_US = "UI FPS",
         },
     .discribe =
         {
             .str_zh_CN = "5.动画帧率",
-            .str_en_US = "5.Animation FPS",
+            .str_en_US = "5.UI FPS",
         },
     .menuType = wSlider, // 菜单类型
     .menuPar.wSliderTip_Par =
@@ -1005,6 +1007,14 @@ menu_t m_sys_ui_fps = {
                     .str_en_US = "UI FPS", // 英文描述
                 },
         },
+};
+
+menu_t m_sys_screen_off = {
+    .fatherMenu = &m_sys_display,
+    .titel = { .str_zh_CN = "立即熄屏", .str_en_US = "Screen Off" },
+    .discribe = { .str_zh_CN = "6.立即熄屏", .str_en_US = "6.Screen Off" },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par = { .Press_func = app_ui_screen_off_now },
 };
 
 /* 存储 */
@@ -1047,7 +1057,7 @@ menu_t m_storage_sd_stat = {
     .discribe =
         {
             .str_zh_CN = "1.SD状态",
-            .str_en_US = "1.SD Status",
+            .str_en_US = "1.SD",
         },
     .menuType = wMessage, // 菜单类型
     .menuPar.wMessage_Par =
@@ -1122,40 +1132,53 @@ menu_t m_sys_language = {
     .nextMenu = &m_system,
     .titel =
         {
-            .str_zh_CN = "语言",
+            .str_zh_CN = "语言/Language",
             .str_en_US = "Language",
         },
     .discribe =
         {
 #if APP_PLAYER_EN
-            .str_zh_CN = "6.语言",
+            .str_zh_CN = "6.语言/Language",
             .str_en_US = "6.Language",
 #else
-            .str_zh_CN = "5.语言",
+            .str_zh_CN = "5.语言/Language",
             .str_en_US = "5.Language",
 #endif
         },
     .menuType = mList, // 菜单类型
+    .menuPar.mList_Par = { .begin_fun = app_sys_language_begin },
 };
 
 menu_t m_sys_language_zh = {
     .fatherMenu = &m_sys_language, // 父菜单
+    .nextMenu = &m_sys_language_en,
     .titel =
         {
             .str_zh_CN = "中文",    // 中文标题
-            .str_en_US = "Chinese", // 英文标题
+            .str_en_US = "中文", // 各语言名称固定使用自身文字
         },
     .discribe =
         {
             .str_zh_CN = "1.中文",    // 中文描述
-            .str_en_US = "1.Chinese", // 英文描述
+            .str_en_US = "1.中文",
         },
     .menuType = wCheckBox, // 菜单类型
     .menuPar.wCheckBox_Par =
         {
-            .pstr = &g_app_sys_lang,           // 复选框控制的数据指针
-            .Change_Value = &app_sys_set_lang, // 值被修改 执行一次
+            .pstr = &g_app_sys_lang_selected[APP_UI_LANGUAGE_ZH_CN],
+            .Change_Value = app_sys_select_language_zh,
         },
+};
+
+menu_t m_sys_language_en = {
+    .fatherMenu = &m_sys_language,
+    .titel = { .str_zh_CN = "English", .str_en_US = "English" },
+    .discribe = { .str_zh_CN = "2.English", .str_en_US = "2.English" },
+    .menuType = wCheckBox,
+    .menuPar.wCheckBox_Par = {
+        .pstr = &g_app_sys_lang_selected[APP_UI_LANGUAGE_EN_US],
+        .Change_Value = app_sys_select_language_en,
+    },
 };
 
 /* 其他 */
@@ -1210,7 +1233,7 @@ menu_t m_sys_about_model = {
     .discribe =
         {
             .str_zh_CN = "1.型号",   // 中文描述
-            .str_en_US = "1.Model", // 英文描述
+            .str_en_US = "1.Type", // 给右侧型号值保留间距
         },
     .menuType = wMessage, // 菜单类型
     .menuPar.wMessage_Par =
@@ -1330,12 +1353,12 @@ menu_t m_sys_factory_reset_confirm = {
     .titel =
         {
             .str_zh_CN = "恢复并重启",
-            .str_en_US = "Reset and Reboot",
+            .str_en_US = "Reset & Reboot",
         },
     .discribe =
         {
             .str_zh_CN = "1.恢复并重启",
-            .str_en_US = "1.Reset and Reboot",
+            .str_en_US = "1.Reset & Reboot",
         },
     .menuType = wMessage,
     .menuPar.wMessage_Par =
