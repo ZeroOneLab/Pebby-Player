@@ -153,6 +153,15 @@ int audio_svc_get_position(uint32_t *pos_ms);
 int audio_svc_get_info(audio_meta_t *info);
 
 /**
+ * @brief   复制最近请求的格式拒绝详情，资源释放后仍可读取
+ * @param   [out] detail: 拒绝原因与源文件实际参数
+ * @retval  ERR_OK 成功
+ * @retval  ERR_PARAM 输出参数为空
+ * @note    新请求被接受时清零；NONE 表示没有详情，不替代 AUDIO_EVT_ERROR 错误码。
+ */
+int audio_svc_get_rejection(audio_reject_info_t *detail);
+
+/**
  * @brief   获取当前音量
  * @param   [out] vol: 输出音量（0=静音, 33=最大）
  * @retval  ERR_OK         成功

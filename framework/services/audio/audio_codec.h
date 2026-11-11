@@ -17,7 +17,7 @@ typedef enum {
     AUDIO_FORMAT_MP3  = 1,  /**< MPEG1/2/2.5 Layer 3    */
     AUDIO_FORMAT_WAV  = 2,  /**< RIFF WAVE PCM          */
     AUDIO_FORMAT_PCM  = 3,  /**< 裸 PCM 直通            */
-    AUDIO_FORMAT_FLAC = 4,  /**< FLAC（16-bit，≤48kHz） */
+    AUDIO_FORMAT_FLAC = 4,  /**< FLAC（16/24-bit 源，输出 16-bit） */
     AUDIO_FORMAT_COUNT
 } audio_format_t;
 
@@ -57,8 +57,23 @@ typedef int (*audio_seek_fn_t)(void *ud, int32_t offset, audio_seek_whence_t whe
  *  元数据（Prepare 阶段填充，通过副本查询）
  * ================================================================ */
 
+/** 未满足的格式条件；数值为源文件实际参数，NONE 表示没有可用详情。 */
+typedef enum {
+    AUDIO_REJECT_NONE = 0,
+    AUDIO_REJECT_BITS,
+    AUDIO_REJECT_RATE,
+    AUDIO_REJECT_CHANNELS,
+    AUDIO_REJECT_BLOCK,
+    AUDIO_REJECT_TOTAL_SAMPLES,
+} audio_reject_reason_t;
+
+typedef struct {
+    audio_reject_reason_t reason;
+    uint32_t value; /**< 位深 bit、采样率 Hz、声道数或每声道块长，依 reason 解释 */
+} audio_reject_info_t;
+
 /**
- * @brief   音频参数与标签文本
+ * @brief   源音频参数与标签文本；codec 输出始终为 16 位双声道 PCM
  * @note    MP3 的 UTF-8 / UTF-16 标签输出 UTF-8；ID3v1 与编码 0 的
  *          单字节标签保留原始字节，有效 UTF-8 保持字符边界。
  */
@@ -68,7 +83,7 @@ typedef struct {
     char     album[64];          /**< 专辑                      */
     uint32_t sample_rate;        /**< 采样率（Hz）              */
     uint8_t  num_channels;       /**< 声道数 1/2                */
-    uint8_t  bits_per_sample;    /**< 位宽 16/24                */
+    uint8_t  bits_per_sample;    /**< 源位深 16/24，独立于输出位深 */
     uint32_t bitrate_nominal;    /**< 标称码率（bps）           */
     uint32_t duration_ms;        /**< 总时长（毫秒）            */
     uint32_t data_offset;        /**< 音频数据起始偏移；0=未知  */
@@ -76,6 +91,7 @@ typedef struct {
     audio_format_t format;       /**< 编码格式                   */
     uint8_t  seekable;           /**< 可提交定位；codec 仍可拒绝不支持的索引 */
     uint8_t  vbr;                /**< 0=CBR, 1=VBR              */
+    audio_reject_info_t rejection; /**< extract_info 拒绝格式时填写，成功时为 NONE */
 } audio_meta_t;
 
 /* ================================================================
@@ -108,6 +124,7 @@ typedef struct audio_codec_ops {
      * @retval  ERR_NO_MEM          内存不足
      * @retval  ERR_NOT_SUPPORT     格式不支持
      * @note    完成后 read 指针应在数据起始处，为解码准备。
+     *          ERR_NOT_SUPPORT 可填写 info->rejection；其他元数据仅成功时有效。
      */
     int (*extract_info)(audio_read_fn_t read, audio_seek_fn_t seek,
                         void *ud, audio_meta_t *info);
@@ -132,6 +149,7 @@ typedef struct audio_codec_ops {
      * @retval  1              解码一帧
      * @retval  0              EOF（数据结束）
      * @retval  ERR_IO         I/O 错误
+     * @note    提供 prepare_frame 时须先调用；改写输出前由服务等待该块 PCM 释放。
      */
     int (*decode_frame)(void *ctx, audio_read_fn_t read, void *ud,
                         uint8_t **pcm_out, uint32_t *pcm_bytes,
@@ -143,7 +161,7 @@ typedef struct audio_codec_ops {
      */
     void (*deinit)(void *ctx);
 
-    uint8_t double_buffered; /**< 两次连续解码使用不同 PCM 缓冲，允许与 DMA 并行 */
+    uint8_t pcm_buffers; /**< 输出缓冲数量，取 1 或 2；每次成功解码按固定顺序循环使用 */
 
     /**
      * @brief   可选时间定位，只在解码任务中、输出已停止后调用
@@ -155,6 +173,16 @@ typedef struct audio_codec_ops {
      */
     int (*seek)(void *ctx, audio_read_fn_t read, audio_seek_fn_t seek,
                 void *ud, uint32_t target_ms, uint32_t *actual_ms);
+
+    /**
+     * @brief   可选的内部解码准备，在等待输出缓冲前调用
+     * @param   [in/out] ctx: 解码上下文
+     * @retval  ERR_OK        准备完成或无需准备，EOF 仍由 decode_frame 返回
+     * @retval  ERR_IO        数据源读取失败
+     * @retval  ERR_FRAME     音频帧无效
+     * @note    不得改写任何已返回的 PCM，也不得推进对外播放位置。
+     */
+    int (*prepare_frame)(void *ctx);
 
 } audio_codec_ops_t;
 

@@ -157,9 +157,17 @@ int wav_extract_info(audio_read_fn_t read, audio_seek_fn_t seek,
     }
 
     if (!have_fmt || !have_data) return ERR_FRAME;
-    if (fmt.channels < 1u || fmt.channels > 2u) return ERR_NOT_SUPPORT;
+    if (fmt.channels < 1u || fmt.channels > 2u) {
+        info->rejection.reason = AUDIO_REJECT_CHANNELS;
+        info->rejection.value = fmt.channels;
+        return ERR_NOT_SUPPORT;
+    }
     if (fmt.format != 1u) return ERR_NOT_SUPPORT;       /* 仅 PCM */
-    if (fmt.bits != 16u) return ERR_NOT_SUPPORT;        /* 16-bit；24-bit 后续接入 */
+    if (fmt.bits != 16u) {
+        info->rejection.reason = AUDIO_REJECT_BITS;
+        info->rejection.value = fmt.bits;
+        return ERR_NOT_SUPPORT;
+    }
     if (!fmt.sample_rate) return ERR_FRAME;
 
     if (!fmt.block_align) fmt.block_align = (uint16_t)(fmt.channels * 2u);
@@ -310,5 +318,5 @@ const audio_codec_ops_t wav_codec_ops = {
     .decode_frame = wav_decode_frame,
     .deinit       = wav_deinit,
     .seek         = wav_seek,
-    .double_buffered = 1u,
+    .pcm_buffers  = 2u,
 };

@@ -16,7 +16,7 @@
 #include "os_svc.h"
 
 #define AUDIO_TASK_STACK_WORDS  768u  /**< 解码任务栈（32 位字，3KiB），含编解码器与文件回调开销 */
-#define AUDIO_DRAIN_TIMEOUT_MS  200u   /**< 输出完成等待上限 */
+#define AUDIO_DRAIN_TIMEOUT_MS  400u   /**< 覆盖 8kHz 下两块 PCM 的输出等待 */
 #define AUDIO_PAUSE_POLL_MS     10u    /**< 暂停期间控制轮询周期 */
 #define AUDIO_DEINIT_TIMEOUT_MS 2000u  /**< 任务退出等待上限 */
 
@@ -34,6 +34,7 @@ static const audio_codec_ops_t *const s_registry[AUDIO_FORMAT_COUNT] = {
 
 static audio_play_config_t s_cfg;                  /**< 已提交的配置 */
 static audio_meta_t s_info;                        /**< 已发布的元数据 */
+static audio_reject_info_t s_rejection;             /**< 当前请求的格式拒绝详情，结束后保留 */
 static volatile audio_state_t s_state;             /**< 播放生命周期 */
 static volatile uint32_t s_pos_ms;                 /**< 播放位置 */
 static volatile uint8_t s_volume;                  /**< 逻辑音量 */
@@ -94,6 +95,16 @@ static void apply_stereo_strength(audio_dev_base_t *dev, uint8_t force)
     os_svc_exit_critical();
 }
 
+/* 详情与错误事件分开发送；按请求保留，不借用 codec 的临时对象。 */
+static int reject_playback(audio_reject_reason_t reason, uint32_t value)
+{
+    os_svc_enter_critical();
+    s_rejection.reason = reason;
+    s_rejection.value = value;
+    os_svc_exit_critical();
+    return ERR_NOT_SUPPORT;
+}
+
 /* 准备数据源、元数据、解码上下文与输出设备；各阶段均允许取消 */
 static int prepare_playback(const audio_play_config_t *cfg,
                             const audio_codec_ops_t **codec, void **ctx)
@@ -110,15 +121,23 @@ static int prepare_playback(const audio_play_config_t *cfg,
     if (s_state == AUDIO_STATE_STOPPING) return ERR_AGAIN;
     *codec = resolve_codec(cfg);
     if (!*codec) return ERR_NOT_SUPPORT;
+    if ((*codec)->pcm_buffers < 1u || (*codec)->pcm_buffers > 2u) return ERR_NOT_SUPPORT;
     if (cfg->format == AUDIO_FORMAT_PCM) {
         info.sample_rate = cfg->pcm_config.sample_rate;
         info.bits_per_sample = cfg->pcm_config.bits;
         info.num_channels = cfg->pcm_config.channels;
     }
     rc = (*codec)->extract_info(cfg->read, cfg->seek, cfg->user_data, &info);
-    if (rc != ERR_OK) return rc;
-    if (!info.sample_rate || info.num_channels < 1u || info.num_channels > 2u ||
-        info.bits_per_sample != 16u) return ERR_NOT_SUPPORT;
+    if (rc != ERR_OK) {
+        if (rc == ERR_NOT_SUPPORT)
+            return reject_playback(info.rejection.reason, info.rejection.value);
+        return rc;
+    }
+    if (!info.sample_rate) return reject_playback(AUDIO_REJECT_RATE, info.sample_rate);
+    if (info.num_channels < 1u || info.num_channels > 2u)
+        return reject_playback(AUDIO_REJECT_CHANNELS, info.num_channels);
+    if (info.bits_per_sample != 16u && info.bits_per_sample != 24u)
+        return reject_playback(AUDIO_REJECT_BITS, info.bits_per_sample);
     if (s_state == AUDIO_STATE_STOPPING) return ERR_AGAIN;
 
     info.seekable = (*codec)->seek && cfg->seek && info.duration_ms;
@@ -132,9 +151,11 @@ static int prepare_playback(const audio_play_config_t *cfg,
     if (s_state == AUDIO_STATE_STOPPING) return ERR_AGAIN;
 
     acfg.sample_rate = info.sample_rate;
-    acfg.bits = info.bits_per_sample;
+    /* codec 接口约定输出 16 位双声道，源位深只用于元数据。 */
+    acfg.bits = 16u;
     acfg.channels = 2u;
     rc = audio_dev_config(cfg->dev, &acfg);
+    if (rc == ERR_NOT_SUPPORT) return reject_playback(AUDIO_REJECT_RATE, info.sample_rate);
     if (rc != ERR_OK) return rc;
     rc = audio_dev_set_volume(cfg->dev, s_volume);
     if (rc != ERR_OK) return rc;
@@ -228,12 +249,15 @@ static int play_frames(const audio_play_config_t *cfg,
             if (rc != ERR_OK) return rc;
             paused_off = 0u;
         }
-        /* 单缓冲 codec 必须等 DMA 完成后才可覆盖输出；双缓冲保持流水解码。 */
-        if (!codec->double_buffered) {
-            rc = audio_dev_drain(cfg->dev, AUDIO_DRAIN_TIMEOUT_MS);
+        /* 内部准备不改写 PCM，可利用两块输出仍在排队的时间。 */
+        if (codec->prepare_frame) {
+            rc = codec->prepare_frame(ctx);
             if (rc != ERR_OK) return rc;
-            if (s_state == AUDIO_STATE_STOPPING) return ERR_AGAIN;
         }
+        if (s_state == AUDIO_STATE_STOPPING) return ERR_AGAIN;
+        rc = audio_dev_wait_writable(cfg->dev, codec->pcm_buffers, AUDIO_DRAIN_TIMEOUT_MS);
+        if (rc != ERR_OK) return rc;
+        if (s_state == AUDIO_STATE_STOPPING) return ERR_AGAIN;
         rc = codec->decode_frame(ctx, cfg->read, cfg->user_data, &pcm, &bytes, &samples);
         if (s_state == AUDIO_STATE_STOPPING) return ERR_AGAIN;
         if (rc < 0) return rc;
@@ -366,6 +390,8 @@ int audio_svc_play(const audio_play_config_t *cfg)
     s_cfg = *cfg;
     s_info_ready = 0u;
     s_pos_ms = 0u;
+    s_rejection.reason = AUDIO_REJECT_NONE;
+    s_rejection.value = 0u;
     s_state = AUDIO_STATE_PREPARING;
     audio_spectrum_reset();
     os_svc_exit_critical();
@@ -464,6 +490,16 @@ int audio_svc_get_info(audio_meta_t *info)
     }
     *info = s_info;
     os_svc_mutex_unlock(s_info_mutex);
+    return ERR_OK;
+}
+
+/* 详情仅为两个机器字；临界区保护副本，避免与新请求交接时读取混合值。 */
+int audio_svc_get_rejection(audio_reject_info_t *detail)
+{
+    if (!detail) return ERR_PARAM;
+    os_svc_enter_critical();
+    *detail = s_rejection;
+    os_svc_exit_critical();
     return ERR_OK;
 }
 

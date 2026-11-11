@@ -53,7 +53,7 @@ int bsp_sdio_get_info(uint8_t idx, uint32_t *block_count, uint32_t *block_size);
  * @param   [out] buf:        数据缓冲区
  * @param   [in]  lba:        起始块地址（块单位）
  * @param   [in]  block_cnt:  块数量（0 视为成功且不动作）
- * @param   [in]  timeout_ms: 单扇区传输超时（ms）
+ * @param   [in]  timeout_ms: 每批 DMA 及卡就绪等待超时（ms）
  * @retval  ERR_OK           成功
  * @retval  ERR_PARAM        无效通道号 / 空指针 / 卡未识别
  * @retval  ERR_BUSY         卡不在 Transfer 态
@@ -62,7 +62,8 @@ int bsp_sdio_get_info(uint8_t idx, uint32_t *block_count, uint32_t *block_size);
  * @retval  ERR_CRC          命令 / 数据 CRC 校验失败
  * @retval  ERR_OVERFLOW     FIFO 溢出
  * @retval  ERR_IO           其它 I/O 错误
- * @note    仅任务上下文可用；逐扇区 DMA 读取，等待完成期间不屏蔽中断。
+ * @note    仅任务上下文可用；字对齐缓冲每批最多读 8 个扇区，非对齐逐扇区中转。
+ *          等待完成期间不屏蔽中断，返回后不再访问缓冲区。
  */
 int bsp_sdio_read_blocks(uint8_t idx, uint8_t *buf, uint32_t lba,
                          uint32_t block_cnt, uint32_t timeout_ms);

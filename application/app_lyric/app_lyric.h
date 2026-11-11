@@ -18,13 +18,16 @@ typedef struct {
 } app_lyric_timing_t;
 
 /**
- * @brief   打开音频对应的同名 .lrc 并解析到第一行歌词
+ * @brief   在音频同目录查找 .lrc 并解析到第一行歌词
  * @param   [in] audio_path: 当前播放文件完整路径
+ * @param   [in] title: 标签歌名，可为 NULL 或空字符串
+ * @param   [in] artist: 标签歌手，可为 NULL 或空字符串
  * @retval  ERR_OK 已打开；ERR_NOT_FOUND 没有侧车文件；
  *          ERR_FRAME 没有有效歌词；ERR_IO 读取失败；其他文件错误
- * @note    文件保持打开，后续按播放位置顺序读取；只在 UI 任务调用。
+ * @note    依次尝试同名、同名加“-歌词”、文件名分隔符变体，最后用标签歌名+歌手兜底。
+ *          支持“-”、空格和“ - ”分隔；文件保持打开，只在 UI 任务调用。
  */
-int app_lyric_open(const char *audio_path);
+int app_lyric_open(const char *audio_path, const char *title, const char *artist);
 
 /**
  * @brief   关闭歌词文件并清空当前行

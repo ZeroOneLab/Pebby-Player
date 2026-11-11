@@ -1,6 +1,6 @@
 /**
  * @file    audio_dec_flac.c
- * @brief   Native FLAC 的 dr_flac 适配（MIT-0，16-bit 单/双声道）
+ * @brief   Native FLAC 的 dr_flac 适配（MIT-0，16/24-bit 源转 16-bit 输出）
  */
 
 #include "audio_codec.h"
@@ -19,8 +19,10 @@
 #define FLAC_PCM_MAX_FRAMES  2048u          /**< 单块输出容量上限（双声道 PCM 帧） */
 #define FLAC_HEADER_SIZE     42u            /**< 魔数、元数据块头与 STREAMINFO 的合计字节数 */
 #define FLAC_META_BUF        256u           /**< 单条标签读取缓冲（字节） */
-#define FLAC_HEAP_BUDGET     (50u * 1024u)  /**< 会话堆上限，含 PCM、核心和 heap_4 开销（字节） */
+#define FLAC_HEAP_BUDGET     (52u * 1024u)  /**< 两块完整分片与预读；仍逐次保留 2KiB 系统堆 */
 #define FLAC_HEAP_RESERVE    2048u          /**< 每次申请后须保留的系统空闲堆（字节） */
+#define FLAC_READ_AHEAD      2048u          /**< 24-bit 源的顺序预读缓存（字节） */
+#define FLAC_SECTOR_BYTES    512u           /**< 预读起点对齐粒度（字节） */
 
 /* 虚拟文件由合成头和原音频帧组成；数据源回调及 ud 在会话结束前由调用方持有。 */
 typedef struct {
@@ -42,13 +44,18 @@ typedef struct {
     uint32_t core_bytes;                /**< 核心申请字节数，不含分配器开销 */
     uint32_t allocation_bytes;          /**< 上下文与 PCM 申请字节数，不含分配器开销 */
     uint32_t pcm_frames;                /**< 单块输出容量（每声道采样数） */
+    uint8_t *read_cache;                /**< 24-bit 源预读区，位于 PCM 双缓冲之后 */
+    uint32_t read_cache_used;           /**< 预读区已消费字节数 */
+    uint32_t read_cache_size;           /**< 预读区有效字节数；seek 后清零 */
     uint32_t worst_decode_ms;           /**< 最慢一次解码调用耗时，包含读取（ms） */
     uint32_t decode_read_ms;            /**< 读取回调累计耗时，每次解码前清零（ms） */
     uint32_t worst_decode_read_ms;      /**< 最慢解码调用内的读取耗时（ms） */
     uint32_t late_decodes;              /**< 解码超出配置 PCM 窗口的次数，非 DMA 断流数 */
+    uint32_t prepare_ms;                /**< 本次内部准备耗时，不含等 PCM 可写 */
     int error;                         /**< 会话错误码；非零时停止读取和解码 */
     uint8_t allocation_locked;          /**< 打开成功后禁止核心继续申请内存 */
     uint8_t next_pcm;                   /**< 下次输出块索引，取值 0/1 */
+    uint8_t prefetch_enabled;           /**< 固定块可等分到两块 PCM 的流水路径 */
     int16_t *pcm[2];                    /**< 指向上下文尾部；上次输出在下次解码期间有效 */
 } flac_ctx_t;
 
@@ -225,8 +232,22 @@ static int flac_extract_info(audio_read_fn_t read, audio_seek_fn_t seek,
     bits = (uint32_t)((packed >> 36) & 31u) + 1u;
     total = packed & ((((uint64_t)1u) << 36) - 1u);
     if (min_bs < 16u || min_bs > max_bs) return ERR_FRAME;
-    if (max_bs > FLAC_MAX_BLOCK || channels > 2u || bits != 16u ||
-        !flac_rate_supported(rate) || !total) {
+    if (bits != 16u && bits != 24u) {
+        info->rejection.reason = AUDIO_REJECT_BITS;
+        info->rejection.value = bits;
+    } else if (!flac_rate_supported(rate)) {
+        info->rejection.reason = AUDIO_REJECT_RATE;
+        info->rejection.value = rate;
+    } else if (channels > 2u) {
+        info->rejection.reason = AUDIO_REJECT_CHANNELS;
+        info->rejection.value = channels;
+    } else if (max_bs > FLAC_MAX_BLOCK) {
+        info->rejection.reason = AUDIO_REJECT_BLOCK;
+        info->rejection.value = max_bs;
+    } else if (!total) {
+        info->rejection.reason = AUDIO_REJECT_TOTAL_SAMPLES;
+    }
+    if (info->rejection.reason != AUDIO_REJECT_NONE) {
         LOG_W("unsupported flac: %lu Hz %lu ch %lu bit, block %lu",
               (unsigned long)rate, (unsigned long)channels,
               (unsigned long)bits, (unsigned long)max_bs);
@@ -236,7 +257,7 @@ static int flac_extract_info(audio_read_fn_t read, audio_seek_fn_t seek,
     duration = (uint32_t)(total * 1000u / rate);
     info->sample_rate = rate;
     info->num_channels = (uint8_t)channels;
-    info->bits_per_sample = 16u;
+    info->bits_per_sample = (uint8_t)bits;
     info->format = AUDIO_FORMAT_FLAC;
     info->data_offset = pos;
     info->data_size = file_size - pos;
@@ -253,10 +274,25 @@ static int flac_extract_info(audio_read_fn_t read, audio_seek_fn_t seek,
     s_pending.data_offset = pos;
     s_pending.data_size = info->data_size;
     s_pending.valid = 1u;
-    LOG_I("flac %lu Hz %lu ch, block %lu, %lu ms",
+    LOG_I("flac %lu Hz %lu ch %lu bit -> 16 bit, block %lu, %lu ms",
           (unsigned long)rate, (unsigned long)channels,
+          (unsigned long)bits,
           (unsigned long)max_bs, (unsigned long)duration);
     return ERR_OK;
+}
+
+/* 数据源读取耗时不含缓存复制，停止时用于区分 I/O 与解码开销。 */
+static uint32_t flac_read_source(flac_ctx_t *ctx, uint8_t *dst, uint32_t want)
+{
+    uint32_t got = 0u;
+    uint32_t start = os_svc_get_tick_ms();
+    int rc = ctx->source.read(ctx->source.ud, dst, want, &got);
+    ctx->decode_read_ms += os_svc_get_tick_ms() - start;
+    if (rc != ERR_OK || got > want || !got) {
+        ctx->error = ERR_IO;
+        return 0u;
+    }
+    return got;
 }
 
 /* 先返回合成头，再读原音频数据；除文件末尾外，累积短读以满足 dr_flac 读取契约。 */
@@ -276,16 +312,29 @@ static size_t flac_input_read(void *ud, void *out, size_t want)
         done += n;
     }
     while (done < want) {
-        uint32_t n = (uint32_t)(want - done), got = 0u;
-        uint32_t start = os_svc_get_tick_ms();
-        int rc = ctx->source.read(ctx->source.ud, dst + done, n, &got);
-        ctx->decode_read_ms += os_svc_get_tick_ms() - start;
-        if (rc != ERR_OK || got > n || !got) {
-            ctx->error = ERR_IO;
-            break;
+        uint32_t n = (uint32_t)(want - done);
+        if (ctx->read_cache) {
+            if (ctx->read_cache_used == ctx->read_cache_size) {
+                uint32_t physical = ctx->source.data_offset + ctx->cursor - FLAC_HEADER_SIZE;
+                uint32_t count = FLAC_READ_AHEAD;
+                uint32_t unaligned = physical % FLAC_SECTOR_BYTES;
+                /* 先读到扇区边界，后续预读可由文件系统合并连续扇区。 */
+                if (unaligned) count = FLAC_SECTOR_BYTES - unaligned;
+                if (count > size - ctx->cursor) count = size - ctx->cursor;
+                ctx->read_cache_size = flac_read_source(ctx, ctx->read_cache, count);
+                ctx->read_cache_used = 0u;
+                if (ctx->error) break;
+            }
+            if (n > ctx->read_cache_size - ctx->read_cache_used)
+                n = ctx->read_cache_size - ctx->read_cache_used;
+            memcpy(dst + done, ctx->read_cache + ctx->read_cache_used, n);
+            ctx->read_cache_used += n;
+        } else {
+            n = flac_read_source(ctx, dst + done, n);
+            if (ctx->error) break;
         }
-        done += got;
-        ctx->cursor += got;
+        done += n;
+        ctx->cursor += n;
     }
     return done;
 }
@@ -310,6 +359,8 @@ static drflac_bool32 flac_input_seek(void *ud, int offset, drflac_seek_origin or
         return DRFLAC_FALSE;
     }
     ctx->cursor = (uint32_t)pos;
+    ctx->read_cache_used = 0u;
+    ctx->read_cache_size = 0u;
     return DRFLAC_TRUE;
 }
 
@@ -364,19 +415,34 @@ static void *flac_init(const audio_meta_t *info)
     flac_ctx_t *ctx;
     drflac_allocation_callbacks alloc;
     os_heap_info_t heap;
-    uint32_t frames, bytes, header_bytes;
+    uint32_t frames, bytes, header_bytes, read_ahead, block, chunk;
+    uint8_t prefetch_enabled = 0u;
     if (!s_pending.valid || !info || info->format != AUDIO_FORMAT_FLAC) return NULL;
     s_pending.valid = 0u;
 
     /* 较大的双声道内部块占用更多堆，对应缩减 PCM，以保持会话总预算。 */
     frames = info->num_channels == 2u && flac_be16(s_pending.header + 10u) > 4096u
            ? 1536u : FLAC_PCM_MAX_FRAMES;
-    /* 低采样率限制单块播放时长，避免超过输出层 200ms 等待上限。 */
+    /* 低采样率限制两块排队时长，保持在输出层 400ms 等待上限内。 */
     if (info->sample_rate < 16000u) frames = 1024u;
+    read_ahead = info->bits_per_sample == 24u ? FLAC_READ_AHEAD : 0u;
+    /* 固定块等分，避免很短的块尾缩小下一次整块预解码的排队窗口。
+     * 4096 -> 2x2048；4608 -> 3x1536。16/24-bit 采用相同的排队时序，
+     * 是否分配输入预读缓存不影响内部预解码与 PCM FIFO。
+     */
+    block = flac_be16(s_pending.header + 10u);
+    if (block == flac_be16(s_pending.header + 8u)) {
+        chunk = frames < block ? frames : block;
+        while (chunk >= 512u && block % chunk) chunk--;
+        if (chunk >= 512u) {
+            frames = chunk;
+            prefetch_enabled = 1u;
+        }
+    }
 
     /* 两块输出均为 16 位双声道；上下文尾部按 8 字节对齐。 */
     header_bytes = ((uint32_t)sizeof(*ctx) + 7u) & ~7u;
-    bytes = header_bytes + frames * 8u;
+    bytes = header_bytes + frames * 8u + read_ahead;
     os_svc_get_heap_info(&heap);
     if (heap.free < flac_heap_cost(bytes) + FLAC_HEAP_RESERVE) return NULL;
     ctx = (flac_ctx_t *)os_svc_malloc(bytes);
@@ -385,8 +451,10 @@ static void *flac_init(const audio_meta_t *info)
     ctx->source = s_pending;
     ctx->allocation_bytes = bytes;
     ctx->pcm_frames = frames;
+    ctx->prefetch_enabled = prefetch_enabled;
     ctx->pcm[0] = (int16_t *)((uint8_t *)ctx + header_bytes);
     ctx->pcm[1] = ctx->pcm[0] + frames * 2u;
+    if (read_ahead) ctx->read_cache = (uint8_t *)(ctx->pcm[1] + frames * 2u);
     alloc.pUserData = ctx;
     alloc.onMalloc = flac_alloc;
     alloc.onRealloc = NULL;
@@ -405,14 +473,32 @@ static void *flac_init(const audio_meta_t *info)
     /* 实际帧超过声明块长时拒绝扩容，防止播放中突破堆预算。 */
     ctx->allocation_locked = 1u;
     os_svc_get_heap_info(&heap);
-    LOG_I("dr_flac heap %lu B, free %lu B, PCM 2x%lu frames (%lu ms)",
+    LOG_I("dr_flac heap %lu B, free %lu B, PCM 2x%lu frames (%lu ms), read-ahead %lu B, prefetch %u",
           (unsigned long)(flac_heap_cost(ctx->allocation_bytes) + flac_heap_cost(ctx->core_bytes)),
           (unsigned long)heap.free, (unsigned long)frames,
-          (unsigned long)(frames * 1000u / info->sample_rate));
+          (unsigned long)(frames * 1000u / info->sample_rate), (unsigned long)read_ahead,
+          prefetch_enabled);
     return ctx;
 }
 
-/* 交替返回两块 PCM；输出存储随上下文释放，单次读取可能触发整块 FLAC 解码。 */
+/* 在两块 PCM 均可能被 DMA 持有时，仅向核心已有的 int32 存储解码。 */
+static int flac_prepare_frame(void *ctx_)
+{
+    flac_ctx_t *ctx = (flac_ctx_t *)ctx_;
+    uint32_t start, available;
+    if (ctx->error) return ctx->error;
+    ctx->prepare_ms = 0u;
+    ctx->decode_read_ms = 0u;
+    if (!ctx->prefetch_enabled ||
+        ctx->decoder->currentPCMFrame >= ctx->decoder->totalPCMFrameCount) return ERR_OK;
+    start = os_svc_get_tick_ms();
+    available = pebby_drflac_prefetch_frame(ctx->decoder);
+    ctx->prepare_ms = os_svc_get_tick_ms() - start;
+    if (ctx->error) return ctx->error;
+    return available ? ERR_OK : ERR_FRAME;
+}
+
+/* 交替返回两块 PCM；预解码启用时不跨内部块边界，避免占用输出缓冲后再解码。 */
 static int flac_decode_frame(void *ctx_, audio_read_fn_t read, void *ud,
                             uint8_t **pcm_out, uint32_t *pcm_bytes, uint32_t *samples)
 {
@@ -427,17 +513,24 @@ static int flac_decode_frame(void *ctx_, audio_read_fn_t read, void *ud,
     if (d->currentPCMFrame >= d->totalPCMFrameCount) return 0;
     left = d->totalPCMFrameCount - d->currentPCMFrame;
     want = left < ctx->pcm_frames ? (uint32_t)left : ctx->pcm_frames;
+    if (ctx->prefetch_enabled) {
+        uint32_t available = d->currentFLACFrame.pcmFramesRemaining;
+        if (!available) return ERR_FRAME;
+        if (want > available) want = available;
+    }
     pcm = ctx->pcm[ctx->next_pcm];
     start = os_svc_get_tick_ms();
-    ctx->decode_read_ms = 0u;
+    /* dr_flac 将源采样转换为 16 位；24-bit 源不扩大 PCM 双缓冲。 */
     n = (uint32_t)drflac_read_pcm_frames_s16(d, want, pcm);
-    elapsed = os_svc_get_tick_ms() - start;
+    elapsed = os_svc_get_tick_ms() - start + ctx->prepare_ms;
     if (elapsed > ctx->worst_decode_ms) {
         ctx->worst_decode_ms = elapsed;
         ctx->worst_decode_read_ms = ctx->decode_read_ms;
     }
-    if ((uint64_t)elapsed * d->sampleRate > (uint64_t)ctx->pcm_frames * 1000u)
+    if ((uint64_t)elapsed * d->sampleRate >
+        (uint64_t)ctx->pcm_frames * (ctx->prefetch_enabled ? 2u : 1u) * 1000u)
         ctx->late_decodes++;
+    ctx->prepare_ms = 0u;
     if (ctx->error) return ctx->error;
     /* 尚未达到声明总采样数便无输出，视为帧损坏或数据截断。 */
     if (!n) return ERR_FRAME;
@@ -463,7 +556,8 @@ static void flac_deinit(void *ctx_)
     if (!ctx) return;
     LOG_I("dr_flac max decode/read %lu ms (I/O %lu ms), window %lu ms, late %lu",
           (unsigned long)ctx->worst_decode_ms, (unsigned long)ctx->worst_decode_read_ms,
-          (unsigned long)(ctx->pcm_frames * 1000u / ctx->decoder->sampleRate),
+          (unsigned long)(ctx->pcm_frames * (ctx->prefetch_enabled ? 2u : 1u) *
+                          1000u / ctx->decoder->sampleRate),
           (unsigned long)ctx->late_decodes);
     drflac_close(ctx->decoder);
     os_svc_free(ctx);
@@ -490,11 +584,12 @@ static int flac_seek(void *ctx_, audio_read_fn_t read, audio_seek_fn_t seek,
 }
 
 const audio_codec_ops_t flac_codec_ops = {
-    .probe = flac_probe,
-    .extract_info = flac_extract_info,
-    .init = flac_init,
-    .decode_frame = flac_decode_frame,
-    .deinit = flac_deinit,
-    .double_buffered = 1u,
-    .seek = flac_seek,
+    .probe         = flac_probe,
+    .extract_info  = flac_extract_info,
+    .init          = flac_init,
+    .decode_frame  = flac_decode_frame,
+    .deinit        = flac_deinit,
+    .pcm_buffers   = 2u,
+    .seek          = flac_seek,
+    .prepare_frame = flac_prepare_frame,
 };

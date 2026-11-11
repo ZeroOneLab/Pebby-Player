@@ -5,12 +5,12 @@
 
 #include "audio_dev.h"
 
+#include <string.h>
+
 #define LOG_TAG "audio_dev"
 
 #include "log_svc.h"
 #include "error_code.h"
-
-#include <string.h>
 
 /* 等待输出完成：由设备实现管理异步传输生命周期 */
 int audio_dev_drain(audio_dev_base_t *dev, uint32_t timeout_ms)
@@ -71,13 +71,22 @@ int audio_dev_set_volume(audio_dev_base_t *dev, uint8_t vol)
     return dev->ops->set_volume(dev, vol);
 }
 
-/* 写入 PCM 数据：校验状态与参数 → 转发到驱动层 write */
+/* 提交 PCM，异步输出在消费结束前保留缓冲引用。 */
 int audio_dev_write(audio_dev_base_t *dev, const uint8_t *data, uint32_t len)
 {
     if (!dev || !dev->ops || !dev->ops->write) return ERR_PARAM;
-    if (!data)                                  return ERR_PARAM;
+    if (!data || !len)                           return ERR_PARAM;
     if (dev->status != AUDIO_DEV_STAT_READY)    return ERR_NOT_READY;
     return dev->ops->write(dev, data, len);
+}
+
+/* 等待输出释放调用方下一次循环使用的 PCM。 */
+int audio_dev_wait_writable(audio_dev_base_t *dev, uint8_t buffer_count, uint32_t timeout_ms)
+{
+    if (!dev || !dev->ops || buffer_count < 1u || buffer_count > 2u) return ERR_PARAM;
+    if (!dev->ops->wait_writable) return ERR_NOT_SUPPORT;
+    if (dev->status != AUDIO_DEV_STAT_READY) return ERR_NOT_READY;
+    return dev->ops->wait_writable(dev, buffer_count, timeout_ms);
 }
 
 /* 读取 PCM 数据：校验状态与参数 → 转发到驱动层 read */

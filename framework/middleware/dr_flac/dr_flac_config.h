@@ -18,4 +18,13 @@
 
 #include "dr_flac.h"
 
+/**
+ * @brief   将当前 FLAC 帧解码到核心内部存储
+ * @param   [in/out] decoder: 已打开的解码器
+ * @retval  大于零 当前内部块剩余的 PCM 帧数
+ * @retval  零     参数为空或没有可用 PCM，调用方须结合 EOF 和数据源错误判断
+ * @note    不消费采样，不改写外部 PCM；仅在解码任务中串行调用。
+ */
+drflac_uint32 pebby_drflac_prefetch_frame(drflac *decoder);
+
 #endif

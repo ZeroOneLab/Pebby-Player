@@ -26,6 +26,8 @@
 
 #include "stm32f4xx_hal.h"
 
+#define BSP_SDIO_READ_BATCH 8u /**< 对齐读每次 DMA 最多 4KiB，限制单次占用时长 */
+
 /* ================================================================
  *  通道配置表（逻辑通道 → SDIO 外设 / 六路信号引脚 / 板级线宽）
  *  本表定义硬件绑定、目标线宽与传输时钟；外设时钟由 helper 按平台映射处理。
@@ -412,14 +414,18 @@ static int bsp_sdio_transfer(uint8_t idx, uint8_t *buf, uint32_t lba,
     if (lba >= ch->hsd.SdCard.LogBlockNbr ||
         block_cnt > ch->hsd.SdCard.LogBlockNbr - lba) goto done;
 
-    for (uint32_t block = 0u; block < block_cnt; block++, lba++, buf += 512u) {
+    while (block_cnt) {
+        uint32_t blocks = 1u;
         data = ((uintptr_t)buf & 3u) ? (uint8_t *)ch->bounce : buf;
+        /* 对齐读合并连续扇区；写入与非对齐中转保持单扇区事务。 */
+        if (!write && data == buf)
+            blocks = block_cnt < BSP_SDIO_READ_BATCH ? block_cnt : BSP_SDIO_READ_BATCH;
         if (write && data != buf) memcpy(data, buf, 512u);
         os_svc_semaphore_take(ch->done, 0u);
         ch->result = ERR_BUSY;
         start = HAL_GetTick();
         status = write ? HAL_SD_WriteBlocks_DMA(&ch->hsd, data, lba, 1u) :
-                         HAL_SD_ReadBlocks_DMA(&ch->hsd, data, lba, 1u);
+                         HAL_SD_ReadBlocks_DMA(&ch->hsd, data, lba, blocks);
         if (status != HAL_OK) {
             rc = status == HAL_BUSY ? ERR_BUSY : bsp_sdio_map_error(&ch->hsd);
             goto abort;
@@ -436,6 +442,9 @@ static int bsp_sdio_transfer(uint8_t idx, uint8_t *buf, uint32_t lba,
             os_svc_task_delay(1u);
         }
         if (!write && data != buf) memcpy(buf, data, 512u);
+        block_cnt -= blocks;
+        lba += blocks;
+        buf += blocks * 512u;
     }
     rc = ERR_OK;
     goto done;

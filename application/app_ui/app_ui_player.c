@@ -469,10 +469,37 @@ uint8_t app_player_ui_require_stopped(void)
     return 0u;
 }
 
-static char *player_error_text(int rc)
+/* 动态提示在 UI 任务的静态缓冲中保留，直到下一次错误提示。 */
+static char *player_error_text(int rc, const audio_reject_info_t *rejection)
 {
+    static char text[64];
+    const char *format = NULL;
     uint8_t chinese = wegui.setting.language == zh_CN;
 
+    if (rc == ERR_NOT_SUPPORT && rejection) {
+        switch (rejection->reason) {
+        case AUDIO_REJECT_BITS:
+            format = chinese ? "不支持位深\n%lubit" : "Unsupported depth\n%lu-bit";
+            break;
+        case AUDIO_REJECT_RATE:
+            format = chinese ? "不支持采样率\n%luHz" : "Unsupported rate\n%lu Hz";
+            break;
+        case AUDIO_REJECT_CHANNELS:
+            format = chinese ? "不支持声道\n%lu" : "Unsupported audio\n%lu channels";
+            break;
+        case AUDIO_REJECT_BLOCK:
+            format = chinese ? "不支持块长\n%lu" : "Unsupported block\n%lu samples";
+            break;
+        case AUDIO_REJECT_TOTAL_SAMPLES:
+            return chinese ? "缺少采样总数" : "No sample count";
+        default:
+            break;
+        }
+        if (format) {
+            snprintf(text, sizeof(text), format, (unsigned long)rejection->value);
+            return text;
+        }
+    }
     switch (rc) {
     case ERR_NOT_SUPPORT: return chinese ? "暂不支持此格式" : "Unsupported format";
     case ERR_BUSY: return chinese ? "播放器忙" : "Player busy";
@@ -489,7 +516,7 @@ static void player_file_selected(const char *path)
     int rc = app_player_play(path);
 
     if (rc != ERR_OK) {
-        wegui_push_message_tip(0, player_error_text(rc), PLAYER_UI_TIP_MS);
+        wegui_push_message_tip(0, player_error_text(rc, NULL), PLAYER_UI_TIP_MS);
         return;
     }
     m_music_play.fatherMenu = &m_music_browse;
@@ -501,7 +528,7 @@ void app_player_ui_now_playing(void)
     if (!app_player_is_busy()) {
         app_player_get_snapshot(&s_view);
         wegui_push_message_tip(0, s_view.state == APP_PLAYER_ERROR ?
-                               player_error_text(s_view.error) :
+                               player_error_text(s_view.error, &s_view.meta.rejection) :
                                (wegui.setting.language == zh_CN ? "暂无播放" : "No playback"),
                                PLAYER_UI_TIP_MS);
         return;
@@ -640,7 +667,7 @@ void app_player_ui_browser_loop(void)
         player_browse_jump_apply();
     }
     if (s_error_notice) {
-        wegui_push_message_tip(0, player_error_text(s_error_notice), PLAYER_UI_TIP_MS);
+        wegui_push_message_tip(0, player_error_text(s_error_notice, &s_view.meta.rejection), PLAYER_UI_TIP_MS);
         s_error_notice = ERR_OK;
     }
 }
@@ -763,7 +790,7 @@ static void player_lyric_sync(void)
         s_lyric_status = rc;
         return;
     }
-    rc = app_lyric_open(path);
+    rc = app_lyric_open(path, s_view.meta.title, s_view.meta.artist);
     s_lyric_status = rc;
     if (rc != ERR_OK) {
         if (rc != ERR_NOT_FOUND)
@@ -894,6 +921,7 @@ void app_player_ui_play_loop(void)
     app_player_media_t media;
     uint32_t track_id = s_view.track_id;
     uint8_t display_flags = s_view.display_flags;
+    uint8_t lyric_meta_ready = s_view.meta.title[0] && s_view.meta.artist[0];
     int rc = app_player_get_media(&media);
 
     if (rc == ERR_OK && media != APP_PLAYER_MEDIA_READY) {
@@ -913,7 +941,9 @@ void app_player_ui_play_loop(void)
     if ((display_flags ^ s_view.display_flags) & APP_PLAYER_DISPLAY_INLINE)
         s_title_scroll_start = os_svc_get_tick_ms();
     if (s_view.track_id != s_lyric_track_id ||
-        ((display_flags ^ s_view.display_flags) & APP_PLAYER_DISPLAY_LYRIC)) {
+        ((display_flags ^ s_view.display_flags) & APP_PLAYER_DISPLAY_LYRIC) ||
+        (s_lyric_status == ERR_NOT_FOUND && !lyric_meta_ready &&
+         s_view.meta.title[0] && s_view.meta.artist[0])) {
         s_lyric_track_id = s_view.track_id;
         player_lyric_sync();
     }
@@ -925,7 +955,7 @@ void app_player_ui_play_loop(void)
         s_view.state == APP_PLAYER_IDLE) {
         wegui_enter_menu(m_music_play.fatherMenu);
         if (m_music_play.fatherMenu != &m_music_browse && s_error_notice) {
-            wegui_push_message_tip(0, player_error_text(s_error_notice), PLAYER_UI_TIP_MS);
+            wegui_push_message_tip(0, player_error_text(s_error_notice, &s_view.meta.rejection), PLAYER_UI_TIP_MS);
             s_error_notice = ERR_OK;
         }
     }

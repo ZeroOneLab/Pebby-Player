@@ -22,7 +22,7 @@
 #define ES8388_RESET_DELAY_MS       100u   /**< 复位后等待时间（ms）     */
 #define ES8388_SETTLE_MS            50u    /**< 参考电压建立后使能输出的等待（ms） */
 #define ES8388_IDLE_RATE_HZ         44100u /**< 空闲保持的 I2S 采样率，播放时按实际重配 */
-#define ES8388_DRAIN_MS             200u   /**< 停止输出前等待最后一段 PCM（ms） */
+#define ES8388_DRAIN_MS             400u   /**< 含 8kHz 的两块 PCM 排队时间（ms） */
 #define ES8388_STEREO_REG           0x1Du
 #define ES8388_STEREO_MASK          0x1Cu
 #define ES8388_STEREO_SHIFT         2u
@@ -268,8 +268,7 @@ static int es8388_config(audio_dev_base_t *base, const audio_dev_config_t *cfg)
     return ERR_OK;
 }
 
-/* enable:  起 I2S → 解除静音 */
-/* disable: 只写数字静音；输出级与时钟保持，避免模拟输出悬空 */
+/* 关闭时先静音并排空输出；等待失败则停 DMA 后交还 PCM。 */
 static int es8388_enable(audio_dev_base_t *base, uint8_t on)
 {
     if (!base) return ERR_PARAM;
@@ -277,13 +276,17 @@ static int es8388_enable(audio_dev_base_t *base, uint8_t on)
     es8388_t *dev = container_of(base, es8388_t, base);
     int ret;
 
-    /* 先静音；停止输出时到此为止，DAC、OUT1 与时钟都不动。 */
     dev->enabled = 0u;
     ret = es8388_reg_write(dev, 0x19, 0x26);
-    if (ret != ERR_OK) return ret;
+    if (ret != ERR_OK) {
+        if (!on) (void)bsp_i2s_play_end(dev->i2s_ch);
+        return ret;
+    }
     if (!on) {
         /* 时钟继续运行，但要先等最后一段 PCM 发完：上层随后会释放解码缓冲。 */
-        (void)bsp_i2s_play_wait(dev->i2s_ch, ES8388_DRAIN_MS);
+        ret = bsp_i2s_play_wait(dev->i2s_ch, ES8388_DRAIN_MS);
+        /* 超时/错误时先停止 DMA，才能允许上层释放队列里的 PCM。 */
+        if (ret != ERR_OK) return bsp_i2s_play_end(dev->i2s_ch);
         return ERR_OK;
     }
 
@@ -308,6 +311,13 @@ static int es8388_read(audio_dev_base_t *base, uint8_t *data, uint32_t len)
     return ERR_NOT_SUPPORT;
 }
 
+static int es8388_wait_writable(audio_dev_base_t *base, uint8_t buffer_count,
+                                uint32_t timeout_ms)
+{
+    es8388_t *dev = container_of(base, es8388_t, base);
+    return bsp_i2s_play_wait_writable(dev->i2s_ch, buffer_count, timeout_ms);
+}
+
 /* 等待 I2S 输出完成 */
 static int es8388_drain(audio_dev_base_t *base, uint32_t timeout_ms)
 {
@@ -316,15 +326,16 @@ static int es8388_drain(audio_dev_base_t *base, uint32_t timeout_ms)
 }
 
 static const audio_dev_ops_t s_es8388_ops = {
-    .init       = es8388_init,
-    .deinit     = es8388_deinit,
-    .config     = es8388_config,
-    .enable     = es8388_enable,
-    .set_volume = es8388_set_volume,
-    .write      = es8388_write,
-    .read       = es8388_read,
-    .drain      = es8388_drain,
+    .init                = es8388_init,
+    .deinit              = es8388_deinit,
+    .config              = es8388_config,
+    .enable              = es8388_enable,
+    .set_volume          = es8388_set_volume,
+    .write               = es8388_write,
+    .read                = es8388_read,
+    .drain               = es8388_drain,
     .set_stereo_strength = es8388_set_stereo_strength,
+    .wait_writable       = es8388_wait_writable,
 };
 
 /* ================================================================

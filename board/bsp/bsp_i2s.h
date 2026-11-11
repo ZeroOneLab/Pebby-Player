@@ -36,17 +36,32 @@ int bsp_i2s_init(uint8_t idx);
 int bsp_i2s_play_begin(uint8_t idx, uint32_t freq_hz, uint8_t bits);
 
 /**
- * @brief   通过 DMA 发送一段 PCM 数据（16bit 立体声交错）
+ * @brief   提交一块 PCM 到两块 DMA 输出队列
  * @param   [in] idx: 逻辑通道号
  * @param   [in] pcm: PCM 数据指针
- * @param   [in] len: 字节数
- * @retval  ERR_OK      成功启动 DMA
- * @retval  ERR_PARAM   无效通道号 / 空洞 / 空指针 / 长度为 0
- * @retval  ERR_IO      等待上一次传输完成超时，或 DMA 启动失败
- * @note    首帧立即启动；后续调用阻塞等待上一次 DMA 传输完成（信号量，超时 200ms）
- *          后才启动，保证数据不被覆盖。调用方应在任务上下文使用（含阻塞等待）。
+ * @param   [in] len: 字节数，须为 4 的倍数，DMA 半字数不能超过 UINT16_MAX
+ * @retval  ERR_OK      已提交，PCM 可能仍被异步引用
+ * @retval  ERR_PARAM   通道、指针、对齐或长度无效
+ * @retval  ERR_BUSY    队列已满
+ * @retval  ERR_IO      DMA 启动或传输失败
+ * @note    PCM 为半字对齐的 16-bit 双声道交错数据，最多同时持有两块指针。
+ *          单一任务生产者改写下一块前须 wait_writable；完成 ISR 接续下一块。
+ *          返回失败不表示此前提交的 PCM 已释放。
  */
 int bsp_i2s_play_write(uint8_t idx, const uint8_t *pcm, uint32_t len);
+
+/**
+ * @brief   等待下一块循环使用的 PCM 可改写
+ * @param   [in] idx:          逻辑通道号
+ * @param   [in] buffer_count: 调用方的 PCM 缓冲数量，取 1 或 2
+ * @param   [in] timeout_ms:   最大等待时间（毫秒）
+ * @retval  ERR_OK            下一块 PCM 已释放
+ * @retval  ERR_PARAM         通道或缓冲数量无效
+ * @retval  ERR_TIMEOUT       等待超时
+ * @retval  ERR_IO            DMA 传输失败
+ * @note    仅限任务上下文。单缓冲等待队列排空，双缓冲允许保留最近提交的一块。
+ */
+int bsp_i2s_play_wait_writable(uint8_t idx, uint8_t buffer_count, uint32_t timeout_ms);
 
 /**
  * @brief   等待当前 DMA 发送完成
@@ -55,6 +70,8 @@ int bsp_i2s_play_write(uint8_t idx, const uint8_t *pcm, uint32_t len);
  * @retval  ERR_OK       发送完成或无待发送数据
  * @retval  ERR_PARAM    无效通道号
  * @retval  ERR_TIMEOUT  等待超时
+ * @retval  ERR_IO       DMA 传输失败
+ * @note    成功后不再读取此前提交的 PCM；超时或失败不能据此复用缓冲。
  */
 int bsp_i2s_play_wait(uint8_t idx, uint32_t timeout_ms);
 

@@ -15,3 +15,12 @@
 
 #define DR_FLAC_IMPLEMENTATION
 #include "dr_flac_config.h"
+
+/* 与核心在同一实现单元，避免修改上游头文件或暴露其内部静态函数。 */
+drflac_uint32 pebby_drflac_prefetch_frame(drflac *decoder)
+{
+    if (!decoder || decoder->currentPCMFrame >= decoder->totalPCMFrameCount) return 0u;
+    if (!decoder->currentFLACFrame.pcmFramesRemaining &&
+        !drflac__read_and_decode_next_flac_frame(decoder)) return 0u;
+    return decoder->currentFLACFrame.pcmFramesRemaining;
+}

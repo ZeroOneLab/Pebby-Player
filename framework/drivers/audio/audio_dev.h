@@ -60,7 +60,7 @@ typedef struct audio_dev_info {
  * @brief 虚表——音频设备操作。
  *
  * 所有函数均须实现。未提供的录音等可选能力返回 ERR_NOT_SUPPORT。
- * 播放链路要求 write/drain/enable 完成语义；同步输出的 drain 可直接返回 ERR_OK。
+ * 播放链路使用 wait_writable/write/drain 管理 PCM 所有权；同步输出可立即完成等待。
  * 逻辑音量由具体驱动映射为寄存器刻度，上层不使用芯片寄存器值。
  */
 typedef struct audio_dev_ops {
@@ -73,6 +73,8 @@ typedef struct audio_dev_ops {
     int (*read)      (audio_dev_base_t *dev, uint8_t *data, uint32_t len);      /**< 读取 PCM 数据（录音）。仅 DAC 返回 ERR_NOT_SUPPORT */
     int (*drain)     (audio_dev_base_t *dev, uint32_t timeout_ms);             /**< 等待已提交的 PCM 发送完成 */
     int (*set_stereo_strength)(audio_dev_base_t *dev, uint8_t strength);      /**< 可选：硬件立体声增强；NULL 表示不支持 */
+    int (*wait_writable)(audio_dev_base_t *dev, uint8_t buffer_count,
+                         uint32_t timeout_ms);                             /**< 等待调用方的下一块 PCM 可改写 */
 } audio_dev_ops_t;
 
 /** @brief 基类——所有音频设备的公共字段 */
@@ -164,20 +166,36 @@ int audio_dev_enable(audio_dev_base_t *dev, uint8_t on);
 int audio_dev_set_volume(audio_dev_base_t *dev, uint8_t vol);
 
 /**
- * @brief   写入 PCM 数据（播放）
+ * @brief   提交一块 PCM 到输出队列
  * @param   [in] dev:  音频设备指针
  * @param   [in] data: PCM 数据，格式由 config 确定
  * @param   [in] len:  数据长度（字节）
- * @retval  ERR_OK:       成功
- * @retval  ERR_PARAM:    参数无效（dev/ops/data 无效）
- * @retval  ERR_NOT_READY: 设备未就绪
- * @retval  其他负值:     驱动 write 返回的错误
- * @note    调用方按 audio_dev_config_t 提交 PCM；当前实现使用 16 位双声道交错格式。
- *          成功返回时，前一块已消费完，当前块可以仍被异步引用；驱动不得同时保留多块
- *          未完成 PCM 指针。当前块在下一次 write、drain 或关闭成功前不得修改或释放；
- *          失败不代表旧块已释放。
+ * @retval  ERR_OK        已接受，缓冲可能仍被异步引用
+ * @retval  ERR_PARAM     设备、缓冲或长度无效
+ * @retval  ERR_NOT_READY 设备未就绪
+ * @retval  ERR_BUSY      输出队列已满
+ * @retval  ERR_IO        输出设备错误
+ * @note    单一生产者按固定顺序循环使用 1 或 2 块 PCM。改写下一块前必须调用
+ *          wait_writable；write 成功不释放上一块，最多同时引用两块 PCM。
+ *          drain 或关闭成功后释放全部引用，失败不能据此复用缓冲。
  */
 int audio_dev_write(audio_dev_base_t *dev, const uint8_t *data, uint32_t len);
+
+/**
+ * @brief   等待调用方的下一块 PCM 可改写
+ * @param   [in] dev:          音频设备
+ * @param   [in] buffer_count: 循环使用的 PCM 缓冲数量，取 1 或 2
+ * @param   [in] timeout_ms:   最大等待时间（毫秒）
+ * @retval  ERR_OK            下一块 PCM 已释放
+ * @retval  ERR_PARAM         设备或缓冲数量无效
+ * @retval  ERR_NOT_READY     设备未就绪
+ * @retval  ERR_NOT_SUPPORT   设备未实现播放等待
+ * @retval  ERR_TIMEOUT       等待超时
+ * @retval  ERR_IO            输出设备错误
+ * @note    buffer_count 为 1 时等待全部输出结束；为 2 时允许仍持有最近提交的一块。
+ *          仅限任务上下文，与 write、drain 和启停由同一生产者串行调用。
+ */
+int audio_dev_wait_writable(audio_dev_base_t *dev, uint8_t buffer_count, uint32_t timeout_ms);
 
 /**
  * @brief   读取 PCM 数据（录音）

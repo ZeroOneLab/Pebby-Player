@@ -18,8 +18,8 @@
  * ================================================================ */
 
 typedef struct {
+    uint8_t     pcm[PCM_CHUNK_SIZE];    /**< 位于堆块起点，保持 DMA 半字对齐 */
     uint8_t     num_channels;           /**< 声道数                     */
-    uint8_t     pcm[PCM_CHUNK_SIZE];    /**< PCM 透传缓冲              */
 } pcm_ctx_t;
 
 /* ================================================================
@@ -103,4 +103,5 @@ const audio_codec_ops_t pcm_codec_ops = {
     .init         = pcm_init,
     .decode_frame = pcm_decode_frame,
     .deinit       = pcm_deinit,
+    .pcm_buffers  = 1u,
 };

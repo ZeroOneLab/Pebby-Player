@@ -739,5 +739,5 @@ const audio_codec_ops_t mp3_codec_ops = {
     .decode_frame = mp3_decode_frame,
     .deinit       = mp3_deinit,
     .seek         = mp3_seek,
-    .double_buffered = 1u,
+    .pcm_buffers  = 2u,
 };
