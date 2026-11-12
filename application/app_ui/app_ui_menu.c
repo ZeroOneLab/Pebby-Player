@@ -3,6 +3,7 @@
 #include "app_ui_clock.h"
 #include "app_ui_screen.h"
 #include "app_ui_snake.h"
+#include "app_ui_tetris.h"
 #include "app_ui_storage.h"
 #include "app_ui_system.h"
 #include "app_config.h"
@@ -102,12 +103,70 @@ menu_t m_game_snake_scores = {
 
 menu_t m_game_tetris = {
     .fatherMenu = &m_games,
+    .subMenu = &m_game_tetris_play,
     .nextMenu = &m_game_sokoban,
     .titel = { .str_zh_CN = "俄罗斯方块", .str_en_US = "Tetris" },
     .discribe = { .str_zh_CN = "2.俄罗斯方块", .str_en_US = "2.Tetris" },
-    .menuType = wMessage,
-    .menuPar.wMessage_Par = {
-        .Tip_string = { .str_zh_CN = "暂未开放", .str_en_US = "Not available" },
+    .menuType = mList,
+};
+
+menu_t m_game_tetris_play = {
+    .fatherMenu = &m_game_tetris,
+    .nextMenu = &m_game_tetris_scores,
+    .titel = { .str_zh_CN = "俄罗斯方块", .str_en_US = "Tetris" },
+    .discribe = { .str_zh_CN = "1.开始游戏", .str_en_US = "1.Play" },
+    .menuType = mPorgram,
+    .menuPar.mPorgram_Par = {
+        .begin_fun = app_tetris_ui_begin,
+        .loop_fun = app_tetris_ui_loop,
+        .quit_fun = app_tetris_ui_quit,
+        .refresh_fun = app_tetris_ui_refresh,
+    },
+};
+
+menu_t m_game_tetris_scores = {
+    .fatherMenu = &m_game_tetris,
+    .nextMenu = &m_game_tetris_direction,
+    .titel = { .str_zh_CN = "历史榜单", .str_en_US = "Top 5" },
+    .discribe = { .str_zh_CN = "2.历史榜单", .str_en_US = "2.Top 5" },
+    .menuType = mPorgram,
+    .menuPar.mPorgram_Par = {
+        .begin_fun = app_tetris_ui_scores_begin,
+        .loop_fun = app_tetris_ui_loop,
+        .quit_fun = app_tetris_ui_quit,
+        .refresh_fun = app_tetris_ui_refresh,
+    },
+};
+
+menu_t m_game_tetris_direction = {
+    .fatherMenu = &m_game_tetris,
+    .subMenu = &m_game_tetris_left,
+    .titel = { .str_zh_CN = "旋转方向", .str_en_US = "Orientation" },
+    .discribe = { .str_zh_CN = "3.旋转方向", .str_en_US = "3.Orientation" },
+    .menuType = mList,
+    .menuPar.mList_Par = { .begin_fun = app_tetris_ui_direction_begin },
+};
+
+menu_t m_game_tetris_left = {
+    .fatherMenu = &m_game_tetris_direction,
+    .nextMenu = &m_game_tetris_right,
+    .titel = { .str_zh_CN = "屏幕在左", .str_en_US = "Screen left" },
+    .discribe = { .str_zh_CN = "1.屏幕在左", .str_en_US = "1.Screen left" },
+    .menuType = wCheckBox,
+    .menuPar.wCheckBox_Par = {
+        .pstr = &g_app_tetris_direction_selected[APP_TETRIS_SCREEN_LEFT],
+        .Change_Value = app_tetris_ui_select_left,
+    },
+};
+
+menu_t m_game_tetris_right = {
+    .fatherMenu = &m_game_tetris_direction,
+    .titel = { .str_zh_CN = "屏幕在右", .str_en_US = "Screen right" },
+    .discribe = { .str_zh_CN = "2.屏幕在右", .str_en_US = "2.Screen right" },
+    .menuType = wCheckBox,
+    .menuPar.wCheckBox_Par = {
+        .pstr = &g_app_tetris_direction_selected[APP_TETRIS_SCREEN_RIGHT],
+        .Change_Value = app_tetris_ui_select_right,
     },
 };
 

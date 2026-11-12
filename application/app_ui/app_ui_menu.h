@@ -16,6 +16,11 @@ extern menu_t m_game_snake;
 extern menu_t m_game_snake_play;
 extern menu_t m_game_snake_scores;
 extern menu_t m_game_tetris;
+extern menu_t m_game_tetris_play;
+extern menu_t m_game_tetris_scores;
+extern menu_t m_game_tetris_direction;
+extern menu_t m_game_tetris_left;
+extern menu_t m_game_tetris_right;
 extern menu_t m_game_sokoban;
 
 /* ── 时钟 ── */

@@ -648,6 +648,11 @@
               <FilePath>..\..\application\app_ui\app_ui_snake.c</FilePath>
             </File>
             <File>
+              <FileName>app_ui_tetris.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\application\app_ui\app_ui_tetris.c</FilePath>
+            </File>
+            <File>
               <FileName>app_ui_player.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\..\application\app_ui\app_ui_player.c</FilePath>

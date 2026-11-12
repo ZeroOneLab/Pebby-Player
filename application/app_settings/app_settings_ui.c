@@ -1,6 +1,6 @@
 /**
  * @file    app_settings_ui.c
- * @brief   UI 参数组 —— 语言 / 亮度 / 帧率的持久化
+ * @brief   UI 参数组的界面设置与游戏方向持久化
  *
  * 参数绑定：
  *   - sys.language    -> g_app_sys_lang，apply 同步界面语言和两个互斥选项
@@ -9,6 +9,7 @@
  *   - sys.ui_fps      -> wegui.setting.ui_fps（同上）
  *   - sys.dim_min / sys.off_min -> 熄屏状态机直接读取；暗屏亮度固定为 1
  *   - sys.menu_loop   -> 普通菜单与文件浏览共用的运行期循环开关
+ *   - game.tetris.dir -> 俄罗斯方块竖握方向，默认屏幕在左
  */
 
 #include "app_settings_ui.h"
@@ -16,6 +17,7 @@
 #include "app_config.h"
 
 #include "app_ui_system.h"
+#include "app_ui_tetris.h"
 
 #include "settings_svc.h"
 #include "nvs_svc.h"
@@ -50,6 +52,13 @@ static void bright_apply(const param_item_t *item)
     lcd_set_bright((uint8_t)(*(int16_t *)item->var));
 }
 
+/* 加载或恢复默认方向后，同步两个互斥菜单项的勾选状态。 */
+static void tetris_direction_apply(const param_item_t *item)
+{
+    (void)item;
+    app_tetris_ui_direction_begin();
+}
+
 /* ================================================================
  *  参数表（新增设置项 = 表里加一行；顺序与 app_setting_id_t 一致）
  * ================================================================ */
@@ -62,6 +71,8 @@ static const param_item_t s_ui_settings[] = {
     PARAM_I16("sys.dim_min",    g_app_sys_dim_minutes, 0, 0, APP_UI_SCREEN_DIM_MAX_MINUTES, NULL),
     PARAM_I16("sys.off_min",    g_app_sys_off_minutes, 0, 0, APP_UI_SCREEN_OFF_MAX_MINUTES, NULL),
     PARAM_U8 ("sys.menu_loop",  wegui.setting.menu_loop_en, APP_UI_MENU_LOOP_DEFAULT, 0, 1, NULL),
+    PARAM_U8 ("game.tetris.dir", g_app_tetris_direction, APP_TETRIS_SCREEN_LEFT,
+              APP_TETRIS_SCREEN_LEFT, APP_TETRIS_SCREEN_RIGHT, tetris_direction_apply),
 };
 
 /* ================================================================
@@ -79,6 +90,7 @@ static int ui_value_of(app_setting_id_t id)
     case APP_SETTING_DIM_MINUTES: return (int)g_app_sys_dim_minutes;
     case APP_SETTING_OFF_MINUTES: return (int)g_app_sys_off_minutes;
     case APP_SETTING_MENU_LOOP:   return (int)wegui.setting.menu_loop_en;
+    case APP_SETTING_TETRIS_DIRECTION: return (int)g_app_tetris_direction;
     default:                     return 0;
     }
 }
