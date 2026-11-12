@@ -71,7 +71,7 @@
 /* ================================================================
  *  显示设备
  * ================================================================ */
-/* ── OLED 显示屏（SSD1306，128×64，4线SPI：SCK/MOSI 走 SPI_0 总线，CS/RES/DC 走 GPIO） ── */
+/* ── OLED 显示屏（SSD1315，128×64，4线SPI：SCK/MOSI 走 SPI_0 总线，CS/RES/DC 走 GPIO） ── */
 #define BOARD_LCD_0_SPI_IDX            BOARD_SPI_0_IDX /**< @brief OLED 挂载的 SPI 总线 */
 #define BOARD_LCD_0_GPIO_RES_IDX       8u              /**< @brief OLED RES，PB13，低有效 */
 #define BOARD_LCD_0_GPIO_DC_IDX        9u              /**< @brief OLED DC，PB14 */

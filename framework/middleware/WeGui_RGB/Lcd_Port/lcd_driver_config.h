@@ -134,7 +134,7 @@ limitations under the License.
 #define _ST7789VW (12)//TFT彩屏 RGB565
 #define _ST7796S  (13)//TFT彩屏 RGB565
 #define _GC9A01   (14)//TFT彩屏 RGB565
-#define LCD_IC    _SSD1306 //选择一个屏幕IC型号
+#define LCD_IC    _SSD1306 //SSD1315 面板使用 SSD1306 兼容驱动，初始化参数见 ssd1306.c
 
 //-----------------------1.5.11选择屏幕IC对应的屏幕类型---------------------------
 #define LCD_UNKNOW (0) //未知

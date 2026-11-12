@@ -21,5 +21,9 @@ build/host-tools/
 # FLAC 主机侧回归（armcc + Unicorn + soundfile），依赖本机安装，不入库
 build/flac_test/
 
+# OLED pre-charge comparison firmware and local build logs
+build/oled_precharge_*/
+build/oled_precharge_*_build.log
+
 # Python bytecode from local regression scripts
 __pycache__/

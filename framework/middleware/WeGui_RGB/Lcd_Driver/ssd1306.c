@@ -106,7 +106,7 @@ void SSD1306_Init(void)
 	lcd_send_1Cmd(0xd5);//--set display clock divide ratio/oscillator frequency
 	lcd_send_1Cmd(0x80);//--set divide ratio, Set Clock as 100 Frames/Sec
 	lcd_send_1Cmd(0xD9);//--set pre-charge period
-	lcd_send_1Cmd(0xF1);//Set Pre-Charge as 15 Clocks & Discharge as 1 Clock
+	lcd_send_1Cmd(0x12);//SSD1315 X096-2864KSWPG01-H30 low-light pre-charge: phase 1=2, phase 2=1
 	lcd_send_1Cmd(0xDA);//--set com pins hardware configuration
 	lcd_send_1Cmd(0x12);
 	lcd_send_1Cmd(0xDB);//--set vcomh
