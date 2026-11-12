@@ -43,7 +43,8 @@ enum {
     TETRIS_ACTIONS,
     TETRIS_RESULT,
     TETRIS_SCORES,
-    TETRIS_CLEAR
+    TETRIS_CLEAR,
+    TETRIS_REVIEW
 };
 
 /* 每行四位，从低位行开始；四个朝向按顺时针排列，O 保持原位。 */
@@ -337,7 +338,7 @@ static void tetris_rotate(void)
 static void tetris_finish(void)
 {
     if (s_tetris->state != TETRIS_RUNNING) return;
-    s_tetris->state = TETRIS_RESULT;
+    s_tetris->state = TETRIS_REVIEW;
     s_tetris->held_key = 0u;
     s_tetris->center_down = 0u;
     s_tetris->focus = 0u;
@@ -556,17 +557,28 @@ static void tetris_board(void)
 
     snprintf(text, sizeof(text), "S:%lu", (unsigned long)s_tetris->score);
     tetris_center(0, text);
-    snprintf(text, sizeof(text), "L%u R%u", (unsigned)tetris_level(), (unsigned)s_tetris->lines);
-    tetris_center(12, text);
+    if (s_tetris->state == TETRIS_REVIEW)
+        tetris_center(12, wegui.setting.language == zh_CN ? "结束" : "END");
+    else {
+        snprintf(text, sizeof(text), "L%u R%u", (unsigned)tetris_level(), (unsigned)s_tetris->lines);
+        tetris_center(12, text);
+    }
     tetris_box(11, 26, 52, 107);
     for (uint8_t row = TETRIS_HIDDEN; row < TETRIS_ROWS; row++)
         for (uint8_t col = 0u; col < TETRIS_COLS; col++)
             if (s_tetris->rows[row] & (1u << col)) tetris_cell(col, row, 0u);
-    shape = s_pieces[s_tetris->piece][s_tetris->rotation];
-    for (uint8_t row = 0u; row < 4u; row++)
-        for (uint8_t col = 0u; col < 4u; col++)
-            if (shape & (1u << (row * 4u + col)))
-                tetris_cell(s_tetris->x + col, s_tetris->y + row, 1u);
+    /* 终局仅显示已锁定的堆叠，生成失败的新方块不叠画到棋盘上。 */
+    if (s_tetris->state != TETRIS_REVIEW && s_tetris->state != TETRIS_RESULT) {
+        shape = s_pieces[s_tetris->piece][s_tetris->rotation];
+        for (uint8_t row = 0u; row < 4u; row++)
+            for (uint8_t col = 0u; col < 4u; col++)
+                if (shape & (1u << (row * 4u + col)))
+                    tetris_cell(s_tetris->x + col, s_tetris->y + row, 1u);
+    }
+    if (s_tetris->state == TETRIS_REVIEW) {
+        tetris_center(113, wegui.setting.language == zh_CN ? "中键菜单" : "OK:Menu");
+        return;
+    }
     tetris_text(2, 113, "N");
     shape = s_pieces[s_tetris->next][0];
     for (uint8_t row = 0u; row < 4u; row++)
@@ -650,6 +662,9 @@ static void tetris_draw_frame(void)
     }
     s_tetris->dirty = 0u;
     switch (s_tetris->state) {
+    case TETRIS_REVIEW:
+        tetris_board();
+        break;
     case TETRIS_SCORES:
     case TETRIS_CLEAR:
         tetris_draw_scores();
@@ -675,7 +690,7 @@ static void tetris_draw_frame(void)
             tetris_center(60, text);
         }
         tetris_choices(86, chinese ? "重开" : "New", chinese ? "退出" : "Exit");
-        tetris_center(112, chinese ? "中键确认" : "OK:Select");
+        tetris_center(112, chinese ? "长按返回" : "Hold:Back");
         break;
     default:
         tetris_board();
@@ -872,7 +887,8 @@ int app_tetris_ui_reset_scores(void)
 
 static void tetris_confirm(void)
 {
-    if (s_tetris->state == TETRIS_ACTIONS || s_tetris->state == TETRIS_RESULT) {
+    if (s_tetris->state == TETRIS_REVIEW) s_tetris->state = TETRIS_RESULT;
+    else if (s_tetris->state == TETRIS_ACTIONS || s_tetris->state == TETRIS_RESULT) {
         if (s_tetris->focus) wegui_enter_menu(&m_game_tetris);
         else tetris_restart();
     } else if (s_tetris->state == TETRIS_SCORES) {
@@ -920,8 +936,10 @@ void app_tetris_ui_key(uint8_t key, Key_return_t event)
         s_tetris->center_down = 0u;
         s_tetris->held_key = 0u;
         if (state == TETRIS_ACTIONS) s_tetris->state = TETRIS_PAUSED;
+        else if (state == TETRIS_RESULT) s_tetris->state = TETRIS_REVIEW;
+        else if (state == TETRIS_REVIEW) s_tetris->state = TETRIS_RESULT;
         else if (state == TETRIS_CLEAR) { s_tetris->state = TETRIS_SCORES; s_tetris->focus = 1u; }
-        else if (state == TETRIS_SCORES || state == TETRIS_RESULT) {
+        else if (state == TETRIS_SCORES) {
             wegui_enter_menu(&m_game_tetris);
             return;
         } else { s_tetris->state = TETRIS_ACTIONS; s_tetris->focus = 0u; }

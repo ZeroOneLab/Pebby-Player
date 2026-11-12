@@ -24,6 +24,8 @@
 #include "app_ui_screen.h"
 #include "app_ui_snake.h"
 #include "app_ui_tetris.h"
+#include "app_ui_sokoban.h"
+#include "app_ui_2048.h"
 #include "app_ui_system.h"
 #if APP_PLAYER_EN
 #include "app_ui_player.h"
@@ -194,6 +196,11 @@ static void app_ui_program_key(uint8_t key, Key_return_t ev)
         app_snake_ui_key(key, ev);
     else if (wegui.menu == &m_game_tetris_play || wegui.menu == &m_game_tetris_scores)
         app_tetris_ui_key(key, ev);
+    else if (wegui.menu == &m_game_sokoban_play || wegui.menu == &m_game_sokoban_levels ||
+             wegui.menu == &m_game_sokoban_clear)
+        app_sokoban_ui_key(key, ev);
+    else if (wegui.menu == &m_game_2048_play || wegui.menu == &m_game_2048_scores)
+        app_2048_ui_key(key, ev);
 #if APP_PLAYER_EN
     else if (wegui.menu == &m_music_play || wegui.menu == &m_music_favorites)
         app_player_ui_key(key, ev);

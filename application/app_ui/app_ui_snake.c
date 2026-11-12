@@ -40,7 +40,8 @@ enum {
     SNAKE_ACTIONS,
     SNAKE_RESULT,
     SNAKE_SCORES,
-    SNAKE_CLEAR
+    SNAKE_CLEAR,
+    SNAKE_REVIEW
 };
 
 /* 每个格子用两位指向下一节，尾到头可遍历；占用位图用于碰撞和生成食物。 */
@@ -231,7 +232,7 @@ static void snake_restart(void)
 static void snake_finish(uint8_t won)
 {
     if (s_snake->state != SNAKE_RUNNING) return;
-    s_snake->state = SNAKE_RESULT;
+    s_snake->state = SNAKE_REVIEW;
     s_snake->won = won;
     s_snake->focus = 0u;
     s_snake->center_down = 0u;
@@ -413,8 +414,14 @@ static void snake_draw_board(void)
 
     snprintf(text, sizeof(text), "S:%u", (unsigned)s_snake->score);
     lcd_draw_utf8_string(0, 0, text);
-    snprintf(text, sizeof(text), "HI:%u", (unsigned)s_snake->top[0]);
-    lcd_draw_utf8_string(68, 0, text);
+    if (s_snake->state == SNAKE_REVIEW)
+        lcd_draw_utf8_string(68, 0, wegui.setting.language == zh_CN ?
+                             (s_snake->won ? "完成 中键" : "结束 中键") :
+                             (s_snake->won ? "WIN OK" : "END OK"));
+    else {
+        snprintf(text, sizeof(text), "HI:%u", (unsigned)s_snake->top[0]);
+        lcd_draw_utf8_string(68, 0, text);
+    }
     lcd_draw_box(3, 13, 124, 62);
     for (uint16_t i = 0u; i < s_snake->length; i++) {
         int16_t x = (int16_t)(4u + cell % SNAKE_COLS * 4u);
@@ -434,6 +441,32 @@ static void snake_draw_board(void)
         int16_t x = (int16_t)(4u + s_snake->food % SNAKE_COLS * 4u);
         int16_t y = (int16_t)(14u + s_snake->food / SNAKE_COLS * 4u);
         lcd_draw_box(x, y, (int16_t)(x + 2), (int16_t)(y + 2));
+    }
+    if (s_snake->state == SNAKE_REVIEW && !s_snake->won) {
+        uint16_t next = snake_neighbor(s_snake->head, s_snake->direction);
+        int16_t x = (int16_t)(5u + s_snake->head % SNAKE_COLS * 4u);
+        int16_t y = (int16_t)(15u + s_snake->head / SNAKE_COLS * 4u);
+
+        /* 标记撞击位置，仅改显存，保留最后有效的蛇身与分数。 */
+        if (next < SNAKE_CELLS) {
+            x = (int16_t)(5u + next % SNAKE_COLS * 4u);
+            y = (int16_t)(15u + next / SNAKE_COLS * 4u);
+        } else {
+            switch (s_snake->direction) {
+            case 0u: y = 13; break;
+            case 1u: x = 124; break;
+            case 2u: y = 62; break;
+            default: x = 3; break;
+            }
+        }
+        lcd_set_driver_mode(write_0);
+        lcd_fill_box((int16_t)(x - 1), (int16_t)(y - 1), (int16_t)(x + 1), (int16_t)(y + 1));
+        lcd_set_driver_mode(write_1);
+        lcd_draw_pixl((int16_t)(x - 1), (int16_t)(y - 1));
+        lcd_draw_pixl((int16_t)(x + 1), (int16_t)(y - 1));
+        lcd_draw_pixl(x, y);
+        lcd_draw_pixl((int16_t)(x - 1), (int16_t)(y + 1));
+        lcd_draw_pixl((int16_t)(x + 1), (int16_t)(y + 1));
     }
 }
 
@@ -456,6 +489,9 @@ uint8_t app_snake_ui_refresh(uint8_t frames, uint16_t time_count)
     }
     s_snake->dirty = 0u;
     switch (s_snake->state) {
+    case SNAKE_REVIEW:
+        snake_draw_board();
+        break;
     case SNAKE_SCORES:
         snprintf(text, sizeof(text), chinese ? "排行榜 %u/2" : "Top 5 %u/2",
                  (unsigned)(s_snake->page + 1u));
@@ -493,9 +529,9 @@ uint8_t app_snake_ui_refresh(uint8_t frames, uint16_t time_count)
         snake_center_text(50, chinese ? "中键确认/长按返回" : "OK / hold: back");
         break;
     case SNAKE_RESULT:
-        snake_center_text(0, s_snake->won ? (chinese ? "全部完成" : "Board complete") :
-                          s_snake->new_record ? (chinese ? "新纪录!" : "New record!") :
-                          (chinese ? "游戏结束" : "Game over"));
+        snake_center_text(0, s_snake->won ? (chinese ? "完成 长按返回" : "Win / Hold:Back") :
+                          s_snake->new_record ? (chinese ? "新纪录! 长按返回" : "New best / Hold:Back") :
+                          (chinese ? "结束 长按返回" : "End / Hold:Back"));
         snprintf(text, sizeof(text), chinese ? "得分 %u" : "Score: %u", (unsigned)s_snake->score);
         snake_center_text(14, text);
         if (s_snake->save_error != ERR_OK || s_snake->record_error != ERR_OK)
@@ -530,7 +566,8 @@ uint8_t app_snake_ui_refresh(uint8_t frames, uint16_t time_count)
 
 static void snake_confirm(void)
 {
-    if (s_snake->state == SNAKE_ACTIONS || s_snake->state == SNAKE_RESULT) {
+    if (s_snake->state == SNAKE_REVIEW) s_snake->state = SNAKE_RESULT;
+    else if (s_snake->state == SNAKE_ACTIONS || s_snake->state == SNAKE_RESULT) {
         if (s_snake->focus) wegui_enter_menu(&m_game_snake);
         else snake_restart();
     } else if (s_snake->state == SNAKE_SCORES) {
@@ -570,8 +607,10 @@ void app_snake_ui_key(uint8_t key, Key_return_t event)
         s_snake->center_down = 0u;
         s_snake->turn_count = 0u;
         if (state == SNAKE_ACTIONS) s_snake->state = SNAKE_PAUSED;
+        else if (state == SNAKE_RESULT) s_snake->state = SNAKE_REVIEW;
+        else if (state == SNAKE_REVIEW) s_snake->state = SNAKE_RESULT;
         else if (state == SNAKE_CLEAR) { s_snake->state = SNAKE_SCORES; s_snake->focus = 1u; }
-        else if (state == SNAKE_SCORES || state == SNAKE_RESULT) {
+        else if (state == SNAKE_SCORES) {
             wegui_enter_menu(&m_game_snake);
             return;
         } else { s_snake->state = SNAKE_ACTIONS; s_snake->focus = 0u; }

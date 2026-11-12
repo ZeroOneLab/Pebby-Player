@@ -22,6 +22,12 @@ extern menu_t m_game_tetris_direction;
 extern menu_t m_game_tetris_left;
 extern menu_t m_game_tetris_right;
 extern menu_t m_game_sokoban;
+extern menu_t m_game_sokoban_play;
+extern menu_t m_game_sokoban_levels;
+extern menu_t m_game_sokoban_clear;
+extern menu_t m_game_2048;
+extern menu_t m_game_2048_play;
+extern menu_t m_game_2048_scores;
 
 /* ── 时钟 ── */
 extern menu_t m_clock;

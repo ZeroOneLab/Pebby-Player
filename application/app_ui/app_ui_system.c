@@ -6,6 +6,8 @@
 #include "app_ui_system.h"
 #include "app_ui_snake.h"
 #include "app_ui_tetris.h"
+#include "app_ui_sokoban.h"
+#include "app_ui_2048.h"
 
 #include "app_config.h"
 
@@ -211,6 +213,10 @@ void app_sys_factory_reset(void)
     if (ret == ERR_OK) ret = snake_ret;
     int tetris_ret = app_tetris_ui_reset_scores();
     if (ret == ERR_OK) ret = tetris_ret;
+    int sokoban_ret = app_sokoban_ui_reset_progress();
+    if (ret == ERR_OK) ret = sokoban_ret;
+    int game_2048_ret = app_2048_ui_reset_scores();
+    if (ret == ERR_OK) ret = game_2048_ret;
 #if APP_USB_VCP_EN
     int usb_ret = app_settings_usb_reset();
     if (ret == ERR_OK) ret = usb_ret;

@@ -86,6 +86,7 @@ uint8_t app_tetris_ui_refresh(uint8_t frames, uint16_t time_count);
  * @param   [in] key: 原设备编号，1 上、2 左、3 下、4 右、5 中
  * @param   [in] event: 消抖后的按键事件
  * @retval  无
+ * @note    终局短按或长按中键打开结果菜单；菜单内长按返回竖屏终局。
  */
 void app_tetris_ui_key(uint8_t key, Key_return_t event);
 

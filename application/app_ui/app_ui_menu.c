@@ -4,6 +4,8 @@
 #include "app_ui_screen.h"
 #include "app_ui_snake.h"
 #include "app_ui_tetris.h"
+#include "app_ui_sokoban.h"
+#include "app_ui_2048.h"
 #include "app_ui_storage.h"
 #include "app_ui_system.h"
 #include "app_config.h"
@@ -32,7 +34,7 @@ menu_t m_main = {
     .menuType = mList,
 };
 
-/* 占位项只显示只读消息，不进入阅读、游戏或文件操作。 */
+/* 电子书占位只显示消息，不进入阅读或文件操作。 */
 menu_t m_ebook = {
     .fatherMenu = &m_main,
     .nextMenu = &m_games,
@@ -172,11 +174,86 @@ menu_t m_game_tetris_right = {
 
 menu_t m_game_sokoban = {
     .fatherMenu = &m_games,
+    .subMenu = &m_game_sokoban_play,
+    .nextMenu = &m_game_2048,
     .titel = { .str_zh_CN = "推箱子", .str_en_US = "Sokoban" },
     .discribe = { .str_zh_CN = "3.推箱子", .str_en_US = "3.Sokoban" },
-    .menuType = wMessage,
-    .menuPar.wMessage_Par = {
-        .Tip_string = { .str_zh_CN = "暂未开放", .str_en_US = "Not available" },
+    .menuType = mList,
+};
+
+menu_t m_game_sokoban_play = {
+    .fatherMenu = &m_game_sokoban,
+    .nextMenu = &m_game_sokoban_levels,
+    .titel = { .str_zh_CN = "推箱子", .str_en_US = "Sokoban" },
+    .discribe = { .str_zh_CN = "1.开始游戏", .str_en_US = "1.Play" },
+    .menuType = mPorgram,
+    .menuPar.mPorgram_Par = {
+        .begin_fun = app_sokoban_ui_begin,
+        .loop_fun = app_sokoban_ui_loop,
+        .quit_fun = app_sokoban_ui_quit,
+        .refresh_fun = app_sokoban_ui_refresh,
+    },
+};
+
+menu_t m_game_sokoban_levels = {
+    .fatherMenu = &m_game_sokoban,
+    .nextMenu = &m_game_sokoban_clear,
+    .titel = { .str_zh_CN = "选择关卡", .str_en_US = "Select level" },
+    .discribe = { .str_zh_CN = "2.选择关卡", .str_en_US = "2.Select level" },
+    .menuType = mPorgram,
+    .menuPar.mPorgram_Par = {
+        .begin_fun = app_sokoban_ui_levels_begin,
+        .loop_fun = app_sokoban_ui_loop,
+        .quit_fun = app_sokoban_ui_quit,
+        .refresh_fun = app_sokoban_ui_refresh,
+    },
+};
+
+menu_t m_game_sokoban_clear = {
+    .fatherMenu = &m_game_sokoban,
+    .titel = { .str_zh_CN = "清空进度", .str_en_US = "Clear progress" },
+    .discribe = { .str_zh_CN = "3.清空进度", .str_en_US = "3.Clear progress" },
+    .menuType = mPorgram,
+    .menuPar.mPorgram_Par = {
+        .begin_fun = app_sokoban_ui_clear_begin,
+        .loop_fun = app_sokoban_ui_loop,
+        .quit_fun = app_sokoban_ui_quit,
+        .refresh_fun = app_sokoban_ui_refresh,
+    },
+};
+
+menu_t m_game_2048 = {
+    .fatherMenu = &m_games,
+    .subMenu = &m_game_2048_play,
+    .titel = { .str_zh_CN = "2048", .str_en_US = "2048" },
+    .discribe = { .str_zh_CN = "4.2048", .str_en_US = "4.2048" },
+    .menuType = mList,
+};
+
+menu_t m_game_2048_play = {
+    .fatherMenu = &m_game_2048,
+    .nextMenu = &m_game_2048_scores,
+    .titel = { .str_zh_CN = "2048", .str_en_US = "2048" },
+    .discribe = { .str_zh_CN = "1.开始游戏", .str_en_US = "1.Play" },
+    .menuType = mPorgram,
+    .menuPar.mPorgram_Par = {
+        .begin_fun = app_2048_ui_begin,
+        .loop_fun = app_2048_ui_loop,
+        .quit_fun = app_2048_ui_quit,
+        .refresh_fun = app_2048_ui_refresh,
+    },
+};
+
+menu_t m_game_2048_scores = {
+    .fatherMenu = &m_game_2048,
+    .titel = { .str_zh_CN = "历史榜单", .str_en_US = "Top 5" },
+    .discribe = { .str_zh_CN = "2.历史榜单", .str_en_US = "2.Top 5" },
+    .menuType = mPorgram,
+    .menuPar.mPorgram_Par = {
+        .begin_fun = app_2048_ui_scores_begin,
+        .loop_fun = app_2048_ui_loop,
+        .quit_fun = app_2048_ui_quit,
+        .refresh_fun = app_2048_ui_refresh,
     },
 };
 

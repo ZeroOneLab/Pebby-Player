@@ -10,16 +10,33 @@
 #include <stdint.h>
 #include "wegui_4key_port.h"
 
-/** @brief 进入新对局，读取成绩并开始倒计时；申请失败由页面提示。 */
+/**
+ * @brief   进入新对局，读取成绩并开始倒计时；申请失败由页面提示
+ * @param   无
+ * @retval  无
+ */
 void app_snake_ui_begin(void);
 
-/** @brief 进入分页的本地 Top 5 页面；申请失败由页面提示。 */
+/**
+ * @brief   进入分页的本地 Top 5 页面；申请失败由页面提示
+ * @param   无
+ * @retval  无
+ */
 void app_snake_ui_scores_begin(void);
 
-/** @brief 按 OS 毫秒时间推进对局；弹窗和熄屏提示期间自动暂停。 */
+/**
+ * @brief   按 OS 毫秒时间推进对局；弹窗和熄屏提示期间自动暂停
+ * @param   无
+ * @retval  无
+ * @note    结束后保留终局棋盘，等待用户打开操作菜单。
+ */
 void app_snake_ui_loop(void);
 
-/** @brief 释放页面持有的堆内存；放弃中的对局不结算。 */
+/**
+ * @brief   释放页面持有的堆内存；放弃中的对局不结算
+ * @param   无
+ * @retval  无
+ */
 void app_snake_ui_quit(void);
 
 /**
@@ -34,6 +51,8 @@ uint8_t app_snake_ui_refresh(uint8_t frames, uint16_t time_count);
  * @brief   解释当前页面的五键事件
  * @param   [in] key: 1 上、2 左、3 下、4 右、5 中
  * @param   [in] event: 消抖后的按键事件
+ * @retval  无
+ * @note    终局短按或长按中键打开结果菜单；菜单内长按返回终局。
  */
 void app_snake_ui_key(uint8_t key, Key_return_t event);
 
