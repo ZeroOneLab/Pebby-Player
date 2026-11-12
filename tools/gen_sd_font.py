@@ -3,7 +3,7 @@
 
 Example:
   python tools/gen_sd_font.py --font path/to/font.otf --license path/to/OFL.txt
-  python tools/gen_sd_font.py --source framework/middleware/WeGui_RGB/Lcd_Driver/lcd_res.c --output tools/SYSTEM/FONT12.BIN
+  python tools/gen_sd_font.py --source framework/middleware/WeGui_RGB/Lcd_Driver/lcd_res.c --output tools/PEBBY_SYSTEM/FONT/FONT12.BIN
   python tools/gen_sd_font.py --source framework/middleware/WeGui_RGB/Lcd_Driver/lcd_res.c --base-output build/font_base.c
 --source reuses WeGui Tool dot matrices without rasterizing them again; it needs
 only the Python standard library. --font requires Pillow and fonttools.
@@ -135,12 +135,12 @@ def main():
     parser.add_argument("--license", type=Path, help="Original font license text; required for --font binary output")
     parser.add_argument("--weight", type=float, default=400, help="Variable-font weight")
     parser.add_argument("--threshold", type=int, default=128)
-    parser.add_argument("--output", type=Path, help="Binary output; --font defaults to tools/SYSTEM/FONT12.BIN")
+    parser.add_argument("--output", type=Path, help="Binary output; --font defaults to tools/PEBBY_SYSTEM/FONT/FONT12.BIN")
     parser.add_argument("--base-output", type=Path, help="Optional standalone subset C source for manual import into lcd_res.c")
     args = parser.parse_args()
     if not 1 <= args.threshold <= 255:
         parser.error("threshold must be 1..255")
-    output = args.output or (ROOT / "tools/SYSTEM/FONT12.BIN" if args.font else None)
+    output = args.output or (ROOT / "tools/PEBBY_SYSTEM/FONT/FONT12.BIN" if args.font else None)
     if output and args.font and not args.license:
         parser.error("--font binary output requires --license")
     if not output and not args.base_output:

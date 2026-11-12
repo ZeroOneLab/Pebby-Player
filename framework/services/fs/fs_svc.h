@@ -275,6 +275,23 @@ int fs_svc_delete(const char *path);
 int fs_svc_rename(const char *old_path, const char *new_path);
 
 /**
+ * @brief   在指定挂载中创建单级目录，已有同名目录视为成功
+ * @param   [in] path: 目录路径，父目录须已存在
+ * @param   [in] generation: get_generation 返回的非零挂载编号
+ * @retval  ERR_OK 目录已创建或已存在
+ * @retval  ERR_PARAM 路径为空或挂载编号无效
+ * @retval  ERR_NOT_READY 卷不可访问或挂载编号已改变
+ * @retval  ERR_EXIST 同名路径是普通文件
+ * @retval  ERR_FS_NOENT 父目录不存在
+ * @retval  ERR_PERM 介质写保护或拒绝创建
+ * @retval  ERR_IO 磁盘操作失败
+ * @retval  ERR_NO_MEM 文件系统工作缓冲分配失败
+ * @note    挂载检查和建目录共用文件锁，不修改隐藏或系统属性。
+ *          其他锁和文件系统错误按服务错误码返回。
+ */
+int fs_svc_mkdir(const char *path, uint32_t generation);
+
+/**
  * @brief   查询文件大小（通过路径，无需打开文件）
  * @param   [in]  path:     文件路径
  * @param   [out] size_out: 文件大小（字节）；文件不存在时填 0

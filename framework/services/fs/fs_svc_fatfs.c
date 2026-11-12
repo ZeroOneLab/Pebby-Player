@@ -677,6 +677,33 @@ int fs_svc_rename(const char *old_path, const char *new_path)
     return fr_to_err(fr);
 }
 
+/* 在文件锁内校验挂载并创建目录，已存在的同名路径须为目录。 */
+int fs_svc_mkdir(const char *path, uint32_t generation)
+{
+    fs_vol_t *vol;
+    FILINFO info;
+    FRESULT fr;
+    int rc;
+
+    if (!path || !path[0] || !generation) return ERR_PARAM;
+    if (!s_file_mutex) return ERR_NOT_READY;
+    rc = os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER);
+    if (rc != ERR_OK) return rc;
+    vol = vol_from_path(path);
+    if (!vol || !vol->mounted || vol->generation != generation) {
+        rc = ERR_NOT_READY;
+    } else {
+        fr = f_mkdir(path);
+        if (fr == FR_EXIST) {
+            fr = f_stat(path, &info);
+            if (fr == FR_OK && !(info.fattrib & AM_DIR)) fr = FR_EXIST;
+        }
+        rc = fr_to_err(fr);
+    }
+    os_svc_mutex_unlock(s_file_mutex);
+    return rc;
+}
+
 int fs_svc_stat(const char *path, uint32_t *size_out)
 {
     fs_vol_t *vol;

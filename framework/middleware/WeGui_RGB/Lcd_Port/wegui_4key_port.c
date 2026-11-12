@@ -425,6 +425,13 @@ static void key_port_reset_all(void)
 	key_par_init(&s_key_center_state);
 }
 
+/* 清除检测状态并拦截当前按住操作，直到五键全部松开。 */
+void wegui_wait_key_release(void)
+{
+	s_wait_release = 1;
+	key_port_reset_all();
+}
+
 /*--------------------------------------------------------------
   * 名称: key_up_func(uint16_t ms_stick)
   * 传入: ms_stick 距离上次运行的时间,传入用于计算时间
@@ -780,8 +787,7 @@ static uint8_t key_port_wait_release(void)
 		if (wegui.menu->menuType == mPorgram ||
 		    (s_key_menu && s_key_menu->menuType == mPorgram))
 		{
-			s_wait_release = 1;
-			key_port_reset_all();
+			wegui_wait_key_release();
 		}
 		s_key_menu = wegui.menu;
 	}
@@ -833,14 +839,15 @@ void wegui_4key_port_task(uint16_t ms)
 	if (!wegui.menu) return;
 	if (s_input_gate && s_input_gate(key_any_pressed()))
 	{
-		s_wait_release = 1;
-		key_port_reset_all();
+		wegui_wait_key_release();
 		return;
 	}
 	if (key_port_wait_release()) return;
 	for (i = 0; i < sizeof(handlers) / sizeof(handlers[0]); i++)
 	{
 		handlers[i](ms);
+		/* 同页回调可重新启用门禁，此时立即结束本轮扫描。 */
+		if (s_wait_release) return;
 		if (!wegui.menu) return;
 		if (s_key_menu != wegui.menu && (s_key_menu->menuType == mPorgram ||
 		    wegui.menu->menuType == mPorgram)) return;

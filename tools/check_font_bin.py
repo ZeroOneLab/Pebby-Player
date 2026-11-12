@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check a Pebby-Player SD 12x12 font file (SYSTEM/FONT12.BIN).
+"""Check a Pebby-Player SD 12x12 font file (PEBBY_SYSTEM/FONT/FONT12.BIN).
 
 The file format is:
     <8sHHI> header (magic "PEBBMP12", width, height, slot count)
@@ -11,10 +11,10 @@ from "file actually covers these characters".
 
 Examples:
     python tools/check_font_bin.py
-    python tools/check_font_bin.py E:/SYSTEM/FONT12.BIN
+    python tools/check_font_bin.py E:/PEBBY_SYSTEM/FONT/FONT12.BIN
     python tools/check_font_bin.py --text "周杰倫 學 團"
     python tools/check_font_bin.py --text-file names.txt
-    python tools/check_font_bin.py --compare tools/SYSTEM/FONT12.BIN
+    python tools/check_font_bin.py --compare tools/PEBBY_SYSTEM/FONT/FONT12.BIN
 """
 
 import argparse
@@ -23,7 +23,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_FONT = ROOT / "tools/SYSTEM/FONT12.BIN"
+DEFAULT_FONT = ROOT / "tools/PEBBY_SYSTEM/FONT/FONT12.BIN"
 MAGIC = b"PEBBMP12"
 BITMAP_BYTES = 24
 HEADER = struct.Struct("<8sHHI")
@@ -91,7 +91,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("font", nargs="?", type=Path, default=DEFAULT_FONT,
-                        help="font file to inspect (default: tools/SYSTEM/FONT12.BIN)")
+                        help="font file to inspect (default: tools/PEBBY_SYSTEM/FONT/FONT12.BIN)")
     parser.add_argument("--text", default="", help="text whose characters should be checked")
     parser.add_argument("--text-file", type=Path,
                         help="UTF-8 file whose non-ASCII characters should be checked")

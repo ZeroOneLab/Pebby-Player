@@ -152,6 +152,15 @@ static uint8_t s_center_pending;
 static uint8_t s_center_down;
 static uint8_t s_center_second;
 
+/* 选择层状态兼作焦点；停止请求提交后保持等待，直到会话结束。 */
+enum {
+    PLAYER_LEAVE_CLOSED = 0,
+    PLAYER_LEAVE_LIST,
+    PLAYER_LEAVE_STOP,
+    PLAYER_LEAVE_STOPPING
+};
+static uint8_t s_leave;
+
 #define PLAYER_UI_DOUBLE_CLICK_MS 300u
 
 static char *player_favorite_error(int rc)
@@ -604,9 +613,9 @@ void app_player_ui_stop(void)
 }
 
 /* ================================================================
- *  长按中键：回到当前曲目所在目录
+ *  返回列表：回到当前曲目所在目录
  *
- *  离开播放页前只记录完整路径；浏览器的 begin/resume 会重扫目录并把
+ *  返回列表前只记录完整路径；浏览器的 begin/resume 会重扫目录并把
  *  光标复位，所以定位要等 browser_loop 走完这两步之后再执行。
  * ================================================================ */
 
@@ -951,9 +960,10 @@ static void player_lyric_update(void)
     player_copy_lyric(line);
 }
 
-/* 进入播放页，按键残留由端口等待全键松开后统一清除 */
+/* 初始化播放页和选择层状态，输入由端口的松键门禁保护。 */
 void app_player_ui_play_begin(void)
 {
+    s_leave = PLAYER_LEAVE_CLOSED;
     s_center_pending = 0u;
     s_center_down = 0u;
     s_center_second = 0u;
@@ -1036,11 +1046,12 @@ static void player_update_seek_preview(void)
     }
 }
 
-/* 首次松开后延迟单击；第二次按下可等待其松开或转成长按。 */
+/* 等待双击窗口，输入上下文或曲目改变时丢弃待处理单击。 */
 static void player_center_update(uint32_t now)
 {
     if (!s_center_pending) return;
-    if (s_view.track_id != s_center_track_id || !app_ui_screen_is_on() ||
+    if (s_leave != PLAYER_LEAVE_CLOSED ||
+        s_view.track_id != s_center_track_id || !app_ui_screen_is_on() ||
         (wegui.tip.state != FREE && wegui.tip.state != EXITING)) {
         s_center_pending = 0u;
         return;
@@ -1051,7 +1062,7 @@ static void player_center_update(uint32_t now)
     }
 }
 
-/* UI 任务只读取快照，结束确认后才恢复原目录 */
+/* 按播放快照推进页面，显式停止待会话清理完成后返回音乐菜单。 */
 void app_player_ui_play_loop(void)
 {
     app_player_media_t media;
@@ -1099,18 +1110,23 @@ void app_player_ui_play_loop(void)
     if (s_view.state == APP_PLAYER_ERROR) s_error_notice = s_view.error;
     if (s_view.state == APP_PLAYER_ERROR || s_view.state == APP_PLAYER_COMPLETED ||
         s_view.state == APP_PLAYER_IDLE) {
-        wegui_enter_menu(m_music_play.fatherMenu);
-        if (m_music_play.fatherMenu != &m_music_browse &&
-            m_music_play.fatherMenu != &m_music_favorites && s_error_notice) {
+        /* 先保存退出目标，页面退出回调会清除选择层状态。 */
+        menu_t *destination = s_leave == PLAYER_LEAVE_STOPPING ?
+                              &m_music : m_music_play.fatherMenu;
+
+        wegui_enter_menu(destination);
+        if (destination != &m_music_browse &&
+            destination != &m_music_favorites && s_error_notice) {
             wegui_push_message_tip(0, player_error_text(s_error_notice, &s_view.meta.rejection), PLAYER_UI_TIP_MS);
             s_error_notice = ERR_OK;
         }
     }
 }
 
-/* 页面仅释放显示资源，播放会话与一次性定时继续。 */
+/* 清理播放页资源；播放会话和停止定时由播放器管理。 */
 void app_player_ui_play_quit(void)
 {
+    s_leave = PLAYER_LEAVE_CLOSED;
     s_center_pending = 0u;
     s_center_down = 0u;
     s_center_second = 0u;
@@ -1352,6 +1368,43 @@ static void player_draw_mode_icon(int16_t x, int16_t y, app_player_mode_t mode,
         lcd_draw_bitmap((int16_t)(x + 10), (int16_t)(y + 9), 2, 2, s_scope_badge);
 }
 
+/* 使用片内字形绘制选择层，不依赖歌曲文本缓存或外置字库。 */
+static void player_draw_leave(void)
+{
+    uint8_t chinese = wegui.setting.language == zh_CN;
+    char *title = chinese ? "离开播放页" : "Leave player";
+    char *left = chinese ? "返回列表" : "List";
+    char *right = chinese ? "停止播放" : "Stop";
+    char *hint = chinese ? "中键确认" : "Center: confirm";
+
+    lcd_clear_gram();
+    lcd_set_driver_mode(write_1);
+    if (s_leave == PLAYER_LEAVE_STOPPING) {
+        title = chinese ? "正在停止" : "Stopping...";
+        lcd_draw_utf8_string((int16_t)((SCREEN_WIDTH - lcd_get_utf8_string_xlen(title)) / 2),
+                             26, title);
+        return;
+    }
+    lcd_draw_utf8_string((int16_t)((SCREEN_WIDTH - lcd_get_utf8_string_xlen(title)) / 2),
+                         6, title);
+    lcd_draw_box(2, 25, 61, 43);
+    lcd_draw_box(66, 25, 125, 43);
+    if (s_leave == PLAYER_LEAVE_LIST) {
+        lcd_fill_box(2, 25, 61, 43);
+        lcd_set_driver_mode(write_0);
+    }
+    lcd_draw_utf8_string((int16_t)((64 - lcd_get_utf8_string_xlen(left)) / 2), 28, left);
+    lcd_set_driver_mode(write_1);
+    if (s_leave == PLAYER_LEAVE_STOP) {
+        lcd_fill_box(66, 25, 125, 43);
+        lcd_set_driver_mode(write_0);
+    }
+    lcd_draw_utf8_string((int16_t)(64 + (64 - lcd_get_utf8_string_xlen(right)) / 2), 28, right);
+    lcd_set_driver_mode(write_1);
+    lcd_draw_utf8_string((int16_t)((SCREEN_WIDTH - lcd_get_utf8_string_xlen(hint)) / 2),
+                         50, hint);
+}
+
 /* 绘制只使用当前快照，不阻塞、不访问播放文件 */
 uint8_t app_player_ui_play_refresh(uint8_t frames, uint16_t time_count)
 {
@@ -1362,7 +1415,12 @@ uint8_t app_player_ui_play_refresh(uint8_t frames, uint16_t time_count)
 
     UNUSED(frames);
     UNUSED(time_count);
-    if (!app_ui_screen_is_on() || !s_text_ready) return 0u;
+    if (!app_ui_screen_is_on()) return 0u;
+    if (s_leave != PLAYER_LEAVE_CLOSED) {
+        player_draw_leave();
+        return 1u;
+    }
+    if (!s_text_ready) return 0u;
     lcd_clear_gram();
     lcd_set_driver_mode(write_1);
 
@@ -1477,6 +1535,30 @@ void app_player_ui_wav_info(void)
                             "WAV <=3072kbps\nRate: <=96kHz\nBits: PCM16bit\nCh: mono/stereo");
 }
 
+/* 选择层独占五键，确认不参与播放页的单击和双击识别。 */
+static void player_leave_key(uint8_t key, Key_return_t event)
+{
+    int rc;
+
+    if (s_leave == PLAYER_LEAVE_STOPPING) return;
+    if (key == 2u && event == start_short_press) s_leave = PLAYER_LEAVE_LIST;
+    else if (key == 4u && event == start_short_press) s_leave = PLAYER_LEAVE_STOP;
+    else if (key == 5u && event == start_short_press) s_center_down = 1u;
+    else if (key == 5u && event == end_short_press && s_center_down) {
+        /* 只提交选择层内新产生的短按，打开时的长按已被门禁消费。 */
+        s_center_down = 0u;
+        if (s_leave == PLAYER_LEAVE_LIST) {
+            player_browse_current();
+            wegui_enter_menu(s_view.favorites ? &m_music_favorites : &m_music_browse);
+        } else {
+            rc = app_player_stop();
+            if (rc == ERR_OK || rc == ERR_NOT_READY) s_leave = PLAYER_LEAVE_STOPPING;
+            else player_settings_error("stop playback", rc);
+        }
+        wegui_wait_key_release();
+    } else if (key == 5u && event != key_return_none) s_center_down = 0u;
+}
+
 /* 五键由播放页自行解释，菜单返回逻辑不介入 */
 void app_player_ui_key(uint8_t key, Key_return_t event)
 {
@@ -1507,12 +1589,17 @@ void app_player_ui_key(uint8_t key, Key_return_t event)
         return;
     }
 
+    if (s_leave != PLAYER_LEAVE_CLOSED) {
+        player_leave_key(key, event);
+        return;
+    }
     if (key == 5u && event == start_long_press) {
         s_center_pending = 0u;
         s_center_down = 0u;
         s_center_second = 0u;
-        player_browse_current();
-        wegui_enter_menu(s_view.favorites ? &m_music_favorites : &m_music_browse);
+        memset(&s_seek, 0, sizeof(s_seek));
+        s_leave = PLAYER_LEAVE_LIST;
+        wegui_wait_key_release();
         return;
     }
     if (key == 5u) {

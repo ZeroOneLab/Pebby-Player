@@ -14,7 +14,7 @@
 #include "board_config.h"
 
 /* 固件标识 */
-#define APP_FIRMWARE_VERSION            "0.8.4"
+#define APP_FIRMWARE_VERSION            "0.8.5"
 #define APP_PRODUCT_MODEL               "Pebby-Player"
 
 /* 通用基础功能 */
@@ -39,7 +39,7 @@
 #define APP_UI_LANGUAGE_ZH_CN           1u
 #define APP_UI_LANGUAGE_DEFAULT         APP_UI_LANGUAGE_ZH_CN
 #define APP_UI_FONT_MODE                2               /**< 0=片内基础菜单，1=片内常用，2=基础菜单+浏览器外置字库 */
-#define APP_UI_FONT_FILE_PATH           "0:/SYSTEM/FONT12.BIN" /**< 单实例文件字库，不限定存储介质 */
+#define APP_UI_FONT_FILE_PATH           APP_SD_SYSTEM_DIR "/FONT/FONT12.BIN"
 #define APP_UI_BRIGHTNESS_DEFAULT       0xCFu           /**< 1~255 */
 #define APP_UI_SCREEN_FPS_DEFAULT       60u
 #define APP_UI_FPS_DEFAULT              60u
@@ -97,6 +97,8 @@
 #define APP_SD0_DEV_NAME                "sd0"
 #define APP_SD0_DRIVE                   "0:"            /**< FatFs 卷号，与设备实例序号无关 */
 #define APP_SD0_HOTPLUG_EN              1
+#define APP_SD_SYSTEM_DIR               APP_SD0_DRIVE "/PEBBY_SYSTEM"
+#define APP_SD_MUSIC_DIR                APP_SD_SYSTEM_DIR "/MUSIC"
 
 /* KV 参数持久化 */
 #define APP_STORAGE_PARAM_EN            1

@@ -109,6 +109,15 @@ typedef void (*wegui_program_key_cb_t)(uint8_t key, Key_return_t event);
 void wegui_set_program_key_callback(wegui_program_key_cb_t callback);
 
 /**
+ * @brief   等待五键全部松开后恢复输入
+ * @param   无
+ * @retval  无
+ * @note    仅在 UI 任务调用。立即清除检测状态，丢弃当前按住及松开事件，
+ *          供同一页面切换输入上下文时使用。
+ */
+void wegui_wait_key_release(void);
+
+/**
  * @brief 按键输入门禁：在原有五键状态机之前调用
  * @param [in] any_pressed: 当前是否有任意键按下
  * @return 非 0 表示消费本轮按键并等待全部松开；0 表示继续正常处理

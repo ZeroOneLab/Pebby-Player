@@ -24,7 +24,7 @@
 /* 头部：8 字节标识、LE32 代次、LE32 CRC；记录：LE32 引用、路径、LE32 CRC。 */
 static const uint8_t s_magic[8] = {'P', 'B', 'F', 'A', 'V', '0', '1', 0};
 static const char *const s_files[2] = {
-    APP_SD0_DRIVE "/FAV0.DAT", APP_SD0_DRIVE "/FAV1.DAT"
+    APP_SD_MUSIC_DIR "/FAV0.DAT", APP_SD_MUSIC_DIR "/FAV1.DAT"
 };
 static os_mutex_handle_t s_mutex;
 static uint16_t s_index[APP_FAVORITES_MAX];
@@ -95,6 +95,8 @@ static int favorite_header(uint8_t file, uint32_t *sequence, uint8_t *buffer)
     int rc = fs_svc_read_at(s_files[file], s_generation, 0u,
                             buffer, FAVORITE_HEADER_BYTES, &got);
 
+    /* 首次使用尚未建立收藏目录，按空收藏处理。 */
+    if (rc == ERR_FS_NOENT) return ERR_NOT_FOUND;
     if (rc != ERR_OK) return rc;
     if (got != FAVORITE_HEADER_BYTES || memcmp(buffer, s_magic, sizeof(s_magic)) ||
         favorite_u32(buffer + 12u) != favorite_crc(buffer, 12u)) return ERR_FS_CORRUPT;
@@ -342,6 +344,9 @@ static int favorite_toggle(uint8_t *buffer)
     if (s_selected && s_count == APP_FAVORITES_MAX) return ERR_FULL;
     if (s_records == APP_FAVORITES_NONE) return ERR_FULL;
     if (!s_sequence) {
+        rc = fs_svc_mkdir(APP_SD_SYSTEM_DIR, s_generation);
+        if (rc == ERR_OK) rc = fs_svc_mkdir(APP_SD_MUSIC_DIR, s_generation);
+        if (rc != ERR_OK) return rc;
         favorite_make_header(1u, buffer);
         rc = fs_svc_write_at(s_files[s_file], s_generation, 0u,
                              buffer, FAVORITE_HEADER_BYTES, 1u);
