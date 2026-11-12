@@ -22,6 +22,7 @@
 #include "app_ui_menu.h"
 #include "app_ui_clock.h"
 #include "app_ui_screen.h"
+#include "app_ui_snake.h"
 #include "app_ui_system.h"
 #if APP_PLAYER_EN
 #include "app_ui_player.h"
@@ -188,6 +189,8 @@ static void app_ui_program_key(uint8_t key, Key_return_t ev)
 {
     if (wegui.menu == &m_clock_show)
         app_clock_user_key(key, ev);
+    else if (wegui.menu == &m_game_snake_play || wegui.menu == &m_game_snake_scores)
+        app_snake_ui_key(key, ev);
 #if APP_PLAYER_EN
     else if (wegui.menu == &m_music_play || wegui.menu == &m_music_favorites)
         app_player_ui_key(key, ev);

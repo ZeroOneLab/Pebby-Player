@@ -4,6 +4,7 @@
  */
 
 #include "app_ui_system.h"
+#include "app_ui_snake.h"
 
 #include "app_config.h"
 
@@ -205,6 +206,8 @@ void app_sys_factory_reset(void)
     if (!app_player_ui_require_stopped()) return;
 #endif
     ret = app_settings_ui_reset();
+    int snake_ret = app_snake_ui_reset_scores();
+    if (ret == ERR_OK) ret = snake_ret;
 #if APP_USB_VCP_EN
     int usb_ret = app_settings_usb_reset();
     if (ret == ERR_OK) ret = usb_ret;

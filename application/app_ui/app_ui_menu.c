@@ -2,6 +2,7 @@
 
 #include "app_ui_clock.h"
 #include "app_ui_screen.h"
+#include "app_ui_snake.h"
 #include "app_ui_storage.h"
 #include "app_ui_system.h"
 #include "app_config.h"
@@ -65,12 +66,37 @@ menu_t m_games = {
 
 menu_t m_game_snake = {
     .fatherMenu = &m_games,
+    .subMenu = &m_game_snake_play,
     .nextMenu = &m_game_tetris,
     .titel = { .str_zh_CN = "贪吃蛇", .str_en_US = "Snake" },
     .discribe = { .str_zh_CN = "1.贪吃蛇", .str_en_US = "1.Snake" },
-    .menuType = wMessage,
-    .menuPar.wMessage_Par = {
-        .Tip_string = { .str_zh_CN = "暂未开放", .str_en_US = "Not available" },
+    .menuType = mList,
+};
+
+menu_t m_game_snake_play = {
+    .fatherMenu = &m_game_snake,
+    .nextMenu = &m_game_snake_scores,
+    .titel = { .str_zh_CN = "贪吃蛇", .str_en_US = "Snake" },
+    .discribe = { .str_zh_CN = "1.开始游戏", .str_en_US = "1.Play" },
+    .menuType = mPorgram,
+    .menuPar.mPorgram_Par = {
+        .begin_fun = app_snake_ui_begin,
+        .loop_fun = app_snake_ui_loop,
+        .quit_fun = app_snake_ui_quit,
+        .refresh_fun = app_snake_ui_refresh,
+    },
+};
+
+menu_t m_game_snake_scores = {
+    .fatherMenu = &m_game_snake,
+    .titel = { .str_zh_CN = "历史榜单", .str_en_US = "Top 5" },
+    .discribe = { .str_zh_CN = "2.历史榜单", .str_en_US = "2.Top 5" },
+    .menuType = mPorgram,
+    .menuPar.mPorgram_Par = {
+        .begin_fun = app_snake_ui_scores_begin,
+        .loop_fun = app_snake_ui_loop,
+        .quit_fun = app_snake_ui_quit,
+        .refresh_fun = app_snake_ui_refresh,
     },
 };
 

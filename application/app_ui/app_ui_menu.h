@@ -9,10 +9,12 @@
 
 extern menu_t m_main;
 
-/* ── 电子书与游戏占位 ── */
+/* ── 电子书与游戏 ── */
 extern menu_t m_ebook;
 extern menu_t m_games;
 extern menu_t m_game_snake;
+extern menu_t m_game_snake_play;
+extern menu_t m_game_snake_scores;
 extern menu_t m_game_tetris;
 extern menu_t m_game_sokoban;
 

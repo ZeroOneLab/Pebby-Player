@@ -147,6 +147,12 @@ uint8_t app_ui_screen_is_on(void)
     return s_state != SCREEN_OFF ? 1u : 0u;
 }
 
+/* 预提示已接管按键，实时交互页面须停止推进。 */
+uint8_t app_ui_screen_is_obscured(void)
+{
+    return s_state == SCREEN_NOTICE || s_state == SCREEN_OFF ? 1u : 0u;
+}
+
 /* 立即熄屏并保留按住记录，触发本次操作的按键必须先松开才能唤醒。 */
 void app_ui_screen_off_now(void)
 {

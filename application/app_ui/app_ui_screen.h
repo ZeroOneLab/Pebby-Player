@@ -43,4 +43,7 @@ void app_ui_screen_tick(uint32_t now_ms);
  */
 uint8_t app_ui_screen_is_on(void);
 
+/** @brief 查询屏幕是否被熄屏预提示遮挡或已经关闭，供交互页面暂停计时。 */
+uint8_t app_ui_screen_is_obscured(void);
+
 #endif /* APP_UI_SCREEN_H */
