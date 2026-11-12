@@ -63,6 +63,8 @@ def is_blank(g):
 
 
 def describe(data, slots, cp):
+    if cp < 0 or cp >= slots:
+        return "placeholder"
     g = glyph(data, cp)
     if g == sample_placeholder(data, slots):
         return "placeholder"

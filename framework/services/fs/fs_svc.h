@@ -302,6 +302,16 @@ int fs_svc_mkdir(const char *path, uint32_t generation);
  */
 int fs_svc_stat(const char *path, uint32_t *size_out);
 
+/**
+ * @brief 查询文件大小及不透明的修改时间标记，用于缓存失效判断
+ * @param [in] path: 文件路径
+ * @param [out] size_out: 文件大小，失败时为零
+ * @param [out] stamp_out: 可为 NULL；文件系统原生时间标记，不作为 UTC 时间使用
+ * @retval ERR_OK 查询成功
+ * @retval 其他 ERR_* 参数、介质或文件错误
+ */
+int fs_svc_stat_stamp(const char *path, uint32_t *size_out, uint32_t *stamp_out);
+
 /* ================================================================
  *  目录操作
  * ================================================================ */

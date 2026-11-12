@@ -663,6 +663,11 @@
               <FilePath>..\..\application\app_ui\app_ui_2048.c</FilePath>
             </File>
             <File>
+              <FileName>app_ui_ebook.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\application\app_ui\app_ui_ebook.c</FilePath>
+            </File>
+            <File>
               <FileName>app_ui_player.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\..\application\app_ui\app_ui_player.c</FilePath>

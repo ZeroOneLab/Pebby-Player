@@ -14,7 +14,7 @@
 #include "board_config.h"
 
 /* 固件标识 */
-#define APP_FIRMWARE_VERSION            "0.9.2"
+#define APP_FIRMWARE_VERSION            "0.10.0"
 #define APP_PRODUCT_MODEL               "Pebby-Player"
 
 /* 通用基础功能 */
@@ -30,7 +30,7 @@
 
 /* OS 资源与总线 */
 #define APP_OS_TICK_HZ                  1000u
-#define APP_OS_HEAP_BYTES               (71u * 1024u)   /**< RTOS 堆容量（字节），包含任务栈和音频会话，计入链接 RAM */
+#define APP_OS_HEAP_BYTES               (70u * 1024u)   /**< RTOS 堆容量（字节）；另留 1KiB 预算给 TXT 静态工作区 */
 #define APP_I2C_EN                      (APP_AUDIO0_DEV_EN)
 
 /* 屏幕 UI */

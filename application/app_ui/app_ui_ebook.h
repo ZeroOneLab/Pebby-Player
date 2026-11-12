@@ -1,0 +1,47 @@
+/**
+ * @file    app_ui_ebook.h
+ * @brief   多编码 TXT 浏览、分页、SD 阅读进度与导航索引
+ *
+ * 仅由 UI 任务调用；复用文件浏览器和字形缓存，不控制后台音乐。
+ */
+#ifndef APP_UI_EBOOK_H
+#define APP_UI_EBOOK_H
+
+#include <stdint.h>
+#include "wegui_4key_port.h"
+
+/**
+ * @brief 按当前说明菜单绘制按键或格式说明，不访问文件
+ * @param [in] frames: 动画帧数
+ * @param [in] time_count: 刷新间隔，毫秒
+ * @return 非零表示画面有更新。
+ */
+uint8_t app_ebook_ui_guide_refresh(uint8_t frames, uint16_t time_count);
+/** @brief 进入或恢复 TXT 文件浏览。 @param 无 @retval 无 */
+void app_ebook_ui_browser_begin(void);
+/** @brief 检查介质并执行延后的阅读跳转。 @param 无 @retval 无 */
+void app_ebook_ui_browser_loop(void);
+/** @brief 挂起或退出文件浏览器。 @param 无 @retval 无 */
+void app_ebook_ui_browser_quit(void);
+/** @brief 打开选中的 TXT 并恢复有效进度。 @param 无 @retval 无 */
+void app_ebook_ui_begin(void);
+/** @brief 分段排版、检查介质并低频保存进度。 @param 无 @retval 无 */
+void app_ebook_ui_loop(void);
+/** @brief 保存已完成页面的页首位置并清理页面。 @param 无 @retval 无 */
+void app_ebook_ui_quit(void);
+/**
+ * @brief 绘制已排版的正文与进度，不访问文件
+ * @param [in] frames: 动画帧数
+ * @param [in] time_count: 刷新间隔，毫秒
+ * @return 非零表示画面有更新。
+ */
+uint8_t app_ebook_ui_refresh(uint8_t frames, uint16_t time_count);
+/**
+ * @brief 分发阅读、操作菜单、跳转、章节和编码选择的五键事件
+ * @param [in] key: 1 上、2 左、3 下、4 右、5 中
+ * @param [in] event: 消抖后的按键事件
+ * @retval 无
+ */
+void app_ebook_ui_key(uint8_t key, Key_return_t event);
+
+#endif /* APP_UI_EBOOK_H */

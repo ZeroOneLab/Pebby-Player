@@ -11,6 +11,11 @@ extern menu_t m_main;
 
 /* ── 电子书与游戏 ── */
 extern menu_t m_ebook;
+extern menu_t m_ebook_browse;
+extern menu_t m_ebook_recent;
+extern menu_t m_ebook_controls;
+extern menu_t m_ebook_format;
+extern menu_t m_ebook_read;
 extern menu_t m_games;
 extern menu_t m_game_snake;
 extern menu_t m_game_snake_play;

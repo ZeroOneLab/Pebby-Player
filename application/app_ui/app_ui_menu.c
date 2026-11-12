@@ -6,6 +6,7 @@
 #include "app_ui_tetris.h"
 #include "app_ui_sokoban.h"
 #include "app_ui_2048.h"
+#include "app_ui_ebook.h"
 #include "app_ui_storage.h"
 #include "app_ui_system.h"
 #include "app_config.h"
@@ -34,9 +35,9 @@ menu_t m_main = {
     .menuType = mList,
 };
 
-/* 电子书占位只显示消息，不进入阅读或文件操作。 */
 menu_t m_ebook = {
     .fatherMenu = &m_main,
+    .subMenu = &m_ebook_browse,
     .nextMenu = &m_games,
     .titel = { .str_zh_CN = "电子书", .str_en_US = "E-books" },
     .discribe = {
@@ -46,9 +47,64 @@ menu_t m_ebook = {
         .str_zh_CN = "1.电子书", .str_en_US = "1.E-books",
 #endif
     },
-    .menuType = wMessage,
-    .menuPar.wMessage_Par = {
-        .Tip_string = { .str_zh_CN = "暂未开放", .str_en_US = "Not available" },
+    .menuType = mList,
+};
+
+/* 电子书浏览与音乐浏览互斥复用四个文件槽位。 */
+menu_t m_ebook_browse = {
+    .fatherMenu = &m_ebook,
+    .subMenu = APP_STORAGE_FB_ROOT,
+    .nextMenu = &m_ebook_recent,
+    .titel = { .str_zh_CN = "浏览书籍", .str_en_US = "Browse Books" },
+    .discribe = { .str_zh_CN = "1.浏览书籍", .str_en_US = "1.Browse Books" },
+    .menuType = mList,
+    .menuPar.mList_Par = {
+        .begin_fun = app_ebook_ui_browser_begin,
+        .loop_fun = app_ebook_ui_browser_loop,
+        .quit_fun = app_ebook_ui_browser_quit,
+    },
+};
+
+menu_t m_ebook_recent = {
+    .fatherMenu = &m_ebook,
+    .subMenu = APP_STORAGE_FB_ROOT,
+    .nextMenu = &m_ebook_controls,
+    .titel = { .str_zh_CN = "最近阅读", .str_en_US = "Recent Books" },
+    .discribe = { .str_zh_CN = "2.最近阅读", .str_en_US = "2.Recent Books" },
+    .menuType = mList,
+    .menuPar.mList_Par = {
+        .begin_fun = app_ebook_ui_browser_begin,
+        .loop_fun = app_ebook_ui_browser_loop,
+        .quit_fun = app_ebook_ui_browser_quit,
+    },
+};
+
+menu_t m_ebook_controls = {
+    .fatherMenu = &m_ebook,
+    .nextMenu = &m_ebook_format,
+    .titel = { .str_zh_CN = "操作说明", .str_en_US = "Controls" },
+    .discribe = { .str_zh_CN = "3.操作说明", .str_en_US = "3.Controls" },
+    .menuType = mPorgram,
+    .menuPar.mPorgram_Par = { .refresh_fun = app_ebook_ui_guide_refresh },
+};
+
+menu_t m_ebook_format = {
+    .fatherMenu = &m_ebook,
+    .titel = { .str_zh_CN = "格式说明", .str_en_US = "Format Guide" },
+    .discribe = { .str_zh_CN = "4.格式说明", .str_en_US = "4.Format Guide" },
+    .menuType = mPorgram,
+    .menuPar.mPorgram_Par = { .refresh_fun = app_ebook_ui_guide_refresh },
+};
+
+menu_t m_ebook_read = {
+    .fatherMenu = &m_ebook_browse,
+    .titel = { .str_zh_CN = "电子书", .str_en_US = "E-books" },
+    .menuType = mPorgram,
+    .menuPar.mPorgram_Par = {
+        .begin_fun = app_ebook_ui_begin,
+        .loop_fun = app_ebook_ui_loop,
+        .quit_fun = app_ebook_ui_quit,
+        .refresh_fun = app_ebook_ui_refresh,
     },
 };
 

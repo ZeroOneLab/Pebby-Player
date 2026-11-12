@@ -706,17 +706,26 @@ int fs_svc_mkdir(const char *path, uint32_t generation)
 
 int fs_svc_stat(const char *path, uint32_t *size_out)
 {
+    return fs_svc_stat_stamp(path, size_out, NULL);
+}
+
+int fs_svc_stat_stamp(const char *path, uint32_t *size_out, uint32_t *stamp_out)
+{
     fs_vol_t *vol;
     FILINFO info;
     FRESULT fr;
 
     if (!path || !size_out) return ERR_PARAM;
     *size_out = 0u;
+    if (stamp_out) *stamp_out = 0u;
     if (!s_file_mutex) return ERR_NOT_READY;
     if (os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
     vol = vol_from_path(path);
     fr = vol && vol->mounted ? f_stat(path, &info) : FR_NOT_READY;
-    if (fr == FR_OK) *size_out = (uint32_t)info.fsize;
+    if (fr == FR_OK) {
+        *size_out = (uint32_t)info.fsize;
+        if (stamp_out) *stamp_out = (uint32_t)info.fdate << 16 | info.ftime;
+    }
     os_svc_mutex_unlock(s_file_mutex);
     return fr_to_err(fr);
 }

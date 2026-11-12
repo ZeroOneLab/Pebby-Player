@@ -137,6 +137,7 @@ def main():
     parser.add_argument("--threshold", type=int, default=128)
     parser.add_argument("--output", type=Path, help="Binary output; --font defaults to tools/PEBBY_SYSTEM/FONT/FONT12.BIN")
     parser.add_argument("--base-output", type=Path, help="Optional standalone subset C source for manual import into lcd_res.c")
+    parser.add_argument("--merge-from", type=Path, help="Preserve real glyphs from an existing compatible FONT12.BIN")
     args = parser.parse_args()
     if not 1 <= args.threshold <= 255:
         parser.error("threshold must be 1..255")
@@ -165,6 +166,19 @@ def main():
                     else a.defaultValue for a in tt["fvar"].axes]
             font.set_variation_by_axes(axes)
         glyphs = {c: bitmap(font, c, args.threshold) for c in codes}
+    if args.merge_from:
+        old = args.merge_from.read_bytes()
+        if len(old) != HEADER.size + SLOT_COUNT * BITMAP_BYTES or \
+                HEADER.unpack_from(old) != (MAGIC, WIDTH, HEIGHT, SLOT_COUNT):
+            raise ValueError("--merge-from requires a compatible fixed-slot FONT12.BIN")
+        replacement = old[HEADER.size + 0xFFFD * BITMAP_BYTES:HEADER.size + (0xFFFD + 1) * BITMAP_BYTES]
+        preserved = 0
+        for code in range(0x80, SLOT_COUNT):
+            pixels = old[HEADER.size + code * BITMAP_BYTES:HEADER.size + (code + 1) * BITMAP_BYTES]
+            if pixels != replacement and any(pixels):
+                glyphs[code] = pixels
+                preserved += 1
+        print(f"Preserved: {preserved} existing dot-matrix glyphs")
     fixed = fixed_characters() if args.base_output else []
     missing = [c for c in fixed if c not in glyphs]
     if missing:

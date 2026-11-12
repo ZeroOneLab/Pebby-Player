@@ -26,6 +26,7 @@
 #include "app_ui_tetris.h"
 #include "app_ui_sokoban.h"
 #include "app_ui_2048.h"
+#include "app_ui_ebook.h"
 #include "app_ui_system.h"
 #if APP_PLAYER_EN
 #include "app_ui_player.h"
@@ -192,6 +193,12 @@ static void app_ui_program_key(uint8_t key, Key_return_t ev)
 {
     if (wegui.menu == &m_clock_show)
         app_clock_user_key(key, ev);
+    else if (wegui.menu == &m_ebook_read)
+        app_ebook_ui_key(key, ev);
+    else if (wegui.menu == &m_ebook_controls || wegui.menu == &m_ebook_format) {
+        if (key == 5u && (ev == end_short_press || ev == start_long_press))
+            wegui_enter_menu(&m_ebook);
+    }
     else if (wegui.menu == &m_game_snake_play || wegui.menu == &m_game_snake_scores)
         app_snake_ui_key(key, ev);
     else if (wegui.menu == &m_game_tetris_play || wegui.menu == &m_game_tetris_scores)
