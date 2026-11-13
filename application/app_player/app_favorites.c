@@ -1,6 +1,6 @@
 /**
  * @file    app_favorites.c
- * @brief   带校验的收藏追加记录与双文件整理
+ * @brief   收藏和自建歌单的追加记录、共用索引与 SD 持久化
  */
 
 #include "app_favorites.h"
@@ -20,11 +20,21 @@
 #define FAVORITE_COMPACT_RECORDS 384u
 #define FAVORITE_RETRY_MS 60000u
 #define FAVORITE_ADD UINT32_MAX
+#define PLAYLIST_DIR APP_SD_MUSIC_DIR "/PLAYLISTS"
+#define PLAYLIST_CATALOG_BYTES 20u
+
+#define PLAYLIST_FILES(id) {PLAYLIST_DIR "/LIST" id "0.DAT", PLAYLIST_DIR "/LIST" id "1.DAT"}
 
 /* 头部：8 字节标识、LE32 代次、LE32 CRC；记录：LE32 引用、路径、LE32 CRC。 */
 static const uint8_t s_magic[8] = {'P', 'B', 'F', 'A', 'V', '0', '1', 0};
-static const char *const s_files[2] = {
-    APP_SD_MUSIC_DIR "/FAV0.DAT", APP_SD_MUSIC_DIR "/FAV1.DAT"
+static const char *const s_files[APP_PLAYLIST_MAX + 1u][2] = {
+    {APP_SD_MUSIC_DIR "/FAV0.DAT", APP_SD_MUSIC_DIR "/FAV1.DAT"},
+    PLAYLIST_FILES("01"), PLAYLIST_FILES("02"), PLAYLIST_FILES("03"), PLAYLIST_FILES("04"),
+    PLAYLIST_FILES("05"), PLAYLIST_FILES("06"), PLAYLIST_FILES("07"), PLAYLIST_FILES("08")
+};
+static const uint8_t s_catalog_magic[8] = {'P', 'B', 'P', 'L', 'C', '0', '1', 0};
+static const char *const s_catalog_files[2] = {
+    PLAYLIST_DIR "/CAT0.DAT", PLAYLIST_DIR "/CAT1.DAT"
 };
 static os_mutex_handle_t s_mutex;
 static uint16_t s_index[APP_FAVORITES_MAX];
@@ -33,11 +43,19 @@ static uint32_t s_generation;
 static uint32_t s_sequence;
 static uint32_t s_request_generation;
 static uint32_t s_retry_ms;
+static uint32_t s_catalog_sequence;
 static uint16_t s_count;
 static uint16_t s_records;
+static uint16_t s_compact_mask;
+static uint8_t s_list_id;
 static uint8_t s_file;
 static uint8_t s_loaded;
+static uint8_t s_catalog_loaded;
+static uint8_t s_catalog_mask;
+static uint8_t s_catalog_file;
 static uint8_t s_request; /**< 0 空闲、1 待处理、2 结果待领取 */
+static uint8_t s_request_id;
+static uint8_t s_request_action;
 static uint8_t s_selected;
 static int s_result;
 
@@ -70,6 +88,95 @@ static uint32_t favorite_offset(uint16_t record)
     return FAVORITE_HEADER_BYTES + (uint32_t)record * FAVORITE_RECORD_BYTES;
 }
 
+static uint8_t playlist_bit(uint8_t id)
+{
+    return (uint8_t)(1u << (id - 1u));
+}
+
+/* 调用方持歌单锁。挂载变化同时作废目录、索引和待整理列表。 */
+static int playlist_media(uint32_t expected)
+{
+    uint32_t generation;
+    int rc = fs_svc_get_generation(APP_SD0_DRIVE, &generation);
+
+    if (rc != ERR_OK || generation != s_generation) {
+        s_loaded = 0u;
+        s_catalog_loaded = 0u;
+        s_compact_mask = 0u;
+        s_retry_ms = 0u;
+    }
+    if (rc != ERR_OK) return rc;
+    s_generation = generation;
+    return expected && expected != generation ? ERR_NOT_READY : ERR_OK;
+}
+
+static int playlist_catalog_header(uint8_t slot, uint32_t *sequence, uint8_t *mask, uint8_t *buffer)
+{
+    uint32_t got;
+    int rc = fs_svc_read_at(s_catalog_files[slot], s_generation, 0u,
+                            buffer, PLAYLIST_CATALOG_BYTES, &got);
+
+    if (rc == ERR_FS_NOENT) return ERR_NOT_FOUND;
+    if (rc != ERR_OK) return rc;
+    if (got != PLAYLIST_CATALOG_BYTES || memcmp(buffer, s_catalog_magic, sizeof(s_catalog_magic)) ||
+        favorite_u32(buffer + 16u) != favorite_crc(buffer, 16u) ||
+        favorite_u32(buffer + 12u) >= (1u << APP_PLAYLIST_MAX)) return ERR_FS_CORRUPT;
+    *sequence = favorite_u32(buffer + 8u);
+    *mask = buffer[12];
+    return *sequence ? ERR_OK : ERR_FS_CORRUPT;
+}
+
+static int playlist_catalog_load(uint8_t *buffer)
+{
+    uint32_t sequences[2] = {0u, 0u};
+    uint8_t masks[2] = {0u, 0u};
+    int results[2];
+    uint8_t slot;
+
+    if (s_catalog_loaded) return ERR_OK;
+    for (slot = 0u; slot < 2u; slot++) {
+        results[slot] = playlist_catalog_header(slot, &sequences[slot], &masks[slot], buffer);
+        if (results[slot] != ERR_OK && results[slot] != ERR_NOT_FOUND &&
+            results[slot] != ERR_FS_CORRUPT) return results[slot];
+    }
+    if (results[0] != ERR_OK && results[1] != ERR_OK) {
+        /* 首次写入只在 CAT0 建立空目录；CAT1 存在后须有一个有效版本。 */
+        if (results[1] != ERR_NOT_FOUND) return ERR_FS_CORRUPT;
+        s_catalog_file = 1u;
+        s_catalog_sequence = 0u;
+        s_catalog_mask = 0u;
+    } else {
+        s_catalog_file = (uint8_t)(results[1] == ERR_OK &&
+                          (results[0] != ERR_OK || sequences[1] > sequences[0]));
+        s_catalog_sequence = sequences[s_catalog_file];
+        s_catalog_mask = masks[s_catalog_file];
+    }
+    s_catalog_loaded = 1u;
+    return ERR_OK;
+}
+
+static int playlist_catalog_write(uint8_t mask, uint8_t *buffer)
+{
+    uint8_t target = (uint8_t)(s_catalog_file ^ 1u);
+    int rc;
+
+    if (s_catalog_sequence == UINT32_MAX) return ERR_RANGE;
+    memcpy(buffer, s_catalog_magic, sizeof(s_catalog_magic));
+    favorite_put_u32(buffer + 8u, s_catalog_sequence + 1u);
+    favorite_put_u32(buffer + 12u, mask);
+    favorite_put_u32(buffer + 16u, favorite_crc(buffer, 16u));
+    rc = fs_svc_write_at(s_catalog_files[target], s_generation, 0u,
+                         buffer, PLAYLIST_CATALOG_BYTES, 1u);
+    if (rc != ERR_OK) {
+        s_catalog_loaded = 0u;
+        return rc;
+    }
+    s_catalog_file = target;
+    s_catalog_sequence++;
+    s_catalog_mask = mask;
+    return ERR_OK;
+}
+
 static uint8_t favorite_path_valid(const char *path)
 {
     size_t prefix = sizeof(APP_SD0_DRIVE) - 1u;
@@ -92,7 +199,7 @@ static uint8_t favorite_same_path(const char *a, const char *b)
 static int favorite_header(uint8_t file, uint32_t *sequence, uint8_t *buffer)
 {
     uint32_t got;
-    int rc = fs_svc_read_at(s_files[file], s_generation, 0u,
+    int rc = fs_svc_read_at(s_files[s_list_id][file], s_generation, 0u,
                             buffer, FAVORITE_HEADER_BYTES, &got);
 
     /* 首次使用尚未建立收藏目录，按空收藏处理。 */
@@ -127,6 +234,7 @@ static int favorite_load(uint8_t *buffer)
             results[i] != ERR_FS_CORRUPT) return results[i];
     }
     if (results[0] == ERR_NOT_FOUND && results[1] == ERR_NOT_FOUND) {
+        if (s_list_id != APP_PLAYLIST_FAVORITES) return ERR_FS_CORRUPT;
         s_file = 0u;
         s_sequence = 0u;
         return ERR_OK;
@@ -136,12 +244,12 @@ static int favorite_load(uint8_t *buffer)
              (results[0] != ERR_OK || sequences[1] > sequences[0]) ? 1u : 0u;
     s_sequence = sequences[s_file];
     for (;;) {
-        rc = fs_svc_read_at(s_files[s_file], s_generation, favorite_offset(s_records),
+        rc = fs_svc_read_at(s_files[s_list_id][s_file], s_generation, favorite_offset(s_records),
                             buffer, FAVORITE_RECORD_BYTES, &got);
         if (rc != ERR_OK) return rc;
         if (got < FAVORITE_RECORD_BYTES) return ERR_OK;
         if (favorite_u32(buffer + 132u) != favorite_crc(buffer, 132u)) {
-            rc = fs_svc_read_at(s_files[s_file], s_generation,
+            rc = fs_svc_read_at(s_files[s_list_id][s_file], s_generation,
                                 favorite_offset(s_records) + FAVORITE_RECORD_BYTES,
                                 buffer, 1u, &got);
             return rc == ERR_OK && got ? ERR_FS_CORRUPT : rc;
@@ -166,19 +274,26 @@ static int favorite_load(uint8_t *buffer)
     }
 }
 
-/* 所有入口先锁收藏，再短时锁文件；不从此模块反向调用播放器或卷服务。 */
-static int favorite_ready(uint8_t *buffer)
+/* 每次只装载一份列表；同挂载内切换索引不会改变任何记录编号。 */
+static int favorite_ready(uint8_t id, uint8_t *buffer)
 {
-    uint32_t generation;
-    int rc = fs_svc_get_generation(APP_SD0_DRIVE, &generation);
+    int rc = playlist_media(0u);
 
-    if (rc != ERR_OK) { s_loaded = 0u; return rc; }
-    if (s_loaded && generation == s_generation) return ERR_OK;
-    s_generation = generation;
+    if (rc != ERR_OK) return rc;
+    if (id > APP_PLAYLIST_MAX) return ERR_RANGE;
+    if (id != APP_PLAYLIST_FAVORITES) {
+        rc = playlist_catalog_load(buffer);
+        if (rc != ERR_OK) return rc;
+        if (!(s_catalog_mask & playlist_bit(id))) return ERR_NOT_FOUND;
+    }
+    if (s_loaded && id == s_list_id) return ERR_OK;
+    s_list_id = id;
     s_loaded = 0u;
     rc = favorite_load(buffer);
-    if (rc == ERR_OK) s_loaded = 1u;
-    else s_count = 0u;
+    if (rc == ERR_OK) {
+        s_loaded = 1u;
+        if (s_records >= FAVORITE_COMPACT_RECORDS) s_compact_mask |= (uint16_t)(1u << id);
+    } else s_count = 0u;
     return rc;
 }
 
@@ -191,7 +306,7 @@ static int favorite_lock(void)
 static int favorite_read(uint16_t record, uint8_t *buffer)
 {
     uint32_t got;
-    int rc = fs_svc_read_at(s_files[s_file], s_generation, favorite_offset(record),
+    int rc = fs_svc_read_at(s_files[s_list_id][s_file], s_generation, favorite_offset(record),
                             buffer, FAVORITE_RECORD_BYTES, &got);
 
     if (rc != ERR_OK) return rc;
@@ -225,28 +340,43 @@ int app_favorites_init(void)
 }
 
 /* 数量查询的合法零值与介质错误明确区分。 */
-int app_favorites_count(uint16_t *count)
+int app_playlist_catalog(uint32_t generation, uint8_t *mask)
+{
+    uint8_t buffer[PLAYLIST_CATALOG_BYTES];
+    int rc;
+
+    if (!mask || !generation) return ERR_PARAM;
+    rc = favorite_lock();
+    if (rc != ERR_OK) return rc;
+    rc = playlist_media(generation);
+    if (rc == ERR_OK) rc = playlist_catalog_load(buffer);
+    if (rc == ERR_OK) *mask = s_catalog_mask;
+    os_svc_mutex_unlock(s_mutex);
+    return rc;
+}
+
+int app_playlist_count(uint8_t id, uint16_t *count)
 {
     uint8_t buffer[FAVORITE_RECORD_BYTES];
     int rc;
     if (!count) return ERR_PARAM;
     rc = favorite_lock();
     if (rc != ERR_OK) return rc;
-    rc = favorite_ready(buffer);
+    rc = favorite_ready(id, buffer);
     if (rc == ERR_OK) *count = s_count;
     os_svc_mutex_unlock(s_mutex);
     return rc;
 }
 
 /* 仅复制一条完整路径，调用方不保留内部记录缓冲区。 */
-int app_favorites_get(uint16_t index, char *path, uint32_t size, uint16_t *record)
+int app_playlist_get(uint8_t id, uint16_t index, char *path, uint32_t size, uint16_t *record)
 {
     uint8_t buffer[FAVORITE_RECORD_BYTES];
     int rc;
     if (!path || !size) return ERR_PARAM;
     rc = favorite_lock();
     if (rc != ERR_OK) return rc;
-    rc = favorite_ready(buffer);
+    rc = favorite_ready(id, buffer);
     if (rc == ERR_OK && (!index || index > s_count)) rc = ERR_RANGE;
     if (rc == ERR_OK) rc = favorite_read(s_index[index - 1u], buffer);
     if (rc == ERR_OK) {
@@ -261,7 +391,8 @@ int app_favorites_get(uint16_t index, char *path, uint32_t size, uint16_t *recor
 }
 
 /* 完整路径去重，中文 UTF-8 字节保持原样。 */
-int app_favorites_find(const char *path, uint16_t *index, uint16_t *record)
+int app_playlist_find_on_media(uint8_t id, uint32_t generation, const char *path,
+                               uint16_t *index, uint16_t *record)
 {
     uint8_t buffer[FAVORITE_RECORD_BYTES];
     uint16_t found;
@@ -269,7 +400,10 @@ int app_favorites_find(const char *path, uint16_t *index, uint16_t *record)
     if (!favorite_path_valid(path)) return ERR_PARAM;
     rc = favorite_lock();
     if (rc != ERR_OK) return rc;
-    rc = favorite_ready(buffer);
+    if (s_request == 1u && s_request_id == id && s_request_action == APP_PLAYLIST_DELETE)
+        rc = ERR_BUSY;
+    else rc = favorite_ready(id, buffer);
+    if (rc == ERR_OK && generation && generation != s_generation) rc = ERR_NOT_READY;
     if (rc == ERR_OK) rc = favorite_find(path, &found, buffer);
     if (rc == ERR_OK) {
         if (index) *index = found + 1u;
@@ -279,9 +413,14 @@ int app_favorites_find(const char *path, uint16_t *index, uint16_t *record)
     return rc;
 }
 
+int app_playlist_find(uint8_t id, const char *path, uint16_t *index, uint16_t *record)
+{
+    return app_playlist_find_on_media(id, 0u, path, index, record);
+}
+
 /* 索引按追加位置递增；移除当前项后仍能按编号找到邻项。 */
-int app_favorites_adjacent(uint16_t current, int direction, uint8_t wrap,
-                            char *path, uint16_t *record)
+int app_playlist_adjacent(uint8_t id, uint16_t current, int direction, uint8_t wrap,
+                          char *path, uint16_t *record)
 {
     uint8_t buffer[FAVORITE_RECORD_BYTES];
     uint16_t i;
@@ -289,7 +428,7 @@ int app_favorites_adjacent(uint16_t current, int direction, uint8_t wrap,
     if (!path || !record) return ERR_PARAM;
     rc = favorite_lock();
     if (rc != ERR_OK) return rc;
-    rc = favorite_ready(buffer);
+    rc = favorite_ready(id, buffer);
     if (rc == ERR_OK) {
         if (direction < 0) {
             for (i = s_count; i > 0u && s_index[i - 1u] >= current; i--) {}
@@ -312,18 +451,54 @@ int app_favorites_adjacent(uint16_t current, int direction, uint8_t wrap,
     return rc;
 }
 
-/* 请求在识别按键时绑定挂载编号，卡更换后不重放到新卡。 */
-int app_favorites_request(const char *path)
+int app_favorites_count(uint16_t *count)
+{
+    return app_playlist_count(APP_PLAYLIST_FAVORITES, count);
+}
+
+int app_favorites_get(uint16_t index, char *path, uint32_t size, uint16_t *record)
+{
+    return app_playlist_get(APP_PLAYLIST_FAVORITES, index, path, size, record);
+}
+
+int app_favorites_find(const char *path, uint16_t *index, uint16_t *record)
+{
+    return app_playlist_find(APP_PLAYLIST_FAVORITES, path, index, record);
+}
+
+int app_favorites_adjacent(uint16_t current, int direction, uint8_t wrap,
+                           char *path, uint16_t *record)
+{
+    return app_playlist_adjacent(APP_PLAYLIST_FAVORITES, current, direction, wrap, path, record);
+}
+
+/* 请求绑定发起时的挂载编号，卡更换后不重放到新卡。 */
+int app_playlist_request(uint8_t id, app_playlist_action_t action, const char *path,
+                         uint32_t generation)
 {
     int rc;
-    if (!favorite_path_valid(path)) return ERR_RANGE;
+
+    if (action == APP_PLAYLIST_CREATE) {
+        if (id != APP_PLAYLIST_NONE) return ERR_PARAM;
+    } else if (action == APP_PLAYLIST_TOGGLE) {
+        if (id != APP_PLAYLIST_FAVORITES) return ERR_PARAM;
+    } else if ((unsigned)action > APP_PLAYLIST_DELETE || !id || id > APP_PLAYLIST_MAX) {
+        return ERR_PARAM;
+    }
+    if (action != APP_PLAYLIST_TOGGLE && !generation) return ERR_PARAM;
+    if ((action == APP_PLAYLIST_ADD || action == APP_PLAYLIST_REMOVE ||
+         action == APP_PLAYLIST_TOGGLE) && !favorite_path_valid(path)) return ERR_RANGE;
     rc = favorite_lock();
     if (rc != ERR_OK) return rc;
     if (s_request) rc = ERR_BUSY;
     else {
-        rc = fs_svc_get_generation(APP_SD0_DRIVE, &s_request_generation);
+        rc = playlist_media(generation);
         if (rc == ERR_OK) {
-            strcpy(s_request_path, path);
+            if (action == APP_PLAYLIST_ADD || action == APP_PLAYLIST_REMOVE ||
+                action == APP_PLAYLIST_TOGGLE) strcpy(s_request_path, path);
+            s_request_generation = s_generation;
+            s_request_id = id;
+            s_request_action = (uint8_t)action;
             s_request = 1u;
         }
     }
@@ -331,15 +506,23 @@ int app_favorites_request(const char *path)
     return rc;
 }
 
-static int favorite_toggle(uint8_t *buffer)
+int app_favorites_request(const char *path)
 {
+    return app_playlist_request(APP_PLAYLIST_FAVORITES, APP_PLAYLIST_TOGGLE, path, 0u);
+}
+
+static int playlist_edit_track(void)
+{
+    uint8_t buffer[FAVORITE_RECORD_BYTES];
     uint16_t found = 0u;
-    int rc = favorite_ready(buffer);
+    int rc = favorite_ready(s_request_id, buffer);
 
     if (rc != ERR_OK) return rc;
     if (s_generation != s_request_generation) return ERR_NOT_READY;
     rc = favorite_find(s_request_path, &found, buffer);
     if (rc != ERR_OK && rc != ERR_NOT_FOUND) return rc;
+    if (s_request_action == APP_PLAYLIST_ADD && rc == ERR_OK) return ERR_EXIST;
+    if (s_request_action == APP_PLAYLIST_REMOVE && rc == ERR_NOT_FOUND) return rc;
     s_selected = rc == ERR_NOT_FOUND;
     if (s_selected && s_count == APP_FAVORITES_MAX) return ERR_FULL;
     if (s_records == APP_FAVORITES_NONE) return ERR_FULL;
@@ -348,7 +531,7 @@ static int favorite_toggle(uint8_t *buffer)
         if (rc == ERR_OK) rc = fs_svc_mkdir(APP_SD_MUSIC_DIR, s_generation);
         if (rc != ERR_OK) return rc;
         favorite_make_header(1u, buffer);
-        rc = fs_svc_write_at(s_files[s_file], s_generation, 0u,
+        rc = fs_svc_write_at(s_files[s_list_id][s_file], s_generation, 0u,
                              buffer, FAVORITE_HEADER_BYTES, 1u);
         if (rc != ERR_OK) return rc;
         s_sequence = 1u;
@@ -357,7 +540,7 @@ static int favorite_toggle(uint8_t *buffer)
     favorite_put_u32(buffer, s_selected ? FAVORITE_ADD : s_index[found]);
     if (s_selected) strcpy((char *)buffer + 4u, s_request_path);
     favorite_put_u32(buffer + 132u, favorite_crc(buffer, 132u));
-    rc = fs_svc_write_at(s_files[s_file], s_generation, favorite_offset(s_records),
+    rc = fs_svc_write_at(s_files[s_list_id][s_file], s_generation, favorite_offset(s_records),
                          buffer, FAVORITE_RECORD_BYTES, 1u);
     if (rc != ERR_OK) { s_loaded = 0u; return rc; }
     if (s_selected) s_index[s_count++] = s_records;
@@ -367,16 +550,67 @@ static int favorite_toggle(uint8_t *buffer)
         s_count--;
     }
     s_records++;
+    if (s_records >= FAVORITE_COMPACT_RECORDS)
+        s_compact_mask |= (uint16_t)(1u << s_list_id);
     return ERR_OK;
+}
+
+static int playlist_edit_catalog(void)
+{
+    uint8_t buffer[PLAYLIST_CATALOG_BYTES];
+    uint8_t id = s_request_id;
+    int rc = playlist_catalog_load(buffer);
+
+    if (rc != ERR_OK) return rc;
+    if (s_request_action == APP_PLAYLIST_DELETE) {
+        if (!(s_catalog_mask & playlist_bit(id))) return ERR_NOT_FOUND;
+        /* 目录提交后隐藏该槽位，复用时才覆盖旧文件，保留上一版目录可恢复性。 */
+        rc = playlist_catalog_write((uint8_t)(s_catalog_mask & ~playlist_bit(id)), buffer);
+        if (id == s_list_id) s_loaded = 0u;
+        if (rc == ERR_OK) s_compact_mask &= (uint16_t)~(1u << id);
+        return rc;
+    }
+
+    for (id = 1u; id <= APP_PLAYLIST_MAX && (s_catalog_mask & playlist_bit(id)); id++) {}
+    if (id > APP_PLAYLIST_MAX) return ERR_FULL;
+    if (s_catalog_sequence > UINT32_MAX - 2u) return ERR_RANGE;
+    if (!s_catalog_sequence) {
+        rc = fs_svc_mkdir(APP_SD_SYSTEM_DIR, s_generation);
+        if (rc == ERR_OK) rc = fs_svc_mkdir(APP_SD_MUSIC_DIR, s_generation);
+        if (rc == ERR_OK) rc = fs_svc_mkdir(PLAYLIST_DIR, s_generation);
+        if (rc == ERR_OK) rc = playlist_catalog_write(0u, buffer);
+        if (rc != ERR_OK) return rc;
+    }
+    /* 两份目录均须先记录槽位为空，避免覆盖后回退到还引用旧歌单的版本。 */
+    rc = playlist_catalog_write(s_catalog_mask, buffer);
+    if (rc != ERR_OK) return rc;
+    /* 先清空另一副本，再提交有效的空列表；最后把新槽位加到目录。 */
+    if (id == s_list_id) s_loaded = 0u;
+    memset(buffer, 0, FAVORITE_HEADER_BYTES);
+    rc = fs_svc_write_at(s_files[id][1], s_generation, 0u, buffer, FAVORITE_HEADER_BYTES, 1u);
+    if (rc != ERR_OK) return rc;
+    favorite_make_header(1u, buffer);
+    rc = fs_svc_write_at(s_files[id][0], s_generation, 0u, buffer, FAVORITE_HEADER_BYTES, 1u);
+    if (rc != ERR_OK) return rc;
+    rc = playlist_catalog_write((uint8_t)(s_catalog_mask | playlist_bit(id)), buffer);
+    if (rc == ERR_OK) {
+        s_request_id = id;
+        s_compact_mask &= (uint16_t)~(1u << id);
+    }
+    return rc;
 }
 
 /* 处理一项请求后保留结果，UI 领取前拒绝下一项。 */
 void app_favorites_update(void)
 {
-    uint8_t buffer[FAVORITE_RECORD_BYTES];
     if (favorite_lock() != ERR_OK) return;
     if (s_request == 1u) {
-        s_result = favorite_toggle(buffer);
+        s_result = playlist_media(s_request_generation);
+        if (s_result == ERR_OK) {
+            if (s_request_action == APP_PLAYLIST_CREATE || s_request_action == APP_PLAYLIST_DELETE)
+                s_result = playlist_edit_catalog();
+            else s_result = playlist_edit_track();
+        }
         s_request = 2u;
     }
     os_svc_mutex_unlock(s_mutex);
@@ -389,9 +623,26 @@ int app_favorites_result(uint8_t *selected, int *result)
     if (!selected || !result) return ERR_PARAM;
     rc = favorite_lock();
     if (rc != ERR_OK) return rc;
-    if (s_request != 2u) rc = ERR_AGAIN;
+    if (s_request != 2u || s_request_action != APP_PLAYLIST_TOGGLE) rc = ERR_AGAIN;
     else {
         *selected = s_selected;
+        *result = s_result;
+        s_request = 0u;
+    }
+    os_svc_mutex_unlock(s_mutex);
+    return rc;
+}
+
+int app_playlist_result(uint8_t *id, app_playlist_action_t *action, int *result)
+{
+    int rc;
+    if (!id || !action || !result) return ERR_PARAM;
+    rc = favorite_lock();
+    if (rc != ERR_OK) return rc;
+    if (s_request != 2u || s_request_action == APP_PLAYLIST_TOGGLE) rc = ERR_AGAIN;
+    else {
+        *id = s_request_id;
+        *action = (app_playlist_action_t)s_request_action;
         *result = s_result;
         s_request = 0u;
     }
@@ -403,19 +654,22 @@ int app_favorites_result(uint8_t *selected, int *result)
 void app_favorites_compact(void)
 {
     uint8_t buffer[FAVORITE_RECORD_BYTES];
-    uint16_t i;
-    uint8_t target;
+    uint16_t i, bit;
+    uint8_t id, target;
     uint32_t now = os_svc_get_tick_ms();
     int rc;
 
     if (favorite_lock() != ERR_OK) return;
-    if (!s_loaded || s_request || s_records < FAVORITE_COMPACT_RECORDS ||
+    if (!s_compact_mask || s_request ||
         (s_retry_ms && (uint32_t)(now - s_retry_ms) < FAVORITE_RETRY_MS)) {
         os_svc_mutex_unlock(s_mutex);
         return;
     }
-    rc = favorite_ready(buffer);
-    if (rc == ERR_OK && s_records < FAVORITE_COMPACT_RECORDS) {
+    for (id = 0u; !(s_compact_mask & (1u << id)); id++) {}
+    bit = (uint16_t)(1u << id);
+    rc = favorite_ready(id, buffer);
+    if (rc == ERR_NOT_FOUND || (rc == ERR_OK && s_records < FAVORITE_COMPACT_RECORDS)) {
+        s_compact_mask &= (uint16_t)~bit;
         os_svc_mutex_unlock(s_mutex);
         return;
     }
@@ -423,28 +677,33 @@ void app_favorites_compact(void)
     target = (uint8_t)(s_file ^ 1u);
     if (rc == ERR_OK) {
         memset(buffer, 0, FAVORITE_HEADER_BYTES);
-        rc = fs_svc_write_at(s_files[target], s_generation, 0u,
+        rc = fs_svc_write_at(s_files[id][target], s_generation, 0u,
                              buffer, FAVORITE_HEADER_BYTES, 1u);
     }
     for (i = 0u; rc == ERR_OK && i < s_count; i++) {
         rc = favorite_read(s_index[i], buffer);
         if (rc == ERR_OK)
-            rc = fs_svc_write_at(s_files[target], s_generation, favorite_offset(i),
+            rc = fs_svc_write_at(s_files[id][target], s_generation, favorite_offset(i),
                                  buffer, FAVORITE_RECORD_BYTES, 1u);
         os_svc_task_delay(1u);
     }
     if (rc == ERR_OK) {
         favorite_make_header(s_sequence + 1u, buffer);
-        rc = fs_svc_write_at(s_files[target], s_generation, 0u,
+        rc = fs_svc_write_at(s_files[id][target], s_generation, 0u,
                              buffer, FAVORITE_HEADER_BYTES, 0u);
     }
     if (rc == ERR_OK) {
         s_file = target;
         s_sequence++;
         s_records = s_count;
+        s_compact_mask &= (uint16_t)~bit;
         for (i = 0u; i < s_count; i++) s_index[i] = i;
         s_retry_ms = 0u;
-    } else s_retry_ms = now ? now : 1u;
+    } else {
+        /* 同步失败也可能已落盘，下一次访问须重读两份头部。 */
+        s_loaded = 0u;
+        s_retry_ms = now ? now : 1u;
+    }
     os_svc_mutex_unlock(s_mutex);
 }
 

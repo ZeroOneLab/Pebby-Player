@@ -681,7 +681,6 @@ int fs_svc_rename(const char *old_path, const char *new_path)
 int fs_svc_mkdir(const char *path, uint32_t generation)
 {
     fs_vol_t *vol;
-    FILINFO info;
     FRESULT fr;
     int rc;
 
@@ -695,8 +694,12 @@ int fs_svc_mkdir(const char *path, uint32_t generation)
     } else {
         fr = f_mkdir(path);
         if (fr == FR_EXIST) {
-            fr = f_stat(path, &info);
-            if (fr == FR_OK && !(info.fattrib & AM_DIR)) fr = FR_EXIST;
+            DIR dir;
+
+            /* 只验证目录类型，避免在 SD 写入调用链上保留完整的长文件名缓冲。 */
+            fr = f_opendir(&dir, path);
+            if (fr == FR_OK) fr = f_closedir(&dir);
+            else if (fr == FR_NO_PATH || fr == FR_NO_FILE) fr = FR_EXIST;
         }
         rc = fr_to_err(fr);
     }

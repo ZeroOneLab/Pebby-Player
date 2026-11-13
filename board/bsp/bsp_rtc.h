@@ -10,6 +10,9 @@
 
 #include <stdint.h>
 
+#define BSP_RTC_EPOCH_MIN 946684800ul  /**< 2000-01-01 00:00:00 */
+#define BSP_RTC_EPOCH_MAX 4102444799ul /**< 2099-12-31 23:59:59 */
+
 /**
  * @brief   初始化 RTC 外设（含首次上电检测）
  * @param   [in] default_epoch: 首次上电时写入的 Unix 秒，范围 946684800~4102444799

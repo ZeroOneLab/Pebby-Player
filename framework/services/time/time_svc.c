@@ -14,6 +14,10 @@
 #include "bsp_rtc.h"
 #include "os_svc.h"
 
+#if APP_TIME_EN && (APP_TIME_DEFAULT_EPOCH < BSP_RTC_EPOCH_MIN || APP_TIME_DEFAULT_EPOCH > BSP_RTC_EPOCH_MAX)
+#error "APP_TIME_DEFAULT_EPOCH must fit the RTC calendar"
+#endif
+
 /* ================================================================
  *  可调参数
  * ================================================================ */

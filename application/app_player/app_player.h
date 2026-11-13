@@ -53,6 +53,7 @@ typedef struct {
     char name[APP_PLAYER_NAME_LEN];        /**< 文件名副本 */
     uint32_t track_id;                     /**< 曲目会话编号，防止旧界面请求定位新曲 */
     uint8_t seeking;                       /**< 定位请求处理中 */
+    uint8_t playlist_id;                   /**< 自建歌单 ID，0 表示普通播放或收藏 */
     int seek_error;                        /**< 最近定位结果 */
     uint32_t position_ms;                  /**< 播放位置 */
     audio_meta_t meta;                     /**< UTF-8 元数据副本 */
@@ -134,6 +135,15 @@ int app_player_play(const char *path);
  * @retval  ERR_OK 已接受；ERR_NOT_FOUND 已移除；其他 ERR_* 同 play 或收藏读取错误
  */
 int app_player_play_favorite(const char *path);
+
+/** 从指定挂载上的自建歌单选歌。 */
+int app_player_play_playlist(const char *path, uint8_t id, uint32_t generation);
+
+/** 播放或待切换到该歌单时拒绝删除。 */
+int app_player_delete_playlist(uint8_t id, uint32_t generation);
+
+/** 返回非零表示文件扩展名受播放器支持。 */
+uint8_t app_player_path_playable(const char *path);
 
 /**
  * @brief   查询指定曲目会话的收藏状态

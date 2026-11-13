@@ -229,7 +229,8 @@ static void app_ui_program_key(uint8_t key, Key_return_t ev)
     else if (wegui.menu == &m_game_2048_play || wegui.menu == &m_game_2048_scores)
         app_2048_ui_key(key, ev);
 #if APP_PLAYER_EN
-    else if (wegui.menu == &m_music_play || wegui.menu == &m_music_favorites)
+    else if (wegui.menu == &m_music_play || wegui.menu == &m_music_favorites ||
+             wegui.menu == &m_music_playlist_tracks)
         app_player_ui_key(key, ev);
 #endif
 }

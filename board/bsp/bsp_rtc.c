@@ -31,8 +31,6 @@
 #define RTC_ASYNC_PREDIV    127u            /**< 异步分频（+1）× 同步分频（+1）= 32768 */
 #define RTC_SYNC_PREDIV     255u            /**< 同步分频                      */
 #define RTC_YEAR_BASE       2000u           /**< 日历 2 位年份基准             */
-#define RTC_EPOCH_MIN       946684800u      /**< 2000-01-01 00:00:00 对应秒数   */
-#define RTC_EPOCH_MAX       4102444799u     /**< 2099-12-31 23:59:59 对应秒数   */
 
 /* ================================================================
  *  内部状态
@@ -130,7 +128,7 @@ static int rtc_write_epoch(uint32_t epoch)
     RTC_TimeTypeDef t = {0};
     RTC_DateTypeDef d = {0};
 
-    if (epoch < RTC_EPOCH_MIN || epoch > RTC_EPOCH_MAX) return ERR_PARAM;
+    if (epoch < BSP_RTC_EPOCH_MIN || epoch > BSP_RTC_EPOCH_MAX) return ERR_PARAM;
 
     rtc_epoch_to_cal(epoch, &d, &t);
 
@@ -150,7 +148,7 @@ int bsp_rtc_init(uint32_t default_epoch)
     RCC_PeriphCLKInitTypeDef pclk = {0};
     uint8_t                  first_boot;
 
-    if (default_epoch < RTC_EPOCH_MIN || default_epoch > RTC_EPOCH_MAX) return ERR_PARAM;
+    if (default_epoch < BSP_RTC_EPOCH_MIN || default_epoch > BSP_RTC_EPOCH_MAX) return ERR_PARAM;
 
     if (s_ready) return ERR_OK;
 

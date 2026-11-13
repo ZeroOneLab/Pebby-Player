@@ -596,8 +596,8 @@ menu_t m_music_now_playing = {
         },
     .discribe =
         {
-            .str_zh_CN = "3.返回播放",
-            .str_en_US = "3.Now Playing",
+            .str_zh_CN = "4.返回播放",
+            .str_en_US = "4.Now Playing",
         },
     .menuType = wMessage,
     .menuPar.wMessage_Par =
@@ -616,8 +616,8 @@ menu_t m_music_stop = {
         },
     .discribe =
         {
-            .str_zh_CN = "4.结束播放",
-            .str_en_US = "4.Stop",
+            .str_zh_CN = "5.结束播放",
+            .str_en_US = "5.Stop",
         },
     .menuType = wMessage,
     .menuPar.wMessage_Par =
@@ -637,8 +637,8 @@ menu_t m_music_settings = {
         },
     .discribe =
         {
-            .str_zh_CN = "5.播放设置",
-            .str_en_US = "5.Playback",
+            .str_zh_CN = "6.播放设置",
+            .str_en_US = "6.Playback",
         },
     .menuType = mList,
     .menuPar.mList_Par =
@@ -897,8 +897,8 @@ menu_t m_music_effects = {
         },
     .discribe =
         {
-            .str_zh_CN = "6.声音设置",
-            .str_en_US = "6.Sound",
+            .str_zh_CN = "7.声音设置",
+            .str_en_US = "7.Sound",
         },
     .menuType = mList,
     .menuPar.mList_Par =
@@ -977,8 +977,8 @@ menu_t m_music_display = {
         },
     .discribe =
         {
-            .str_zh_CN = "7.播放显示",
-            .str_en_US = "7.Player View",
+            .str_zh_CN = "8.播放显示",
+            .str_en_US = "8.Player View",
         },
     .menuType = mList,
     .menuPar.mList_Par =
@@ -1090,8 +1090,8 @@ menu_t m_music_listening_time = {
         },
     .discribe =
         {
-            .str_zh_CN = "8.累计听歌时间",
-            .str_en_US = "8.Listening Time",
+            .str_zh_CN = "9.累计听歌时间",
+            .str_en_US = "9.Listening Time",
         },
     .menuType = wMessage,
     .menuPar.wMessage_Par =
@@ -1104,7 +1104,7 @@ menu_t m_music_info = {
     .fatherMenu = &m_music,
     .subMenu = &m_music_info_mp3,
     .titel = { .str_zh_CN = "音乐说明", .str_en_US = "Format Guide" },
-    .discribe = { .str_zh_CN = "9.音乐说明", .str_en_US = "9.Format Guide" },
+    .discribe = { .str_zh_CN = "10.音乐说明", .str_en_US = "10.Format Guide" },
     .menuType = mList,
 };
 
@@ -1137,7 +1137,7 @@ menu_t m_music_info_wav = {
 menu_t m_music_favorites = {
     .fatherMenu = &m_music,
     .subMenu = APP_STORAGE_FB_ROOT,
-    .nextMenu = &m_music_now_playing,
+    .nextMenu = &m_music_playlists,
     .titel = { .str_zh_CN = "我的收藏", .str_en_US = "Favorites" },
     .discribe = { .str_zh_CN = "2.我的收藏", .str_en_US = "2.Favorites" },
     .menuType = mList,
@@ -1146,6 +1146,58 @@ menu_t m_music_favorites = {
         .loop_fun = app_player_ui_browser_loop,
         .quit_fun = app_player_ui_browser_quit,
     },
+};
+
+menu_t m_music_playlists = {
+    .fatherMenu = &m_music,
+    .subMenu = APP_STORAGE_FB_ROOT,
+    .nextMenu = &m_music_now_playing,
+    .titel = { .str_zh_CN = "我的歌单", .str_en_US = "Playlists" },
+    .discribe = { .str_zh_CN = "3.我的歌单", .str_en_US = "3.Playlists" },
+    .menuType = mList,
+    .menuPar.mList_Par = {
+        .begin_fun = app_player_ui_browser_begin,
+        .loop_fun = app_player_ui_browser_loop,
+        .quit_fun = app_player_ui_browser_quit,
+    },
+};
+
+struct menu_t m_music_playlist_tracks = {
+    .fatherMenu = &m_music_playlists,
+    .subMenu = APP_STORAGE_FB_ROOT,
+    .titel = { .str_zh_CN = "歌单曲目", .str_en_US = "Playlist Tracks" },
+    .menuType = mList,
+    .menuPar.mList_Par = {
+        .begin_fun = app_player_ui_browser_begin,
+        .loop_fun = app_player_ui_browser_loop,
+        .quit_fun = app_player_ui_browser_quit,
+    },
+};
+
+menu_t m_music_playlist_add = {
+    .fatherMenu = &m_music_playlist_tracks,
+    .subMenu = APP_STORAGE_FB_ROOT,
+    .titel = { .str_zh_CN = "添加歌曲", .str_en_US = "Add Tracks" },
+    .menuType = mList,
+    .menuPar.mList_Par = {
+        .begin_fun = app_player_ui_browser_begin,
+        .loop_fun = app_player_ui_browser_loop,
+        .quit_fun = app_player_ui_browser_quit,
+    },
+};
+
+static menu_t m_music_playlist_accept = {
+    .fatherMenu = &m_music_playlist_confirm,
+    .discribe = { .str_zh_CN = "确认", .str_en_US = "Confirm" },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par = { .Press_func = app_player_ui_playlist_confirm },
+};
+
+struct menu_t m_music_playlist_confirm = {
+    .fatherMenu = &m_music_playlist_tracks,
+    .subMenu = &m_music_playlist_accept,
+    .titel = { .str_zh_CN = "确认移除", .str_en_US = "Confirm Removal" },
+    .menuType = mList,
 };
 
 /* 运行期改写返回目标，故不用 const menu_t。 */
