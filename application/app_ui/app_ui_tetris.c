@@ -7,6 +7,7 @@
 #include "app_config.h"
 #include "app_settings_ui.h"
 #include "app_ui_menu.h"
+#include "app_ui.h"
 #include "app_ui_screen.h"
 #include "error_code.h"
 #include "lcd_driver.h"
@@ -65,7 +66,7 @@ static const uint16_t s_pieces[7][4] = {
     {0x0074u, 0x0622u, 0x0170u, 0x0223u},
 };
 
-/* 仅 UI 任务持有；对局与榜单互斥复用，页面进入时申请、退出时释放。 */
+/* 仅 UI 任务访问；对局与榜单互斥借用共享游戏区。 */
 typedef struct {
     uint32_t random;
     /* OS 毫秒时间戳，计时间隔以无符号差值计算并允许 tick 回绕。 */
@@ -109,7 +110,7 @@ typedef struct {
     uint8_t had_overlay;       /**< 前一帧绘过前景，消失后仍需补画背景 */
 } tetris_ui_t;
 
-typedef char tetris_state_fits_budget[(sizeof(tetris_ui_t) <= 512u) ? 1 : -1];
+typedef char tetris_state_fits_budget[(sizeof(tetris_ui_t) <= APP_UI_GAME_BYTES) ? 1 : -1];
 static tetris_ui_t *s_tetris;
 /* 仅对局接管前景时保存，退出归还；横屏榜单保留系统原回调。 */
 static uint8_t (*s_previous_overlay)(void);
@@ -774,8 +775,8 @@ static uint8_t tetris_open(uint8_t portrait)
 {
     s_previous_overlay = portrait ? wegui.draw_overlay : NULL;
     if (portrait) wegui.draw_overlay = tetris_overlay;
-    s_tetris = os_svc_malloc(sizeof(*s_tetris));
-    if (!s_tetris) { LOG_W("game state allocation failed"); return 0u; }
+    s_tetris = app_ui_game_acquire(sizeof(*s_tetris));
+    if (!s_tetris) { LOG_W("game workspace unavailable"); return 0u; }
     memset(s_tetris, 0, sizeof(*s_tetris));
     s_tetris->random = os_svc_get_tick_ms() ^ 0x9E3779B9u;
     if (!s_tetris->random) s_tetris->random = 1u;
@@ -799,12 +800,12 @@ void app_tetris_ui_scores_begin(void)
     s_tetris->focus = 1u;
 }
 
-/* 先归还前景回调，再释放页面资源；退出不写入中途成绩。 */
+/* 恢复前景回调并归还游戏区，不保存中途成绩。 */
 void app_tetris_ui_quit(void)
 {
     if (wegui.draw_overlay == tetris_overlay) wegui.draw_overlay = s_previous_overlay;
     s_previous_overlay = NULL;
-    os_svc_free(s_tetris);
+    app_ui_game_release(s_tetris);
     s_tetris = NULL;
     lcd_clear_gram();
 }

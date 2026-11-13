@@ -1,6 +1,6 @@
 /**
  * @file    app_settings_ui.c
- * @brief   UI 参数组的界面设置与游戏方向持久化
+ * @brief   UI 参数组的界面、事件亮屏与游戏方向持久化
  *
  * 参数绑定：
  *   - sys.language    -> g_app_sys_lang，apply 同步界面语言和两个互斥选项
@@ -10,6 +10,7 @@
  *   - sys.dim_min / sys.off_min -> 熄屏状态机直接读取；暗屏亮度固定为 1
  *   - sys.menu_loop   -> 普通菜单与文件浏览共用的运行期循环开关
  *   - game.tetris.dir -> 俄罗斯方块竖握方向，默认屏幕在左
+ *   - sys.wake_low / sys.wake_ext / sys.wake_play / sys.wake_sd -> 事件亮屏开关
  */
 
 #include "app_settings_ui.h"
@@ -18,6 +19,7 @@
 
 #include "app_ui_system.h"
 #include "app_ui_tetris.h"
+#include "app_ui_screen.h"
 
 #include "settings_svc.h"
 #include "nvs_svc.h"
@@ -73,6 +75,10 @@ static const param_item_t s_ui_settings[] = {
     PARAM_U8 ("sys.menu_loop",  wegui.setting.menu_loop_en, APP_UI_MENU_LOOP_DEFAULT, 0, 1, NULL),
     PARAM_U8 ("game.tetris.dir", g_app_tetris_direction, APP_TETRIS_SCREEN_LEFT,
               APP_TETRIS_SCREEN_LEFT, APP_TETRIS_SCREEN_RIGHT, tetris_direction_apply),
+    PARAM_U8 ("sys.wake_low", g_app_screen_wake_low, APP_UI_WAKE_LOW_DEFAULT, 0, 1, NULL),
+    PARAM_U8 ("sys.wake_ext", g_app_screen_wake_external, APP_UI_WAKE_EXTERNAL_DEFAULT, 0, 1, NULL),
+    PARAM_U8 ("sys.wake_play", g_app_screen_wake_player, APP_UI_WAKE_PLAYER_DEFAULT, 0, 1, NULL),
+    PARAM_U8 ("sys.wake_sd", g_app_screen_wake_sd, APP_UI_WAKE_SD_DEFAULT, 0, 1, NULL),
 };
 
 /* ================================================================
@@ -91,6 +97,10 @@ static int ui_value_of(app_setting_id_t id)
     case APP_SETTING_OFF_MINUTES: return (int)g_app_sys_off_minutes;
     case APP_SETTING_MENU_LOOP:   return (int)wegui.setting.menu_loop_en;
     case APP_SETTING_TETRIS_DIRECTION: return (int)g_app_tetris_direction;
+    case APP_SETTING_WAKE_LOW: return (int)g_app_screen_wake_low;
+    case APP_SETTING_WAKE_EXTERNAL: return (int)g_app_screen_wake_external;
+    case APP_SETTING_WAKE_PLAYER: return (int)g_app_screen_wake_player;
+    case APP_SETTING_WAKE_SD: return (int)g_app_screen_wake_sd;
     default:                     return 0;
     }
 }

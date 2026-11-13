@@ -27,6 +27,7 @@ typedef struct {
     uint8_t              fail_count;      /**< 连续失败次数（退避递增依据，成功清零） */
     uint8_t              max_fail_count;  /**< 进入 ERROR 的连续失败阈值 */
     uint32_t             last_read_ms;    /**< 最后一次成功读取的 tick */
+    uint32_t             sample_sequence; /**< 成功采样序号，0 表示尚无采样 */
     uint32_t             last_error_ms;   /**< 进入 ERROR 的时间戳，0=未出错 */
     uint8_t              external;        /**< 1=外部驱动采样（服务只管生命周期），0=服务周期读取 */
     uint8_t              active;
@@ -40,6 +41,12 @@ static sensor_registration_t s_registrations[SENSOR_SERVICE_MAX_SENSORS];
 static os_mutex_handle_t     s_mutex;
 static os_task_handle_t      s_task;
 static uint8_t               s_initialized;
+
+static void sensor_sample_completed(sensor_registration_t *r, uint32_t now)
+{
+    r->last_read_ms = now;
+    if (++r->sample_sequence == 0u) r->sample_sequence = 1u;
+}
 
 /* ================================================================
  *  失败退避间隔计算
@@ -131,7 +138,7 @@ static void sensor_service_task(void *arg)
 
                 if (sensor_dev_read(r->sensor) == ERR_OK) {
                     r->fail_count   = 0;                      /* 成功：重置退避 */
-                    r->last_read_ms = now;
+                    sensor_sample_completed(r, now);
                     r->next_read_ms = now + r->period_ms;    /* 还原正常周期 */
                 } else {
                     r->fail_count++;                         /* 连续失败次数 +1 */
@@ -215,6 +222,7 @@ int sensor_svc_register(sensor_dev_base_t *sensor, uint32_t period_ms,
             s_registrations[i].fail_count     = 0;
             s_registrations[i].max_fail_count = max_fail_count;
             s_registrations[i].last_read_ms   = 0;
+            s_registrations[i].sample_sequence = 0u;
             s_registrations[i].last_error_ms  = 0;
             s_registrations[i].active         = 1;
             os_svc_mutex_unlock(s_mutex);
@@ -254,6 +262,7 @@ int sensor_svc_register_external(sensor_dev_base_t *sensor, uint32_t retry_perio
             s_registrations[i].fail_count     = 0;
             s_registrations[i].max_fail_count = max_fail_count;
             s_registrations[i].last_read_ms   = 0;
+            s_registrations[i].sample_sequence = 0u;
             s_registrations[i].last_error_ms  = 0;
             s_registrations[i].external       = 1;
             s_registrations[i].active         = 1;
@@ -287,7 +296,7 @@ int sensor_svc_external_read_report(sensor_dev_base_t *sensor, uint8_t fails)
             if (fails == 0) {
                 /* 成功：清零连续失败计数 */
                 s_registrations[i].fail_count    = 0;
-                s_registrations[i].last_read_ms  = os_svc_get_tick_ms();
+                sensor_sample_completed(&s_registrations[i], os_svc_get_tick_ms());
             } else if (s_registrations[i].status == SENSOR_DEV_STAT_READY) {
                 /* 失败：累计（仅 READY 状态累计；UNINITED/ERROR 期间不重复累计） */
                 s_registrations[i].fail_count = (uint8_t)(s_registrations[i].fail_count + fails);
@@ -359,7 +368,7 @@ int sensor_svc_read_now(sensor_dev_base_t *sensor)
         ret = sensor_dev_read(sensor);
         if (ret == ERR_OK) {
             r->fail_count   = 0;
-            r->last_read_ms = now;
+            sensor_sample_completed(r, now);
         } else {
             r->fail_count++;
             if (r->fail_count >= r->max_fail_count) {
@@ -432,6 +441,30 @@ int sensor_svc_get_channel(sensor_dev_base_t *sensor, sensor_dev_channel_t ch, v
     }
     os_svc_mutex_unlock(s_mutex);
     return ERR_NOT_FOUND;
+}
+
+/* 在服务锁内复制通道值与序号，最近一次采样失败时不返回旧缓存。 */
+int sensor_svc_get_sample(sensor_dev_base_t *sensor, sensor_dev_channel_t ch,
+                          void *val, uint32_t *sequence)
+{
+    int rc = ERR_NOT_FOUND;
+
+    if (!sensor || !val || !sequence) return ERR_PARAM;
+    if (!s_initialized) return ERR_NOT_READY;
+    if (os_svc_mutex_lock(s_mutex, OS_NO_WAIT) != ERR_OK) return ERR_BUSY;
+    for (int i = 0; i < SENSOR_SERVICE_MAX_SENSORS; i++) {
+        sensor_registration_t *r = &s_registrations[i];
+
+        if (!r->active || r->sensor != sensor) continue;
+        rc = ERR_NOT_READY;
+        if (r->status == SENSOR_DEV_STAT_READY && !r->fail_count && r->sample_sequence) {
+            rc = sensor_dev_channel_get(sensor, ch, val);
+            if (rc == ERR_OK) *sequence = r->sample_sequence;
+        }
+        break;
+    }
+    os_svc_mutex_unlock(s_mutex);
+    return rc;
 }
 
 int sensor_svc_get_status(sensor_dev_base_t *sensor, sensor_dev_status_t *status)

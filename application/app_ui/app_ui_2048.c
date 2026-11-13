@@ -9,6 +9,7 @@
 
 #include "app_config.h"
 #include "app_ui_menu.h"
+#include "app_ui.h"
 #include "app_ui_screen.h"
 #include "error_code.h"
 #include "lcd_driver.h"
@@ -34,7 +35,7 @@ enum { GAME_2048_PLAY, GAME_2048_PAUSED, GAME_2048_ACTIONS, GAME_2048_WIN,
        GAME_2048_RESULT, GAME_2048_SCORES, GAME_2048_CLEAR,
        GAME_2048_REVIEW, GAME_2048_WIN_REVIEW };
 
-/* 零为空格，非零为二的指数；页面与榜单互斥复用同一份堆状态。 */
+/* 格子存储二的指数，零表示空格；对局与榜单互斥借用共享游戏区。 */
 typedef struct {
     uint32_t random;
     uint32_t score;
@@ -54,7 +55,7 @@ typedef struct {
     uint8_t dirty;
 } game_2048_ui_t;
 
-typedef char game_2048_state_fits_budget[(sizeof(game_2048_ui_t) <= 512u) ? 1 : -1];
+typedef char game_2048_state_fits_budget[(sizeof(game_2048_ui_t) <= APP_UI_GAME_BYTES) ? 1 : -1];
 static game_2048_ui_t *s_2048;
 
 #if APP_STORAGE_PARAM_EN
@@ -265,8 +266,8 @@ static void game_2048_move(uint8_t direction)
 
 static uint8_t game_2048_open(void)
 {
-    s_2048 = os_svc_malloc(sizeof(*s_2048));
-    if (!s_2048) { LOG_W("page state allocation failed"); return 0u; }
+    s_2048 = app_ui_game_acquire(sizeof(*s_2048));
+    if (!s_2048) { LOG_W("game workspace unavailable"); return 0u; }
     memset(s_2048, 0, sizeof(*s_2048));
     s_2048->random = os_svc_get_tick_ms() ^ 0x9E3779B9u;
     if (!s_2048->random) s_2048->random = 1u;
@@ -290,10 +291,10 @@ void app_2048_ui_scores_begin(void)
     s_2048->focus = 1u;
 }
 
-/* 退出只归还内存，中途放弃不计入榜单。 */
+/* 归还游戏区，不保存中途成绩。 */
 void app_2048_ui_quit(void)
 {
-    os_svc_free(s_2048);
+    app_ui_game_release(s_2048);
     s_2048 = NULL;
     lcd_clear_gram();
 }

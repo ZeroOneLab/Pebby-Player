@@ -1343,10 +1343,66 @@ menu_t m_sys_ui_fps = {
 
 menu_t m_sys_screen_off = {
     .fatherMenu = &m_sys_display,
+    .nextMenu = &m_sys_wake,
     .titel = { .str_zh_CN = "立即熄屏", .str_en_US = "Screen Off" },
     .discribe = { .str_zh_CN = "6.立即熄屏", .str_en_US = "6.Screen Off" },
     .menuType = wMessage,
     .menuPar.wMessage_Par = { .Press_func = app_ui_screen_off_now },
+};
+
+menu_t m_sys_wake = {
+    .fatherMenu = &m_sys_display,
+    .subMenu = &m_sys_wake_low,
+    .titel = { .str_zh_CN = "事件亮屏", .str_en_US = "Event Wake" },
+    .discribe = { .str_zh_CN = "7.事件亮屏", .str_en_US = "7.Event Wake" },
+    .menuType = mList,
+};
+
+menu_t m_sys_wake_low = {
+    .fatherMenu = &m_sys_wake,
+    .nextMenu = &m_sys_wake_external,
+    .titel = { .str_zh_CN = "低电量20%", .str_en_US = "Battery 20%" },
+    .discribe = { .str_zh_CN = "1.低电量20%", .str_en_US = "1.Battery 20%" },
+    .menuType = wCheckBox,
+    .menuPar.wCheckBox_Par = {
+        .pstr = &g_app_screen_wake_low,
+        .Change_Value = app_ui_screen_save_wake_low,
+    },
+};
+
+menu_t m_sys_wake_external = {
+    .fatherMenu = &m_sys_wake,
+    .nextMenu = &m_sys_wake_player,
+    .titel = { .str_zh_CN = "外部供电", .str_en_US = "External Power" },
+    .discribe = { .str_zh_CN = "2.外部供电", .str_en_US = "2.External Power" },
+    .menuType = wCheckBox,
+    .menuPar.wCheckBox_Par = {
+        .pstr = &g_app_screen_wake_external,
+        .Change_Value = app_ui_screen_save_wake_external,
+    },
+};
+
+menu_t m_sys_wake_player = {
+    .fatherMenu = &m_sys_wake,
+    .nextMenu = &m_sys_wake_sd,
+    .titel = { .str_zh_CN = "播放失败", .str_en_US = "Playback Error" },
+    .discribe = { .str_zh_CN = "3.播放失败", .str_en_US = "3.Playback Error" },
+    .menuType = wCheckBox,
+    .menuPar.wCheckBox_Par = {
+        .pstr = &g_app_screen_wake_player,
+        .Change_Value = app_ui_screen_save_wake_player,
+    },
+};
+
+menu_t m_sys_wake_sd = {
+    .fatherMenu = &m_sys_wake,
+    .titel = { .str_zh_CN = "SD卡插拔", .str_en_US = "SD Card" },
+    .discribe = { .str_zh_CN = "4.SD卡插拔", .str_en_US = "4.SD Card" },
+    .menuType = wCheckBox,
+    .menuPar.wCheckBox_Par = {
+        .pstr = &g_app_screen_wake_sd,
+        .Change_Value = app_ui_screen_save_wake_sd,
+    },
 };
 
 /* 存储 */

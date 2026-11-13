@@ -6,6 +6,7 @@
 
 #include "app_config.h"
 #include "app_ui_menu.h"
+#include "app_ui.h"
 #include "app_ui_screen.h"
 #include "error_code.h"
 #include "lcd_driver.h"
@@ -76,7 +77,7 @@ typedef struct {
     uint8_t scores_dirty;
 } snake_ui_t;
 
-typedef char snake_state_fits_budget[(sizeof(snake_ui_t) <= 512u) ? 1 : -1];
+typedef char snake_state_fits_budget[(sizeof(snake_ui_t) <= APP_UI_GAME_BYTES) ? 1 : -1];
 static snake_ui_t *s_snake;
 
 #if APP_STORAGE_PARAM_EN
@@ -292,8 +293,8 @@ static void snake_step(void)
 
 static uint8_t snake_open(void)
 {
-    s_snake = os_svc_malloc(sizeof(*s_snake));
-    if (!s_snake) { LOG_W("game state allocation failed"); return 0u; }
+    s_snake = app_ui_game_acquire(sizeof(*s_snake));
+    if (!s_snake) { LOG_W("game workspace unavailable"); return 0u; }
     memset(s_snake, 0, sizeof(*s_snake));
     s_snake->random = os_svc_get_tick_ms() ^ 0x6D2B79F5u;
     if (!s_snake->random) s_snake->random = 1u;
@@ -318,10 +319,10 @@ void app_snake_ui_scores_begin(void)
     s_snake->focus = 1u;
 }
 
-/* 页面退出只释放内存，手动重开和退出不提交中途成绩。 */
+/* 归还游戏区，不保存中途成绩。 */
 void app_snake_ui_quit(void)
 {
-    os_svc_free(s_snake);
+    app_ui_game_release(s_snake);
     s_snake = NULL;
     lcd_clear_gram();
 }

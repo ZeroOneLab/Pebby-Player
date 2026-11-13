@@ -25,6 +25,7 @@
 #if APP_PLAYER_EN
 
 #define PLAYER_PATH_LEN  128u  /**< 播放路径缓冲大小 */
+#define PLAYER_HISTORY_COUNT 3u
 
 typedef struct {
     char path[PLAYER_PATH_LEN]; /**< 当前会话独占的路径 */
@@ -36,6 +37,7 @@ typedef struct {
 static char s_pending_path[PLAYER_PATH_LEN];     /**< 旧会话释放后切换的歌曲 */
 static player_source_t s_source;                 /**< 文件数据源 */
 static app_player_snapshot_t s_snapshot;          /**< 业务状态副本 */
+static app_player_failure_t s_failure;
 static audio_dev_base_t *s_dev;                   /**< 注入的输出设备 */
 static char s_drive[4];                          /**< 注入的盘符 */
 static volatile uint8_t s_busy;                   /**< 会话尚未释放 */
@@ -58,6 +60,12 @@ static int16_t s_lyric_offset_ms;
 static uint32_t s_random = 0x6D2B79F5u;          /**< 仅解码任务使用的选曲伪随机状态 */
 static os_mutex_handle_t s_snapshot_mutex;       /**< 任务间保护业务状态 */
 static uint8_t s_initialized;                     /**< 业务模块已初始化 */
+/* 静态路径记录避免在解码缓冲之间分配小块堆；由快照锁保护。 */
+static char s_history[PLAYER_HISTORY_COUNT][PLAYER_PATH_LEN];
+static uint8_t s_history_count;
+static uint32_t s_history_revision;               /**< 清空代次，用于拒绝扫描期间过期的历史写入 */
+static uint8_t s_history_back;                    /**< 当前候选来自历史，失败可继续取较早记录 */
+static uint8_t s_track_started;                   /**< 仅真正开始播放的曲目可进入历史 */
 
 /* 一次性定时；开始播放后按实际经过时间计时，换歌不重置。 */
 static struct {
@@ -114,6 +122,56 @@ static int player_listening_save(void)
 
 static void player_audio_event(audio_event_t event, int value);
 
+/* 调用方持快照锁；递增代次，使正在扫描的历史写入失效。 */
+static void player_history_clear(void)
+{
+    s_history_count = 0u;
+    s_history_back = 0u;
+    s_history_revision++;
+}
+
+/* 调用方持快照锁；满容量时淘汰最早记录。 */
+static void player_history_push(const char *path)
+{
+    if (s_history_count && strcmp(s_history[s_history_count - 1u], path) == 0) return;
+    if (s_history_count == PLAYER_HISTORY_COUNT) {
+        memmove(s_history[0], s_history[1], (PLAYER_HISTORY_COUNT - 1u) * PLAYER_PATH_LEN);
+        s_history_count--;
+    }
+    strcpy(s_history[s_history_count++], path);
+}
+
+/* 解码任务逐条取出历史，跳过已删除或已移出收藏的曲目。 */
+static int player_history_take(uint8_t favorites, char *path)
+{
+    uint32_t size;
+    uint16_t record;
+    int rc;
+
+    for (uint8_t i = 0u; i < PLAYER_HISTORY_COUNT; i++) {
+        os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+        if (!s_history_count) {
+            os_svc_mutex_unlock(s_snapshot_mutex);
+            return ERR_EMPTY;
+        }
+        strcpy(path, s_history[--s_history_count]);
+        os_svc_mutex_unlock(s_snapshot_mutex);
+        if (s_cancel || s_source.removed) return ERR_AGAIN;
+        rc = fs_svc_stat(path, &size);
+        if (rc == ERR_OK && favorites) {
+            rc = app_favorites_find(path, NULL, &record);
+            if (rc == ERR_OK) {
+                os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+                s_favorite_record = record;
+                os_svc_mutex_unlock(s_snapshot_mutex);
+            }
+        }
+        if (rc == ERR_OK) return ERR_OK;
+        LOG_W("history entry unavailable: %d, file=%s", rc, path);
+    }
+    return ERR_EMPTY;
+}
+
 /* 调用方持有快照锁；无符号差值兼容 tick 回绕。 */
 static uint8_t player_timer_expired(void)
 {
@@ -125,6 +183,7 @@ static uint8_t player_timer_expired(void)
 /* 调用方持锁；停止也覆盖切歌扫描与请求提交之间的间隙。 */
 static void player_stop_locked(void)
 {
+    player_history_clear();
     s_stop_timer.minutes = 0u;
     s_stop_timer.running = 0u;
     s_cancel = 1u;
@@ -247,6 +306,7 @@ static int player_start(const char *path)
     memset(&s_snapshot, 0, sizeof(s_snapshot));
     s_snapshot.track_id = ++s_track_id;
     s_snapshot.state = APP_PLAYER_PREPARING;
+    s_track_started = 0u;
     strncpy(s_snapshot.name, fs_svc_path_name(path), sizeof(s_snapshot.name) - 1u);
 
     memset(&cfg, 0, sizeof(cfg));
@@ -483,14 +543,35 @@ static void player_finish(audio_event_t event, int rc)
                                (audio_reject_info_t){AUDIO_REJECT_NONE, 0u};
     s_snapshot.state = rc != ERR_OK ? APP_PLAYER_ERROR :
         event == AUDIO_EVT_COMPLETED && !s_cancel ? APP_PLAYER_COMPLETED : APP_PLAYER_IDLE;
+    if (rc != ERR_OK) {
+        if (++s_failure.sequence == 0u) s_failure.sequence = 1u;
+        s_failure.error = rc;
+        s_failure.rejection = s_snapshot.meta.rejection;
+    }
     s_direction = 0;
     s_pending_path[0] = '\0';
     s_auto_advance = 0u;
     s_skip_first[0] = '\0';
+    s_track_started = 0u;
+    s_history_back = 0u;
     s_busy = 0u;
     s_stop_timer.minutes = 0u;
     s_stop_timer.running = 0u;
     os_svc_mutex_unlock(s_snapshot_mutex);
+}
+
+/* 非阻塞读取最终失败详情。 */
+int app_player_get_failure(app_player_failure_t *failure)
+{
+    int rc;
+
+    if (!failure) return ERR_PARAM;
+    if (!s_initialized) return ERR_NOT_READY;
+    if (os_svc_mutex_lock(s_snapshot_mutex, OS_NO_WAIT) != ERR_OK) return ERR_BUSY;
+    rc = s_snapshot.state == APP_PLAYER_ERROR ? ERR_OK : ERR_EMPTY;
+    if (rc == ERR_OK) *failure = s_failure;
+    os_svc_mutex_unlock(s_snapshot_mutex);
+    return rc;
 }
 
 /* 文件或解码问题可跳过；设备、内存等错误仍结束播放。 */
@@ -542,12 +623,12 @@ static int player_find_favorite(app_player_mode_t mode, int direction,
 static void player_audio_event(audio_event_t event, int value)
 {
     char path[PLAYER_PATH_LEN];
-    uint32_t position;
+    uint32_t position, history_revision;
     int rc = value, direction;
     app_player_mode_t mode;
     app_player_scope_t scope;
     app_player_scan_ops_t scan_ops;
-    uint8_t timer_expired, replace_track, skip_failed, favorites;
+    uint8_t timer_expired, replace_track, skip_failed, favorites, history_request, history_back = 0u;
 
     if (event == AUDIO_EVT_META) {
         player_publish_meta();
@@ -564,6 +645,7 @@ static void player_audio_event(audio_event_t event, int value)
     }
     if (event == AUDIO_EVT_STARTED) {
         os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+        s_track_started = 1u;
         s_listening.position_ms = 0u;
         s_listening.tracking = 1u;
         if (player_timer_expired()) player_stop_locked();
@@ -582,8 +664,11 @@ static void player_audio_event(audio_event_t event, int value)
     direction = s_direction;
     mode = s_mode;
     scope = s_scope;
+    history_revision = s_history_revision;
     timer_expired = player_timer_expired();
     skip_failed = event == AUDIO_EVT_ERROR && s_auto_advance && player_track_error(value);
+    history_request = mode == APP_PLAYER_MODE_RANDOM &&
+                      (direction < 0 || (skip_failed && s_history_back));
     replace_track = s_pending_path[0] != '\0';
     if (replace_track) {
         strcpy(path, s_pending_path);
@@ -607,6 +692,12 @@ static void player_audio_event(audio_event_t event, int value)
             s_favorite_failures = 0u;
         }
         if (replace_track) rc = ERR_OK;
+        else if (history_request) {
+            rc = player_history_take(favorites, path);
+            if (rc == ERR_OK) history_back = 1u;
+            else if (rc == ERR_EMPTY)
+                rc = favorites ? player_find_favorite(mode, 1, 0u, path) : player_find_random(path);
+        }
         else if (favorites) rc = player_find_favorite(mode, direction, skip_failed, path);
         else if (skip_failed) {
             uint8_t wrap = (uint8_t)(mode != APP_PLAYER_MODE_SEQUENCE);
@@ -651,8 +742,16 @@ static void player_audio_event(audio_event_t event, int value)
             return;
         }
         if (rc == ERR_OK) {
-            s_auto_advance = skip_failed ||
+            os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+            if (mode == APP_PLAYER_MODE_RANDOM && s_mode == mode && s_scope == scope &&
+                s_history_revision == history_revision && !replace_track &&
+                !skip_failed && direction >= 0 && s_track_started &&
+                strcmp(path, s_source.path) != 0)
+                player_history_push(s_source.path);
+            s_history_back = history_back;
+            s_auto_advance = history_back || skip_failed ||
                 (event == AUDIO_EVT_COMPLETED && !direction && !replace_track);
+            os_svc_mutex_unlock(s_snapshot_mutex);
             rc = player_start(path);
         }
         if (rc == ERR_OK) return;
@@ -672,6 +771,7 @@ static void player_volume_removed(event_type_t type, const void *data,
     UNUSED(user_data);
     if (!data || size < len || memcmp(data, s_drive, len) != 0) return;
     os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    player_history_clear();
     busy = s_busy;
     if (busy) s_source.removed = 1u;
     os_svc_mutex_unlock(s_snapshot_mutex);
@@ -745,6 +845,7 @@ static int player_play(const char *path, uint8_t favorites)
         else if (strcmp(path, s_source.path) == 0) {
             rc = favorites ? app_favorites_find(path, NULL, &record) : ERR_OK;
             if (rc == ERR_OK) {
+                player_history_clear();
                 s_favorites = favorites;
                 s_favorite_record = record;
                 s_favorite_failures = 0u;
@@ -755,6 +856,7 @@ static int player_play(const char *path, uint8_t favorites)
             rc = favorites ? app_favorites_find(path, NULL, &record) : ERR_OK;
             if (rc == ERR_OK) rc = audio_svc_stop();
             if (rc == ERR_OK) {
+                player_history_clear();
                 strcpy(s_pending_path, path);
                 s_pending_favorites = favorites;
                 s_pending_record = record;
@@ -770,6 +872,7 @@ static int player_play(const char *path, uint8_t favorites)
         return rc;
     }
     s_pending_path[0] = '\0';
+    player_history_clear();
     s_favorites = favorites;
     s_favorite_record = record;
     s_favorite_failures = 0u;
@@ -850,6 +953,7 @@ int app_player_stop(void)
     if (!s_initialized) return ERR_NOT_READY;
     os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
     if (!s_busy) {
+        player_history_clear();
         s_stop_timer.minutes = 0u;
         s_stop_timer.running = 0u;
         os_svc_mutex_unlock(s_snapshot_mutex);
@@ -1114,6 +1218,7 @@ int app_player_set_mode(app_player_mode_t mode)
     if (!s_initialized) return ERR_NOT_READY;
     os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
     previous = s_mode;
+    if (previous != mode) player_history_clear();
     s_mode = mode;
     os_svc_mutex_unlock(s_snapshot_mutex);
     if (previous != mode) LOG_I("play mode: %u", (unsigned)mode);
@@ -1139,6 +1244,7 @@ int app_player_set_scope(app_player_scope_t scope)
     if (!s_initialized) return ERR_NOT_READY;
     os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
     previous = s_scope;
+    if (previous != scope) player_history_clear();
     s_scope = scope;
     os_svc_mutex_unlock(s_snapshot_mutex);
     if (previous != scope) LOG_I("play scope: %u", (unsigned)scope);

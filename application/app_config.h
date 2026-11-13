@@ -14,7 +14,7 @@
 #include "board_config.h"
 
 /* 固件标识 */
-#define APP_FIRMWARE_VERSION            "0.10.1"
+#define APP_FIRMWARE_VERSION            "0.10.2"
 #define APP_PRODUCT_MODEL               "Pebby-Player"
 
 /* 通用基础功能 */
@@ -26,11 +26,11 @@
 
 /* 时间服务 */
 #define APP_TIME_EN                     1
-#define APP_TIME_DEFAULT_EPOCH          1767225600ul     /**< 2026-01-01 00:00:00 */
+#define APP_TIME_DEFAULT_EPOCH          0ul     /**< RTC 初始化回退时间（Unix 秒） */
 
 /* OS 资源与总线 */
 #define APP_OS_TICK_HZ                  1000u
-#define APP_OS_HEAP_BYTES               (70u * 1024u)   /**< RTOS 堆容量（字节）；另留 1KiB 预算给 TXT 静态工作区 */
+#define APP_OS_HEAP_BYTES               (69u * 1024u)   /**< RTOS 堆容量（字节） */
 #define APP_I2C_EN                      (APP_AUDIO0_DEV_EN)
 
 /* 屏幕 UI */
@@ -47,6 +47,10 @@
 #define APP_UI_SCREEN_DIM_MAX_MINUTES   60u             /**< 暗屏时间上限，分钟 */
 #define APP_UI_SCREEN_OFF_MAX_MINUTES   60u             /**< 熄屏时间上限，分钟 */
 #define APP_UI_SCREEN_DIM_BRIGHTNESS    1u              /**< 暗屏固定对比度目标 */
+#define APP_UI_WAKE_LOW_DEFAULT         1u              /**< 固定 20% 低电提醒，默认开启 */
+#define APP_UI_WAKE_EXTERNAL_DEFAULT    1u
+#define APP_UI_WAKE_PLAYER_DEFAULT      1u
+#define APP_UI_WAKE_SD_DEFAULT          1u
 
 /* 按键设备注册名 */
 #define APP_KEY_EN                      1

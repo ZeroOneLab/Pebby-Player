@@ -171,6 +171,7 @@ static void ui_app_task(void *arg)
 #if APP_PLAYER_EN
         app_player_ui_effects_update();
 #endif
+        app_ui_screen_events_poll(os_svc_get_tick_ms());
 
         os_svc_task_delay_until(&prev_ms, 10);
     }
@@ -179,6 +180,25 @@ static void ui_app_task(void *arg)
 /* ================================================================
  *  公开 API
  * ================================================================ */
+
+/* 游戏页面互斥共用静态区，uint64_t 保证状态所需的 8 字节对齐。 */
+static uint64_t s_game_workspace[(APP_UI_GAME_BYTES + 7u) / 8u];
+static uint8_t s_game_borrowed;
+
+/* 独占借用游戏状态区。 */
+void *app_ui_game_acquire(uint32_t bytes)
+{
+    if (s_game_borrowed || !bytes || bytes > APP_UI_GAME_BYTES)
+        return NULL;
+    s_game_borrowed = 1u;
+    return s_game_workspace;
+}
+
+/* 归还状态区，不清除内容。 */
+void app_ui_game_release(void *state)
+{
+    if (state && state == s_game_workspace) s_game_borrowed = 0u;
+}
 
 /* 初始化 UI：创建 UI 任务（LCD/WeGUI 初始化在任务内完成） */
 int app_ui_init(void)

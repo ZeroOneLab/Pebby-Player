@@ -12,6 +12,24 @@
 
 #define APP_UI_POWER_X  112  /**< 右上角电源图标 x */
 #define APP_UI_POWER_Y  2    /**< 右上角电源图标 y */
+#define APP_UI_GAME_BYTES 224u /**< 共享游戏状态容量（字节） */
+
+/**
+ * @brief   借用共享游戏状态区
+ * @param   [in] bytes: 状态大小（字节），范围为 1~APP_UI_GAME_BYTES
+ * @retval  非 NULL  8 字节对齐的静态区，归还前独占使用
+ * @retval  NULL     大小无效或状态区已被借用
+ * @note    仅 UI 任务调用；不清零内容，不得交给堆分配器释放。
+ */
+void *app_ui_game_acquire(uint32_t bytes);
+
+/**
+ * @brief   归还共享游戏状态区
+ * @param   [in] state: 借用时返回的指针，NULL 或其他指针不作处理
+ * @retval  无
+ * @note    仅 UI 任务调用；归还后不得继续访问原状态。
+ */
+void app_ui_game_release(void *state);
 
 /**
  * @brief   创建 UI 任务，LCD 与设置在任务内初始化

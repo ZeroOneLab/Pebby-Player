@@ -109,6 +109,7 @@
 #define configGENERATE_RUN_TIME_STATS           1
 #define configUSE_TRACE_FACILITY                1
 #define configUSE_STATS_FORMATTING_FUNCTIONS    1
+#define configRECORD_STACK_HIGH_ADDRESS        1
 
 #define configRUN_TIME_COUNTER_TYPE              uint64_t
 extern void bsp_system_run_time_init(void);

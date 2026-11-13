@@ -25,6 +25,7 @@ static sensor_dev_base_t *s_sensor;
 static uint32_t s_filtered_mv;
 static uint8_t s_external;
 static uint8_t s_low_voltage;
+static uint32_t s_sample_sequence;
 static app_power_status_t s_status;
 static int s_status_result = ERR_NOT_READY;
 
@@ -86,6 +87,7 @@ int app_power_init(sensor_dev_base_t *sensor)
     s_filtered_mv = 0u;
     s_external = 0u;
     s_low_voltage = 0u;
+    s_sample_sequence = 0u;
     power_publish(ERR_NOT_READY, NULL);
     return ERR_OK;
 }
@@ -93,7 +95,7 @@ int app_power_init(sensor_dev_base_t *sensor)
 /* 校验缓存电压并更新供电来源、滤波电量与欠压标志。 */
 int app_power_update(void)
 {
-    app_power_status_t status = {APP_POWER_SUPPLY_BATTERY, 0u, 0u, 0u};
+    app_power_status_t status = {APP_POWER_SUPPLY_BATTERY, 0u, 0u, 0u, 0u};
     float voltage;
     uint32_t mv;
     uint8_t external;
@@ -101,7 +103,10 @@ int app_power_update(void)
 
     if (!s_sensor) return ERR_NOT_READY;
     /* 零值也可能是尚未采样的缓存，不作为可信欠压。 */
-    rc = sensor_svc_get_channel(s_sensor, SENSOR_DEV_CHAN_VOLTAGE, &voltage);
+    rc = sensor_svc_get_sample(s_sensor, SENSOR_DEV_CHAN_VOLTAGE,
+                               &voltage, &status.sample_sequence);
+    /* 采样任务短暂持锁时保留已有快照，下轮再取，不制造供电来源变化。 */
+    if (rc == ERR_BUSY) return rc;
     if (rc != ERR_OK || !(voltage > 0.0f && voltage <= APP_POWER_VOLTAGE_MAX_V)) {
         s_filtered_mv = 0u;
         s_external = 0u;
@@ -109,6 +114,8 @@ int app_power_update(void)
         power_publish(rc, NULL);
         return rc;
     }
+    if (status.sample_sequence == s_sample_sequence) return ERR_OK;
+    s_sample_sequence = status.sample_sequence;
     mv = (uint32_t)(voltage * 1000.0f + 0.5f);
     status.voltage_mv = (uint16_t)mv;
     external = s_external ? mv > APP_POWER_EXTERNAL_MV - APP_POWER_EXTERNAL_HYSTERESIS_MV :

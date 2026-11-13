@@ -471,9 +471,11 @@ void os_svc_exit_critical(void);
 
 /** @brief 堆内存统计信息 */
 typedef struct {
-    uint32_t total;     /**< 堆总大小（字节）       */
-    uint32_t free;      /**< 当前空闲字节           */
-    uint32_t min_free;  /**< 历史最小空闲字节       */
+    uint32_t total;        /**< 堆容量（字节） */
+    uint32_t free;         /**< 当前空闲量（字节） */
+    uint32_t min_free;     /**< 启动以来最低空闲量（字节） */
+    uint32_t largest_free; /**< 当前最大空闲块字节，含分配器元数据 */
+    uint32_t free_blocks;  /**< 当前空闲块数量 */
 } os_heap_info_t;
 
 /**
@@ -521,6 +523,9 @@ typedef enum {
 typedef struct {
     const char      *name;              /**< 任务名称                       */
     uint32_t         stack_hwm;         /**< 栈高水位（字）                 */
+    uint32_t         stack_total_bytes; /**< 栈容量，含端口顶部对齐保留（字节） */
+    uint32_t         stack_free_bytes;  /**< 栈指针快照下的剩余量（字节） */
+    uint32_t         stack_min_bytes;   /**< 填充值扫描估算的最低剩余量（字节） */
     uint32_t         priority;          /**< 当前优先级                     */
     os_task_state_t  state;             /**< 任务状态                       */
     uint64_t         run_time_counter;  /**< 累计运行计数，单位由统计时基定义 */

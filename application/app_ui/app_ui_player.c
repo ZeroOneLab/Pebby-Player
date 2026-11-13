@@ -524,7 +524,7 @@ uint8_t app_player_ui_require_stopped(void)
 }
 
 /* 动态提示在 UI 任务的静态缓冲中保留，直到下一次错误提示。 */
-static char *player_error_text(int rc, const audio_reject_info_t *rejection)
+char *app_player_ui_error_text(int rc, const audio_reject_info_t *rejection)
 {
     static char text[64];
     const char *format = NULL;
@@ -571,13 +571,17 @@ static void player_file_selected(const char *path)
 {
     uint8_t favorites = wegui.menu == &m_music_favorites;
     uint32_t size;
+    app_player_failure_t failure;
+    uint32_t previous_failure = app_player_get_failure(&failure) == ERR_OK ? failure.sequence : 0u;
     int rc = favorites ? fs_svc_stat(path, &size) : ERR_OK;
 
     if (rc == ERR_OK)
         rc = favorites ? app_player_play_favorite(path) : app_player_play(path);
 
     if (rc != ERR_OK) {
-        wegui_push_message_tip(0, player_error_text(rc, NULL), PLAYER_UI_TIP_MS);
+        /* 已进入最终失败的请求交给全局提醒，避免页面与后台各弹一次。 */
+        if (app_player_get_failure(&failure) != ERR_OK || failure.sequence == previous_failure)
+            wegui_push_message_tip(0, app_player_ui_error_text(rc, NULL), PLAYER_UI_TIP_MS);
         return;
     }
     if (favorites) s_favorite_cursor = fb_get_index();
@@ -590,7 +594,7 @@ void app_player_ui_now_playing(void)
     if (!app_player_is_busy()) {
         app_player_get_snapshot(&s_view);
         wegui_push_message_tip(0, s_view.state == APP_PLAYER_ERROR ?
-                               player_error_text(s_view.error, &s_view.meta.rejection) :
+                               app_player_ui_error_text(s_view.error, &s_view.meta.rejection) :
                                (wegui.setting.language == zh_CN ? "暂无播放" : "No playback"),
                                PLAYER_UI_TIP_MS);
         return;
@@ -791,7 +795,7 @@ void app_player_ui_browser_loop(void)
     }
     if (s_error_notice) {
         wegui_push_message_tip(0, s_browser_favorites ? player_favorite_error(s_error_notice) :
-                               player_error_text(s_error_notice, &s_view.meta.rejection), PLAYER_UI_TIP_MS);
+                               app_player_ui_error_text(s_error_notice, &s_view.meta.rejection), PLAYER_UI_TIP_MS);
         s_error_notice = ERR_OK;
     }
 }
@@ -1107,7 +1111,6 @@ void app_player_ui_play_loop(void)
     if (s_view.display_flags & APP_PLAYER_DISPLAY_LYRIC) player_lyric_update();
     if (app_ui_screen_is_on()) player_update_rows();
     else s_text_ready = 0u;
-    if (s_view.state == APP_PLAYER_ERROR) s_error_notice = s_view.error;
     if (s_view.state == APP_PLAYER_ERROR || s_view.state == APP_PLAYER_COMPLETED ||
         s_view.state == APP_PLAYER_IDLE) {
         /* 先保存退出目标，页面退出回调会清除选择层状态。 */
@@ -1117,7 +1120,7 @@ void app_player_ui_play_loop(void)
         wegui_enter_menu(destination);
         if (destination != &m_music_browse &&
             destination != &m_music_favorites && s_error_notice) {
-            wegui_push_message_tip(0, player_error_text(s_error_notice, &s_view.meta.rejection), PLAYER_UI_TIP_MS);
+            wegui_push_message_tip(0, app_player_ui_error_text(s_error_notice, &s_view.meta.rejection), PLAYER_UI_TIP_MS);
             s_error_notice = ERR_OK;
         }
     }

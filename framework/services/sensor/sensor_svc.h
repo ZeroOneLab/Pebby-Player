@@ -139,6 +139,22 @@ int sensor_svc_unregister(sensor_dev_base_t *sensor);
 int sensor_svc_get_channel(sensor_dev_base_t *sensor, sensor_dev_channel_t ch, void *val);
 
 /**
+ * @brief   非阻塞读取最近一次成功采样的缓存值与序号
+ * @param   [in] sensor: 已注册的传感器
+ * @param   [in] ch: 测量通道
+ * @param   [out] val: 通道输出，类型同 get_channel
+ * @param   [out] sequence: 非零成功采样序号；相同序号表示同一份缓存
+ * @retval  ERR_OK 成功
+ * @retval  ERR_NOT_READY 尚无成功采样、最近采样失败或设备未就绪
+ * @retval  ERR_BUSY 服务锁忙，稍后重试
+ * @retval  ERR_PARAM 参数为空
+ * @retval  ERR_NOT_FOUND 传感器未注册
+ * @note    通道读取错误原样返回；持服务锁读取缓存，驱动 channel_get 不得访问总线或回调本服务。
+ */
+int sensor_svc_get_sample(sensor_dev_base_t *sensor, sensor_dev_channel_t ch,
+                          void *val, uint32_t *sequence);
+
+/**
  * @brief   获取传感器当前状态
  * @param   [in] sensor: 传感器设备指针（必须已注册）
  * @param   [out] status: 状态枚举值

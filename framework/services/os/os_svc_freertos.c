@@ -488,14 +488,22 @@ void os_svc_free(void *ptr)
  *  系统信息（调试/监控）
  * ================================================================ */
 
-/* 获取堆内存统计信息：调用 FreeRTOS 堆查询 API */
+/* 获取堆容量、余量及空闲块统计。 */
 void os_svc_get_heap_info(os_heap_info_t *info)
 {
+    HeapStats_t stats;
+
     if (!info) return;
 
+    /* 暂停任务分配，保证各字段来自同一次堆快照。 */
+    vTaskSuspendAll();
+    vPortGetHeapStats(&stats);
     info->total    = (uint32_t)configTOTAL_HEAP_SIZE;
-    info->free     = (uint32_t)xPortGetFreeHeapSize();
-    info->min_free = (uint32_t)xPortGetMinimumEverFreeHeapSize();
+    info->free     = (uint32_t)stats.xAvailableHeapSpaceInBytes;
+    info->min_free = (uint32_t)stats.xMinimumEverFreeBytesRemaining;
+    info->largest_free = (uint32_t)stats.xSizeOfLargestFreeBlockInBytes;
+    info->free_blocks = (uint32_t)stats.xNumberOfFreeBlocks;
+    (void)xTaskResumeAll();
 }
 
 /* 获取当前任务总数 */
@@ -512,7 +520,7 @@ void os_svc_get_task_list(char *buf, uint32_t buf_size)
     vTaskList(buf);
 }
 
-/* 获取结构化任务运行时快照：栈高水位 + 运行时间 */
+/* 获取任务状态、栈余量与运行计数快照。 */
 uint32_t os_svc_get_task_info_array(os_task_info_t *info, uint32_t max_count,
                                 uint64_t *total_run_time)
 {
@@ -520,6 +528,7 @@ uint32_t os_svc_get_task_info_array(os_task_info_t *info, uint32_t max_count,
     TaskStatus_t *status;
     UBaseType_t  actual_count;
     uint32_t     count;
+    TaskHandle_t current;
 
     if (!info || max_count == 0) return 0;
 
@@ -529,6 +538,9 @@ uint32_t os_svc_get_task_info_array(os_task_info_t *info, uint32_t max_count,
     status = (TaskStatus_t *)pvPortMalloc(task_count * sizeof(TaskStatus_t));
     if (!status) return 0;
 
+    /* 嵌套挂起覆盖采集和转换，避免其他任务在转换时改变栈或删除任务。 */
+    vTaskSuspendAll();
+    current = xTaskGetCurrentTaskHandle();
 #if (configGENERATE_RUN_TIME_STATS == 1)
     {
         configRUN_TIME_COUNTER_TYPE total;
@@ -545,6 +557,28 @@ uint32_t os_svc_get_task_info_array(os_task_info_t *info, uint32_t max_count,
     for (uint32_t i = 0; i < count; i++) {
         info[i].name             = status[i].pcTaskName;
         info[i].stack_hwm        = (uint32_t)status[i].usStackHighWaterMark;
+        info[i].stack_min_bytes  = info[i].stack_hwm * sizeof(StackType_t);
+        info[i].stack_total_bytes = 0u;
+        info[i].stack_free_bytes = 0u;
+#if (configRECORD_STACK_HIGH_ADDRESS == 1) && (portSTACK_GROWTH < 0)
+        {
+            uintptr_t base = (uintptr_t)status[i].pxStackBase;
+            uintptr_t end = (uintptr_t)status[i].pxEndOfStack;
+            uintptr_t sp = (uintptr_t)status[i].pxTopOfStack;
+            /* CM4F 初始栈顶向下对齐；补回顶部对齐保留，容量按端口对齐计。 */
+            uintptr_t limit = (end + sizeof(StackType_t) + portBYTE_ALIGNMENT - 1u) &
+                              ~((uintptr_t)portBYTE_ALIGNMENT - 1u);
+
+            /* 当前任务的 TCB 保存的是上次切出时的 SP，必须读取正在使用的 PSP。 */
+            if (status[i].xHandle == current) sp = (uintptr_t)__get_PSP();
+            if (limit > base && sp >= base && sp <= limit) {
+                info[i].stack_total_bytes = (uint32_t)(limit - base);
+                info[i].stack_free_bytes = (uint32_t)(sp - base);
+            }
+        }
+#else
+        (void)current;
+#endif
         info[i].priority         = (uint32_t)status[i].uxCurrentPriority;
         info[i].run_time_counter = (uint64_t)status[i].ulRunTimeCounter;
 
@@ -558,6 +592,7 @@ uint32_t os_svc_get_task_info_array(os_task_info_t *info, uint32_t max_count,
         }
     }
 
+    (void)xTaskResumeAll();
     vPortFree(status);
     return count;
 }

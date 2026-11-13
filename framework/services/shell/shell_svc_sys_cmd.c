@@ -1,9 +1,6 @@
 /**
  * @file    shell_svc_sys_cmd.c
  * @brief   系统通用 Shell 命令
- *
- * 提供任务 / 内存 / 运行时间 / 日志 / 复位等诊断命令：
- *   ps, free, uptime, reboot, log_on, log_off, log_lvl
  */
 
 #include "shell.h"
@@ -33,7 +30,7 @@ static void cmd_ps(int argc, char *argv[])
     (void)argc;
     (void)argv;
 
-    /* 覆盖当前任务数：8 个业务任务 + idle + timer */
+    /* 缓存用于相邻两次 ps 的 CPU 差分统计。 */
     #define PS_SNAP_MAX  12
     #define PS_NAME_LEN  16
 
@@ -68,22 +65,24 @@ static void cmd_ps(int argc, char *argv[])
     }
     d_total = total - s_snap_total;
 
+    shellPrint(shellGetCurrent(), "\r\nTasks: %lu   Stack: bytes\r\n",
+               (unsigned long)actual);
     shellWriteString(shellGetCurrent(),
-        "task             state   prio    stack     cpu%\r\n"
-        "---------------- -----  ----   -----   ------\r\n"
-        "X=running  R=ready  B=blocked  S=suspended  D=deleted\r\n\r\n");
+        "TASK             STATE PRI     TOTAL      FREE       MIN     CPU\r\n"
+        "---------------- ----- --- --------- --------- --------- -------\r\n");
 
     for (uint32_t i = 0u; i < actual; i++) {
         const char *ss;
         char cpu_str[8];
+        char total_str[12], free_str[12];
         uint64_t prev = 0u;
 
         switch (info[i].state) {
-        case OS_TASK_STATE_RUNNING:   ss = "X"; break;
-        case OS_TASK_STATE_READY:     ss = "R"; break;
-        case OS_TASK_STATE_BLOCKED:   ss = "B"; break;
-        case OS_TASK_STATE_SUSPENDED: ss = "S"; break;
-        case OS_TASK_STATE_DELETED:   ss = "D"; break;
+        case OS_TASK_STATE_RUNNING:   ss = "RUN"; break;
+        case OS_TASK_STATE_READY:     ss = "READY"; break;
+        case OS_TASK_STATE_BLOCKED:   ss = "WAIT"; break;
+        case OS_TASK_STATE_SUSPENDED: ss = "SUSP"; break;
+        case OS_TASK_STATE_DELETED:   ss = "DEL"; break;
         default:                     ss = "?"; break;
         }
         if (d_total == 0u) {
@@ -106,10 +105,18 @@ static void cmd_ps(int argc, char *argv[])
                 snprintf(cpu_str, sizeof(cpu_str), "%lu.%lu%%",
                          (unsigned long)(dp / 10u), (unsigned long)(dp % 10u));
         }
-        shellPrint(shellGetCurrent(), "%-16s %-5s  %4lu   %5lu   %6s\r\n",
+        if (info[i].stack_total_bytes) {
+            snprintf(total_str, sizeof(total_str), "%lu", (unsigned long)info[i].stack_total_bytes);
+            snprintf(free_str, sizeof(free_str), "%lu", (unsigned long)info[i].stack_free_bytes);
+        } else {
+            strcpy(total_str, "-");
+            strcpy(free_str, "-");
+        }
+        shellPrint(shellGetCurrent(), "%-16.16s %-5s %3lu %9s %9s %9lu %7s\r\n",
                    info[i].name, ss, (unsigned long)info[i].priority,
-                   (unsigned long)info[i].stack_hwm, cpu_str);
+                   total_str, free_str, (unsigned long)info[i].stack_min_bytes, cpu_str);
     }
+    shellWriteString(shellGetCurrent(), "\r\n");
 
     s_snap_total = total;
     s_snap_cnt = actual > PS_SNAP_MAX ? PS_SNAP_MAX : actual;
@@ -137,18 +144,18 @@ static void cmd_free(int argc, char *argv[])
     os_heap_info_t info;
     os_svc_get_heap_info(&info);
 
-    /* used = 当前已用；used% = 瞬时占用率（非峰值，峰值看 min_free） */
     uint32_t used = (info.free <= info.total) ? (info.total - info.free) : 0u;
-    double used_pct = (info.total > 0) ? ((double)used * 100.0 / (double)info.total) : 0.0;
+    double used_pct = info.total ? (double)used * 100.0 / info.total : 0.0;
 
+    shellWriteString(shellGetCurrent(),
+               "\r\n            total      used      free  min_free   largest  blocks  used%\r\n");
+    /* 表头与数据分开输出，避免超过 shellPrint 的 128B 格式化缓冲。 */
     shellPrint(shellGetCurrent(),
-               "            total     used     free  min_free  used%%\r\n"
-               "heap:    %7.1fK %7.1fK %7.1fK  %7.1fK %5.1f%%\r\n",
-               (double)info.total / 1024.0,
-               (double)used / 1024.0,
-               (double)info.free / 1024.0,
-               (double)info.min_free / 1024.0,
-               used_pct);
+               "heap:   %8.2fK %8.2fK %8.2fK %8.2fK %8.2fK %7lu %5.1f%%\r\n\r\n",
+               (double)info.total / 1024.0, (double)used / 1024.0,
+               (double)info.free / 1024.0, (double)info.min_free / 1024.0,
+               (double)info.largest_free / 1024.0,
+               (unsigned long)info.free_blocks, used_pct);
 }
 
 SHELL_EXPORT_CMD(SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_FUNC) |

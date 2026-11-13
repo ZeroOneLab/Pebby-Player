@@ -1,12 +1,13 @@
 /**
  * @file    app_settings_ui.h
- * @brief   UI 参数组的可持久化界面设置与游戏方向
+ * @brief   UI 参数组的可持久化界面、事件亮屏与游戏方向设置
  *
  * 本组参数绑定 UI 实际使用的变量（wegui.setting / 复选框数据源），
  * 由 UI 在自身初始化时机（lcd_wegui_init 之后）注册并加载。
  *
  * 存储键：sys.language / sys.brightness / sys.screen_fps / sys.ui_fps /
- *         sys.dim_min / sys.off_min / sys.menu_loop / game.tetris.dir
+ *         sys.dim_min / sys.off_min / sys.menu_loop / game.tetris.dir /
+ *         sys.wake_low / sys.wake_ext / sys.wake_play / sys.wake_sd
  */
 
 #ifndef APP_SETTINGS_UI_H
@@ -27,6 +28,10 @@ typedef enum {
     APP_SETTING_OFF_MINUTES,       /**< 熄屏时间：0~60 分钟，0=不熄屏 */
     APP_SETTING_MENU_LOOP,         /**< 菜单循环：0=边界停止，1=首尾循环 */
     APP_SETTING_TETRIS_DIRECTION,  /**< 方块竖握方向：0=屏幕在左，1=屏幕在右 */
+    APP_SETTING_WAKE_LOW,          /**< 固定 20% 低电提醒开关 */
+    APP_SETTING_WAKE_EXTERNAL,     /**< 外部供电接入亮屏 */
+    APP_SETTING_WAKE_PLAYER,       /**< 最终播放失败亮屏 */
+    APP_SETTING_WAKE_SD,           /**< SD 卡插拔亮屏 */
     APP_SETTING_COUNT,             /**< 参数项数量（哨兵，勿作为 ID 使用） */
 } app_setting_id_t;
 

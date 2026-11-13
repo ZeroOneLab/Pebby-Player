@@ -20,6 +20,7 @@ typedef struct {
     uint8_t percent;           /**< 电池估算百分比 0~100，外供时为 0 且无电量语义 */
     uint8_t low_voltage;       /**< 电池电压低于放电曲线下限，0=否，1=是 */
     uint16_t voltage_mv;       /**< 最近有效 SYS 采样还原值，mV，未做电量估算的 IIR 滤波 */
+    uint32_t sample_sequence;  /**< 非零成功采样序号，相同序号表示同一份采样 */
 } app_power_status_t;
 
 /**

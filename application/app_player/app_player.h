@@ -31,7 +31,7 @@ typedef enum {
     APP_PLAYER_MODE_DIRECTORY_LOOP = 0, /**< 当前目录首尾循环 */
     APP_PLAYER_MODE_SEQUENCE,           /**< 当前目录顺序播放，末曲后停止 */
     APP_PLAYER_MODE_SINGLE_LOOP,        /**< 单曲循环，手动仍可切歌 */
-    APP_PLAYER_MODE_RANDOM,             /**< 随机起点向后查找，无播放历史 */
+    APP_PLAYER_MODE_RANDOM,             /**< 下一曲随机；上一曲回取最多三首运行期历史 */
     APP_PLAYER_MODE_COUNT
 } app_player_mode_t;
 
@@ -64,6 +64,23 @@ typedef struct {
     int16_t lyric_offset_ms;               /**< 用户歌词偏移（ms，正=提前） */
     int error;                            /**< 播放错误码 */
 } app_player_snapshot_t;
+
+typedef struct {
+    uint32_t sequence;             /**< 最终失败序号，区分重复的同一错误码 */
+    int error;                     /**< 最终播放错误 */
+    audio_reject_info_t rejection; /**< 格式拒绝详情 */
+} app_player_failure_t;
+
+/**
+ * @brief   非阻塞读取当前最终失败，用于前后台统一提醒
+ * @param   [out] failure: 失败详情，只在 ERR_OK 时写入
+ * @retval  ERR_OK 当前会话最终失败
+ * @retval  ERR_EMPTY 当前没有最终失败
+ * @retval  ERR_BUSY 快照锁忙
+ * @retval  ERR_PARAM 输出为空
+ * @retval  ERR_NOT_READY 播放器尚未初始化
+ */
+int app_player_get_failure(app_player_failure_t *failure);
 
 typedef struct {
     uint16_t minutes;     /**< 剩余分钟，向上取整；尚未播放时为设定时长 */

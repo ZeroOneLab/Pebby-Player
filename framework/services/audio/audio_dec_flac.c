@@ -44,7 +44,7 @@ typedef struct {
     uint32_t core_bytes;                /**< 核心申请字节数，不含分配器开销 */
     uint32_t allocation_bytes;          /**< 上下文与 PCM 申请字节数，不含分配器开销 */
     uint32_t pcm_frames;                /**< 单块输出容量（每声道采样数） */
-    uint8_t *read_cache;                /**< 24-bit 源预读区，位于 PCM 双缓冲之后 */
+    uint8_t *read_cache;                /**< 核心就绪后另行申请的可选预读区 */
     uint32_t read_cache_used;           /**< 预读区已消费字节数 */
     uint32_t read_cache_size;           /**< 预读区有效字节数；seek 后清零 */
     uint32_t worst_decode_ms;           /**< 最慢一次解码调用耗时，包含读取（ms） */
@@ -377,6 +377,18 @@ static uint32_t flac_heap_cost(uint32_t bytes)
     return (bytes + 8u + 7u) & ~7u;
 }
 
+/* 记录清理前的申请参数和堆快照。 */
+static void flac_allocation_failed(const char *stage, const char *reason,
+                                   uint32_t bytes, const os_heap_info_t *heap)
+{
+    LOG_E("alloc %s: %s, request=%lu B, cost=%lu B, reserve=%lu B",
+          stage, reason, (unsigned long)bytes, (unsigned long)flac_heap_cost(bytes),
+          (unsigned long)FLAC_HEAP_RESERVE);
+    LOG_E("heap: free=%lu B, largest=%lu B, min=%lu B, blocks=%lu",
+          (unsigned long)heap->free, (unsigned long)heap->largest_free,
+          (unsigned long)heap->min_free, (unsigned long)heap->free_blocks);
+}
+
 /* 核心只允许打开时的一次申请；同时检查会话上限与系统空闲堆。 */
 static void *flac_alloc(size_t bytes, void *ud)
 {
@@ -385,20 +397,29 @@ static void *flac_alloc(size_t bytes, void *ud)
     uint32_t cost;
     if (ctx->allocation_locked || ctx->core || bytes > FLAC_HEAP_BUDGET) {
         ctx->error = ERR_NOT_SUPPORT;
+        os_svc_get_heap_info(&heap);
+        flac_allocation_failed("core", "locked or oversized", (uint32_t)bytes, &heap);
         return NULL;
     }
     cost = flac_heap_cost((uint32_t)bytes);
     if (cost + flac_heap_cost(ctx->allocation_bytes) > FLAC_HEAP_BUDGET) {
         ctx->error = ERR_NOT_SUPPORT;
+        os_svc_get_heap_info(&heap);
+        flac_allocation_failed("core", "session budget", (uint32_t)bytes, &heap);
         return NULL;
     }
     os_svc_get_heap_info(&heap);
     if (heap.free < cost + FLAC_HEAP_RESERVE) {
         ctx->error = ERR_NO_MEM;
+        flac_allocation_failed("core", "reserve", (uint32_t)bytes, &heap);
         return NULL;
     }
     ctx->core = os_svc_malloc(bytes);
-    if (!ctx->core) ctx->error = ERR_NO_MEM;
+    if (!ctx->core) {
+        ctx->error = ERR_NO_MEM;
+        os_svc_get_heap_info(&heap);
+        flac_allocation_failed("core", "allocator", (uint32_t)bytes, &heap);
+    }
     else ctx->core_bytes = (uint32_t)bytes;
     return ctx->core;
 }
@@ -440,13 +461,20 @@ static void *flac_init(const audio_meta_t *info)
         }
     }
 
-    /* 两块输出均为 16 位双声道；上下文尾部按 8 字节对齐。 */
+    /* 上下文后紧接两块 16 位双声道 PCM，起点按 8 字节对齐。 */
     header_bytes = ((uint32_t)sizeof(*ctx) + 7u) & ~7u;
-    bytes = header_bytes + frames * 8u + read_ahead;
+    bytes = header_bytes + frames * 8u;
     os_svc_get_heap_info(&heap);
-    if (heap.free < flac_heap_cost(bytes) + FLAC_HEAP_RESERVE) return NULL;
+    if (heap.free < flac_heap_cost(bytes) + FLAC_HEAP_RESERVE) {
+        flac_allocation_failed("pcm", "reserve", bytes, &heap);
+        return NULL;
+    }
     ctx = (flac_ctx_t *)os_svc_malloc(bytes);
-    if (!ctx) return NULL;
+    if (!ctx) {
+        os_svc_get_heap_info(&heap);
+        flac_allocation_failed("pcm", "allocator", bytes, &heap);
+        return NULL;
+    }
     memset(ctx, 0, sizeof(*ctx));
     ctx->source = s_pending;
     ctx->allocation_bytes = bytes;
@@ -454,12 +482,12 @@ static void *flac_init(const audio_meta_t *info)
     ctx->prefetch_enabled = prefetch_enabled;
     ctx->pcm[0] = (int16_t *)((uint8_t *)ctx + header_bytes);
     ctx->pcm[1] = ctx->pcm[0] + frames * 2u;
-    if (read_ahead) ctx->read_cache = (uint8_t *)(ctx->pcm[1] + frames * 2u);
     alloc.pUserData = ctx;
     alloc.onMalloc = flac_alloc;
     alloc.onRealloc = NULL;
     alloc.onFree = flac_free;
     if (!flac_input_seek(ctx, 0, DRFLAC_SEEK_SET)) {
+        LOG_E("initial source seek failed (%d)", ctx->error);
         os_svc_free(ctx);
         return NULL;
     }
@@ -472,9 +500,26 @@ static void *flac_init(const audio_meta_t *info)
     }
     /* 实际帧超过声明块长时拒绝扩容，防止播放中突破堆预算。 */
     ctx->allocation_locked = 1u;
+    /* 预读可降级，须在必需的大块分配完成后申请。 */
+    if (read_ahead) {
+        uint32_t cost = flac_heap_cost(read_ahead);
+
+        os_svc_get_heap_info(&heap);
+        if (flac_heap_cost(bytes) + flac_heap_cost(ctx->core_bytes) + cost <= FLAC_HEAP_BUDGET &&
+            heap.free >= cost + FLAC_HEAP_RESERVE && heap.largest_free >= cost)
+            ctx->read_cache = os_svc_malloc(read_ahead);
+        if (!ctx->read_cache) {
+            os_svc_get_heap_info(&heap);
+            LOG_W("read-ahead disabled: request=%lu B, free=%lu B, largest=%lu B, min=%lu B",
+                  (unsigned long)read_ahead, (unsigned long)heap.free,
+                  (unsigned long)heap.largest_free, (unsigned long)heap.min_free);
+            read_ahead = 0u;
+        }
+    }
     os_svc_get_heap_info(&heap);
     LOG_I("dr_flac heap %lu B, free %lu B, PCM 2x%lu frames (%lu ms), read-ahead %lu B, prefetch %u",
-          (unsigned long)(flac_heap_cost(ctx->allocation_bytes) + flac_heap_cost(ctx->core_bytes)),
+          (unsigned long)(flac_heap_cost(ctx->allocation_bytes) + flac_heap_cost(ctx->core_bytes) +
+                          (read_ahead ? flac_heap_cost(read_ahead) : 0u)),
           (unsigned long)heap.free, (unsigned long)frames,
           (unsigned long)(frames * 1000u / info->sample_rate), (unsigned long)read_ahead,
           prefetch_enabled);
@@ -560,6 +605,7 @@ static void flac_deinit(void *ctx_)
                           1000u / ctx->decoder->sampleRate),
           (unsigned long)ctx->late_decodes);
     drflac_close(ctx->decoder);
+    os_svc_free(ctx->read_cache);
     os_svc_free(ctx);
 }
 

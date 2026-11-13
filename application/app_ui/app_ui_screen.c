@@ -1,12 +1,25 @@
 /**
  * @file    app_ui_screen.c
- * @brief   屏幕空闲状态、熄屏预提示和按键唤醒
+ * @brief   屏幕空闲状态、熄屏预提示、按键与事件唤醒
  */
 
 #include "app_ui_screen.h"
 
 #include "app_config.h"
 #include "app_ui_system.h"
+#include "app_ui_menu.h"
+#include "app_settings_ui.h"
+#include "error_code.h"
+#if APP_POWER_EN
+#include "app_power.h"
+#endif
+#if APP_SD0_DEV_EN
+#include "fs_vol_svc.h"
+#endif
+#if APP_PLAYER_EN
+#include "app_player.h"
+#include "app_ui_player.h"
+#endif
 #include "lcd_driver.h"
 #include "lcd_wegui_driver.h"
 #include "os_svc.h"
@@ -17,6 +30,21 @@
 
 #define SCREEN_NOTICE_MS       5000u /**< 自动熄屏前的提示窗口，毫秒 */
 #define SCREEN_NOTICE_LATE_MS  100u   /**< 固定 5 秒文案允许的起点延迟，毫秒 */
+#define SCREEN_EVENT_POLL_MS   100u
+#define SCREEN_SD_DEBOUNCE_MS  300u
+#define SCREEN_EVENT_TIP_MS    3000u
+#define SCREEN_LOW_SAMPLES     3u
+#define SCREEN_LOW_PERCENT     20u
+#define SCREEN_LOW_RECOVER_PERCENT 25u
+#define SCREEN_EVENT_LOW       0x01u
+#define SCREEN_EVENT_EXTERNAL  0x02u
+#define SCREEN_EVENT_SD        0x04u
+#define SCREEN_EVENT_PLAYER    0x08u
+
+uint8_t g_app_screen_wake_low = APP_UI_WAKE_LOW_DEFAULT;
+uint8_t g_app_screen_wake_external = APP_UI_WAKE_EXTERNAL_DEFAULT;
+uint8_t g_app_screen_wake_player = APP_UI_WAKE_PLAYER_DEFAULT;
+uint8_t g_app_screen_wake_sd = APP_UI_WAKE_SD_DEFAULT;
 
 typedef enum {
     SCREEN_ACTIVE = 0,
@@ -30,6 +58,34 @@ static uint32_t s_last_input_ms;
 /* 保留按住边沿，防止触发手动熄屏的同一次按住再次唤醒。 */
 static uint8_t s_prev_any;
 static uint8_t s_notice_late;
+static uint8_t s_event_pending;
+static char *s_event_text; /**< 常量文本或 UI 错误缓冲；原消息退出后才准备下一条 */
+static uint32_t s_event_poll_ms;
+static uint8_t s_event_poll_started;
+#if APP_POWER_EN
+static uint32_t s_power_sequence;
+static uint8_t s_supply_known, s_external;
+static uint8_t s_low_enabled, s_low_count, s_low_latched;
+#endif
+#if APP_SD0_DEV_EN
+static uint8_t s_sd_known, s_sd_present, s_sd_candidate, s_sd_ready;
+static uint32_t s_sd_candidate_ms;
+#endif
+#if APP_PLAYER_EN
+static uint32_t s_failure_sequence;
+#endif
+
+/* 保存低电提醒开关。 */
+void app_ui_screen_save_wake_low(void) { app_settings_ui_save(APP_SETTING_WAKE_LOW); }
+
+/* 保存外部供电亮屏开关。 */
+void app_ui_screen_save_wake_external(void) { app_settings_ui_save(APP_SETTING_WAKE_EXTERNAL); }
+
+/* 保存播放失败亮屏开关。 */
+void app_ui_screen_save_wake_player(void) { app_settings_ui_save(APP_SETTING_WAKE_PLAYER); }
+
+/* 保存 SD 卡插拔亮屏开关。 */
+void app_ui_screen_save_wake_sd(void) { app_settings_ui_save(APP_SETTING_WAKE_SD); }
 
 /* 叠加预提示，保留原消息和滑条的内容、编辑值及回调。 */
 static uint8_t screen_draw_notice(void)
@@ -125,6 +181,14 @@ static uint8_t screen_input_gate(uint8_t any_pressed)
 
     if (any_pressed) s_last_input_ms = now_ms;
     s_prev_any = any_pressed ? 1u : 0u;
+    /* 新事件提示支持五键关闭，关闭动作不继续派发到滑条、菜单或游戏。 */
+    if (any_pressed && wegui.tip.state != FREE && wegui.tip.state != EXITING &&
+        wegui.tip.type == message && wegui.tip.string == s_event_text) {
+        wegui.tip.state = EXITING;
+        wegui.redraw = 1u;
+        app_ui_screen_tick(now_ms);
+        return 1u;
+    }
     /* 先记录本轮按键活动，再判断截止时间，避免临界点先熄再亮。 */
     app_ui_screen_tick(now_ms);
     return 0u;
@@ -137,6 +201,19 @@ void app_ui_screen_init(void)
     s_last_input_ms = os_svc_get_tick_ms();
     s_prev_any = 0u;
     s_notice_late = 0u;
+    s_event_pending = 0u;
+    s_event_poll_started = 0u;
+#if APP_POWER_EN
+    s_power_sequence = 0u;
+    s_supply_known = s_external = s_low_count = s_low_latched = 0u;
+    s_low_enabled = g_app_screen_wake_low;
+#endif
+#if APP_SD0_DEV_EN
+    s_sd_known = 0u;
+#endif
+#if APP_PLAYER_EN
+    s_failure_sequence = 0u;
+#endif
     wegui.draw_overlay = screen_draw_notice;
     wegui_set_input_gate(screen_input_gate);
 }
@@ -157,6 +234,168 @@ uint8_t app_ui_screen_is_obscured(void)
 void app_ui_screen_off_now(void)
 {
     if (s_state != SCREEN_OFF) screen_off();
+}
+
+/* 事件只重置一次空闲起点；与按键恢复共用显示状态，不合成按键事件。 */
+static void screen_event_wake(uint32_t now_ms)
+{
+    if (s_state != SCREEN_ACTIVE) wegui_wait_key_release();
+    s_last_input_ms = now_ms;
+    screen_restore();
+}
+
+#if APP_POWER_EN
+static uint8_t screen_power_events(void)
+{
+    app_power_status_t power;
+    uint8_t wake = 0u;
+    if (s_low_enabled != g_app_screen_wake_low) {
+        s_low_enabled = g_app_screen_wake_low;
+        s_low_count = s_low_latched = 0u;
+        s_event_pending &= (uint8_t)~SCREEN_EVENT_LOW;
+    }
+    if (app_power_get_status(&power) != ERR_OK) {
+        s_low_count = 0u;
+        s_event_pending &= (uint8_t)~SCREEN_EVENT_LOW;
+        return 0u;
+    }
+    if (power.sample_sequence == s_power_sequence) return 0u;
+    s_power_sequence = power.sample_sequence;
+    if (power.supply == APP_POWER_SUPPLY_EXTERNAL) {
+        if (s_supply_known && !s_external) {
+            s_event_pending |= SCREEN_EVENT_EXTERNAL;
+            wake = g_app_screen_wake_external;
+        }
+        s_external = 1u;
+        s_low_count = s_low_latched = 0u;
+        s_event_pending &= (uint8_t)~SCREEN_EVENT_LOW;
+    } else {
+        s_external = 0u;
+        s_event_pending &= (uint8_t)~SCREEN_EVENT_EXTERNAL;
+        if (!g_app_screen_wake_low || power.percent > SCREEN_LOW_PERCENT) {
+            s_low_count = 0u;
+            s_event_pending &= (uint8_t)~SCREEN_EVENT_LOW;
+            if (power.percent >= SCREEN_LOW_RECOVER_PERCENT) s_low_latched = 0u;
+        } else if (!s_low_latched && ++s_low_count >= SCREEN_LOW_SAMPLES) {
+            s_low_latched = 1u;
+            s_event_pending |= SCREEN_EVENT_LOW;
+            wake = 1u;
+        }
+    }
+    s_supply_known = 1u;
+    return wake;
+}
+#endif
+
+#if APP_SD0_DEV_EN
+static uint8_t screen_sd_events(uint32_t now_ms)
+{
+    uint8_t present, ready;
+
+    /* 查询实际在位，卷暂停/恢复或重挂载不会被当作物理插拔。 */
+    if (fs_vol_svc_get_state(APP_SD0_DRIVE, &present, &ready) != ERR_OK) return 0u;
+    s_sd_ready = ready;
+    if (!s_sd_known) {
+        s_sd_present = s_sd_candidate = present;
+        s_sd_known = 1u;
+    }
+    if (present != s_sd_candidate) {
+        s_sd_candidate = present;
+        s_sd_candidate_ms = now_ms;
+    }
+    if (present == s_sd_present ||
+        (uint32_t)(now_ms - s_sd_candidate_ms) < SCREEN_SD_DEBOUNCE_MS) return 0u;
+    s_sd_present = present;
+    s_event_pending |= SCREEN_EVENT_SD;
+    return g_app_screen_wake_sd;
+}
+#endif
+
+#if APP_PLAYER_EN
+static uint8_t screen_player_events(void)
+{
+    app_player_failure_t failure;
+    int rc = app_player_get_failure(&failure);
+
+    if (rc == ERR_BUSY) return 0u;
+    if (rc != ERR_OK) {
+        s_event_pending &= (uint8_t)~SCREEN_EVENT_PLAYER;
+        return 0u;
+    }
+#if APP_SD0_DEV_EN
+    /* 拔卡引起的播放中断由 SD 提示承接，避免同一次动作出现两条通知。 */
+    if (s_sd_known && !s_sd_candidate &&
+        (failure.error == ERR_NOT_READY || failure.error == ERR_IO)) {
+        uint8_t changed = s_failure_sequence != failure.sequence;
+
+        s_failure_sequence = failure.sequence;
+        s_event_pending &= (uint8_t)~SCREEN_EVENT_PLAYER;
+        return changed && g_app_screen_wake_player && !g_app_screen_wake_sd;
+    }
+#endif
+    if (failure.sequence == s_failure_sequence) return 0u;
+    s_failure_sequence = failure.sequence;
+    s_event_pending |= SCREEN_EVENT_PLAYER;
+    return g_app_screen_wake_player;
+}
+#endif
+
+/* 轮询只保存少量待显示标志，既有消息/滑条/确认页继续持有自己的内容。 */
+void app_ui_screen_events_poll(uint32_t now_ms)
+{
+    uint8_t wake = 0u;
+    char *text = NULL;
+    uint8_t event = 0u;
+    uint8_t chinese = wegui.setting.language == zh_CN;
+
+#if APP_POWER_EN
+    wake |= screen_power_events();
+#endif
+    if (!s_event_poll_started ||
+        (uint32_t)(now_ms - s_event_poll_ms) >= SCREEN_EVENT_POLL_MS) {
+        s_event_poll_started = 1u;
+        s_event_poll_ms = now_ms;
+#if APP_SD0_DEV_EN
+        wake |= screen_sd_events(now_ms);
+#endif
+#if APP_PLAYER_EN
+        wake |= screen_player_events();
+#endif
+    }
+    if (wake) screen_event_wake(now_ms);
+    if (s_state != SCREEN_ACTIVE || s_prev_any || wegui.tip.state != FREE || !wegui.menu)
+        return;
+    if (wegui.menu == &m_sys_factory_reset || wegui.menu == &m_sys_reboot ||
+        wegui.menu == &m_game_sokoban_clear) return;
+#if APP_PLAYER_EN
+    if (s_event_pending & SCREEN_EVENT_PLAYER) {
+        app_player_failure_t failure;
+
+        if (app_player_get_failure(&failure) != ERR_OK) return;
+        text = app_player_ui_error_text(failure.error, &failure.rejection);
+        event = SCREEN_EVENT_PLAYER;
+    }
+#endif
+#if APP_SD0_DEV_EN
+    if (!text && (s_event_pending & SCREEN_EVENT_SD)) {
+        text = s_sd_present ? (s_sd_ready ? (chinese ? "SD卡已就绪" : "SD ready") :
+               (chinese ? "SD卡已插入\n本地未就绪" : "SD inserted\nLocal not ready")) :
+               (chinese ? "SD卡已移除" : "SD removed");
+        event = SCREEN_EVENT_SD;
+    }
+#endif
+    if (!text && (s_event_pending & SCREEN_EVENT_EXTERNAL)) {
+        text = chinese ? "外部供电" : "External power";
+        event = SCREEN_EVENT_EXTERNAL;
+    }
+    if (!text && (s_event_pending & SCREEN_EVENT_LOW)) {
+        text = chinese ? "电量低\n请及时充电" : "Low battery\nPlease charge";
+        event = SCREEN_EVENT_LOW;
+    }
+    if (!text) return;
+    s_event_text = text;
+    s_event_pending &= (uint8_t)~event;
+    wegui_push_message_tip(0, s_event_text, SCREEN_EVENT_TIP_MS);
 }
 
 /* 在本轮按键活动更新后，按 OS 空闲时间推进暗屏、预提示和熄屏。 */

@@ -9,6 +9,7 @@
 
 #include "app_config.h"
 #include "app_ui_menu.h"
+#include "app_ui.h"
 #include "app_ui_screen.h"
 #include "error_code.h"
 #include "lcd_driver.h"
@@ -219,7 +220,7 @@ typedef struct {
     uint8_t progress_dirty;
 } sokoban_ui_t;
 
-typedef char sokoban_state_fits_budget[(sizeof(sokoban_ui_t) <= 512u) ? 1 : -1];
+typedef char sokoban_state_fits_budget[(sizeof(sokoban_ui_t) <= APP_UI_GAME_BYTES) ? 1 : -1];
 static sokoban_ui_t *s_sokoban;
 
 #if APP_STORAGE_PARAM_EN
@@ -380,8 +381,8 @@ static void sokoban_undo(void)
 
 static uint8_t sokoban_open(void)
 {
-    s_sokoban = os_svc_malloc(sizeof(*s_sokoban));
-    if (!s_sokoban) { LOG_W("page state allocation failed"); return 0u; }
+    s_sokoban = app_ui_game_acquire(sizeof(*s_sokoban));
+    if (!s_sokoban) { LOG_W("game workspace unavailable"); return 0u; }
     memset(s_sokoban, 0, sizeof(*s_sokoban));
     s_sokoban->record_error = sokoban_load();
     if (s_sokoban->record_error != ERR_OK)
@@ -408,11 +409,11 @@ void app_sokoban_ui_clear_begin(void)
     if (sokoban_open()) s_sokoban->state = SOKOBAN_CLEAR;
 }
 
-/* 页面退出时提交变化的选关位置，然后归还内存。 */
+/* 保存变化的选关位置并归还游戏区。 */
 void app_sokoban_ui_quit(void)
 {
     if (s_sokoban) sokoban_flush();
-    os_svc_free(s_sokoban);
+    app_ui_game_release(s_sokoban);
     s_sokoban = NULL;
     lcd_clear_gram();
 }
