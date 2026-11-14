@@ -56,6 +56,7 @@ static os_mutex_handle_t s_file_mutex;  /**< 文件、目录操作与卸载互�
 static fs_vol_t          *s_dir_vol;        /**< 当前打开目录所属的卷      */
 static fs_fd_entry_t      s_fds[FS_MAX_OPEN_FILES];  /**< 全局 fd 表    */
 static uint32_t s_generation;
+static uint32_t s_revision; /**< 在文件系统锁内更新，供只读缓存判定失效 */
 
 /* ================================================================
  *  FRESULT → err_code_t 翻译
@@ -203,6 +204,7 @@ fs_vol_t *fs_svc_mount(const char *drive)
     vol->mounted = 1;
     if (++s_generation == 0u) ++s_generation;
     vol->generation = s_generation;
+    ++s_revision;
 
     /* 链入全局链表 */
     vol->next  = s_vol_list;
@@ -346,23 +348,28 @@ int fs_svc_open(const char *path, uint8_t mode, uint8_t *fd_out)
         return fr_to_err(fr);
     }
 
+    if (mode & (FS_MODE_CREATE | FS_MODE_APPEND)) ++s_revision;
     *fd_out = (uint8_t)fd_idx;
     os_svc_mutex_unlock(s_file_mutex);
     return ERR_OK;
 }
 
-int fs_svc_read(uint8_t fd, void *buf, uint32_t size, uint32_t *br)
+/* 计时在取得锁后结束，磁盘 I/O 耗时不计入。 */
+int fs_svc_read_timed(uint8_t fd, void *buf, uint32_t size, uint32_t *br, uint32_t *wait_ms)
 {
     FRESULT fr;
     UINT actual = 0;
     FIL *fil;
+    uint32_t start;
 
     if (!buf) {
         return ERR_PARAM;
     }
 
     if (!s_file_mutex) return ERR_NOT_READY;
+    if (wait_ms) start = os_svc_get_tick_ms();
     if (os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
+    if (wait_ms) *wait_ms = os_svc_get_tick_ms() - start;
     fil = fd_get(fd);
     if (!fil) {
         os_svc_mutex_unlock(s_file_mutex);
@@ -382,8 +389,15 @@ int fs_svc_read(uint8_t fd, void *buf, uint32_t size, uint32_t *br)
     return fr_to_err(fr);
 }
 
-/* One short read-only transaction cannot outlive unmount or close a recycled fd. */
-int fs_svc_read_spans(const char *path, const fs_read_span_t *spans, uint32_t count)
+/* 常规读取走相同的锁和读取路径。 */
+int fs_svc_read(uint8_t fd, void *buf, uint32_t size, uint32_t *br)
+{
+    return fs_svc_read_timed(fd, buf, size, br, NULL);
+}
+
+/* 在同一把锁内核对版本并读完各区域，避免跨次挂载读取。 */
+int fs_svc_read_spans(const char *path, uint32_t revision,
+                     const fs_read_span_t *spans, uint32_t count, uint32_t *size)
 {
     fs_vol_t *vol;
     FIL *file;
@@ -405,11 +419,12 @@ int fs_svc_read_spans(const char *path, const fs_read_span_t *spans, uint32_t co
         return ERR_BUSY;
     }
     vol = vol_from_path(path);
-    if (!vol || !vol->mounted) {
+    if (!vol || !vol->mounted || revision != s_revision) {
         rc = ERR_NOT_READY;
     } else {
         fr = f_open(file, path, FA_READ);
         if (fr == FR_OK) {
+            if (size) *size = (uint32_t)f_size(file);
             for (i = 0; i < count; i++) {
                 if (spans[i].offset + spans[i].size > f_size(file)) {
                     fr = FR_DISK_ERR;
@@ -448,6 +463,23 @@ int fs_svc_get_generation(const char *path, uint32_t *generation)
     return rc;
 }
 
+/* 持锁确认卷可用后读取缓存版本。 */
+int fs_svc_get_revision(const char *path, uint32_t *revision)
+{
+    fs_vol_t *vol;
+    int rc;
+
+    if (!path || !revision) return ERR_PARAM;
+    if (!s_file_mutex) return ERR_NOT_READY;
+    rc = os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER);
+    if (rc != ERR_OK) return rc;
+    vol = vol_from_path(path);
+    rc = vol && vol->mounted ? ERR_OK : ERR_NOT_READY;
+    if (rc == ERR_OK) *revision = s_revision;
+    os_svc_mutex_unlock(s_file_mutex);
+    return rc;
+}
+
 /* 单次短事务共享一个临时 FIL；先核对挂载编号再打开，避免请求落到新卡。 */
 static int fs_access_at(const char *path, uint32_t generation, uint32_t offset,
                         void *buffer, uint32_t size, uint32_t *actual,
@@ -473,6 +505,7 @@ static int fs_access_at(const char *path, uint32_t generation, uint32_t offset,
     } else {
         fr = f_open(file, path, writing ? (FA_WRITE | FA_OPEN_ALWAYS) : FA_READ);
         if (fr == FR_OK) {
+            if (writing) ++s_revision;
             if (offset > f_size(file)) {
                 fr = writing ? FR_INVALID_PARAMETER : FR_OK;
             } else {
@@ -531,6 +564,7 @@ int fs_svc_write(uint8_t fd, const void *buf, uint32_t size, uint32_t *bw)
     }
 
     fr = f_write(fil, buf, (UINT)size, &actual);
+    if (actual) ++s_revision;
     if (bw) {
         *bw = (uint32_t)actual;
     }
@@ -659,6 +693,7 @@ int fs_svc_delete(const char *path)
     if (os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
     vol = vol_from_path(path);
     fr = vol && vol->mounted ? f_unlink(path) : FR_NOT_READY;
+    if (fr == FR_OK) ++s_revision;
     os_svc_mutex_unlock(s_file_mutex);
     return fr_to_err(fr);
 }
@@ -673,6 +708,7 @@ int fs_svc_rename(const char *old_path, const char *new_path)
     if (os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
     vol = vol_from_path(old_path);
     fr = vol && vol->mounted ? f_rename(old_path, new_path) : FR_NOT_READY;
+    if (fr == FR_OK) ++s_revision;
     os_svc_mutex_unlock(s_file_mutex);
     return fr_to_err(fr);
 }
@@ -693,6 +729,7 @@ int fs_svc_mkdir(const char *path, uint32_t generation)
         rc = ERR_NOT_READY;
     } else {
         fr = f_mkdir(path);
+        if (fr == FR_OK) ++s_revision;
         if (fr == FR_EXIST) {
             DIR dir;
 

@@ -109,12 +109,27 @@ int fs_svc_open(const char *path, uint8_t mode, uint8_t *fd_out);
  * @param   [out] buf:   读取缓冲区
  * @param   [in]  size:  期望读取字节数
  * @param   [out] br:    实际读取字节数（可为 NULL）
- * @retval  ERR_OK            读取成功（br >= 0）
+ * @retval  ERR_OK            读取成功，允许 EOF 短读
  * @retval  ERR_PARAM         buf 为 NULL 或 fd 无效
  * @retval  ERR_NOT_READY     文件系统未初始化
  * @retval  ERR_IO            磁盘 I/O 错误
  */
 int fs_svc_read(uint8_t fd, void *buf, uint32_t size, uint32_t *br);
+
+/**
+ * @brief   读取文件并测量取得文件系统锁的等待时间
+ * @param   [in] fd: 文件描述符
+ * @param   [out] buf: 读取缓冲区
+ * @param   [in] size: 期望读取字节数
+ * @param   [out] br: 实际读取字节数，可为 NULL
+ * @param   [out] wait_ms: 取得锁后写入等待时间（ms），可为 NULL
+ * @retval  ERR_OK 读取成功，允许 EOF 短读
+ * @retval  ERR_PARAM 缓冲区或文件描述符无效
+ * @retval  ERR_NOT_READY 文件系统未初始化
+ * @retval  ERR_BUSY 未取得文件系统锁
+ * @retval  其他 ERR_* 文件读取失败
+ */
+int fs_svc_read_timed(uint8_t fd, void *buf, uint32_t size, uint32_t *br, uint32_t *wait_ms);
 
 /** @brief 只读文件中需要完整读取的一个区域。 */
 typedef struct {
@@ -126,19 +141,21 @@ typedef struct {
 /**
  * @brief   读取多个文件区域后关闭文件，整个过程与卷卸载互斥
  * @param   [in] path: 完整文件路径
+ * @param   [in] revision: fs_svc_get_revision 返回的版本
  * @param   [in] spans: 调用方持有的区域数组及目标缓冲区，返回前必须有效
  * @param   [in] count: 区域数，不可为零
+ * @param   [out] size: 文件总字节数，可为 NULL
  * @retval  ERR_OK 所有区域均完整读取
  * @retval  ERR_PARAM 区域参数无效
  * @retval  ERR_NO_MEM 临时文件对象分配失败
- * @retval  ERR_NOT_READY 文件系统或卷不可用
+ * @retval  ERR_NOT_READY 文件系统或卷不可用，或版本已变化
  * @retval  ERR_IO 文件长度不足或未读满
  * @retval  其他 ERR_* 文件操作失败
- * @note    不占用公共文件描述符。操作期间持有文件互斥锁，调用方应限制每批
- *          区域数；不得在目录遍历回调、绘制回调或中断中调用。失败时所有输出
- *          均不可使用，不能使用已经读出的部分数据。
+ * @note    不占用公共文件描述符。整批共享文件系统锁，调用方应限制区域数。
+ *          不得在目录遍历回调、绘制回调或中断中调用。仅在成功后使用输出。
  */
-int fs_svc_read_spans(const char *path, const fs_read_span_t *spans, uint32_t count);
+int fs_svc_read_spans(const char *path, uint32_t revision,
+                     const fs_read_span_t *spans, uint32_t count, uint32_t *size);
 
 /**
  * @brief   查询本次挂载的编号，重新挂载后编号改变
@@ -147,6 +164,18 @@ int fs_svc_read_spans(const char *path, const fs_read_span_t *spans, uint32_t co
  * @retval  ERR_OK 成功；ERR_PARAM 参数无效；ERR_NOT_READY 卷不可访问
  */
 int fs_svc_get_generation(const char *path, uint32_t *generation);
+
+/**
+ * @brief   查询当前文件系统缓存版本
+ * @param   [in] path: 用来确认所在卷已挂载的路径
+ * @param   [out] revision: 成功时写入版本，只用于相等比较
+ * @retval  ERR_OK 成功
+ * @retval  ERR_PARAM 参数无效
+ * @retval  ERR_NOT_READY 卷不可用
+ * @retval  ERR_BUSY 未取得文件系统锁
+ * @note    版本由所有卷共享。重新挂载或其他文件的修改也可使缓存失效。
+ */
+int fs_svc_get_revision(const char *path, uint32_t *revision);
 
 /**
  * @brief   临时打开文件读取一个区域，不占用公共文件描述符

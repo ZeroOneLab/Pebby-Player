@@ -1,9 +1,6 @@
 /**
  * @file    app_lyric.c
- * @brief   查找对应 LRC 并按播放位置流式读取，只保留当前/下一行
- *
- * 不整文件载入：文件保持打开，播放跨过时间戳时再读后续行。
- * 回退或重新定位时从文件头重扫；正常前进只消耗下一行。
+ * @brief   查找 LRC 并按播放位置流式读取当前句和下一句
  */
 
 #include "app_lyric.h"
@@ -14,12 +11,13 @@
 #include "error_code.h"
 #include "fs_svc.h"
 
-#define LOG_TAG "app_lyric"
-#include "log_svc.h"
-
 #define LYRIC_PATH_BYTES  128u
 #define LYRIC_READ_BYTES  64u
 #define LYRIC_RAW_BYTES   (APP_LYRIC_LINE_BYTES + 32u)
+#define LYRIC_STEP_BYTES  256u /**< 每轮最多解析的字节数 */
+
+/* lyric_getc 的字节值为 0～255，负值表示流状态。 */
+enum { LYRIC_END_OF_STREAM = -1 };
 
 typedef struct {
     uint8_t fd;
@@ -27,10 +25,15 @@ typedef struct {
     uint8_t eof;
     uint8_t first_line;
     uint8_t io_error;
+    uint8_t suspended;
+    uint8_t revision_valid;
     char path[LYRIC_PATH_BYTES];
+    uint32_t file_offset; /**< 文件游标，含缓冲区内尚未解析的字节 */
+    uint32_t revision;
     uint8_t read_buf[LYRIC_READ_BYTES];
     uint16_t read_len;
     uint16_t read_pos;
+    uint16_t line_len;
     char line[LYRIC_RAW_BYTES];
     int32_t offset_ms;
     uint32_t next_time;
@@ -52,7 +55,7 @@ static void lyric_copy_text(char *dst, const char *src, uint32_t size)
     len = (uint32_t)strlen(src);
     if (len >= size) {
         len = size - 1u;
-        /* 不要截断 UTF-8 多字节序列。 */
+        /* 截断时回退到 UTF-8 字符边界。 */
         while (len && ((uint8_t)src[len] & 0xC0u) == 0x80u) len--;
         if (len && ((uint8_t)src[len] & 0x80u)) len--;
     }
@@ -60,42 +63,49 @@ static void lyric_copy_text(char *dst, const char *src, uint32_t size)
     dst[len] = '\0';
 }
 
-static int lyric_getc(void)
+static int lyric_getc(uint32_t *budget)
 {
     uint32_t got = 0u;
     int rc;
 
-    if (!s_lyric.open) return -1;
+    if (s_lyric.eof) return LYRIC_END_OF_STREAM;
+    if (!*budget) return ERR_AGAIN;
     if (s_lyric.read_pos >= s_lyric.read_len) {
         rc = fs_svc_read(s_lyric.fd, s_lyric.read_buf, sizeof(s_lyric.read_buf), &got);
         if (rc != ERR_OK) {
             s_lyric.io_error = 1u;
             s_lyric.eof = 1u;
-            return -1;
+            return LYRIC_END_OF_STREAM;
         }
         if (!got) {
             s_lyric.eof = 1u;
-            return -1;
+            return LYRIC_END_OF_STREAM;
         }
         s_lyric.read_len = (uint16_t)got;
         s_lyric.read_pos = 0u;
+        s_lyric.file_offset += got;
     }
+    --*budget;
     return s_lyric.read_buf[s_lyric.read_pos++];
 }
 
-/* 读取一行，去掉 CR/LF；超长部分丢弃，保证静态缓冲不溢出。 */
-static int lyric_read_line(void)
+/* 跨轮次保留未读完的行，超长行仍消耗到换行符。 */
+static int lyric_read_line(uint32_t *budget)
 {
-    uint16_t len = 0u;
+    uint16_t len = s_lyric.line_len;
     int ch;
 
-    if (!s_lyric.open) return 0;
     for (;;) {
-        ch = lyric_getc();
+        ch = lyric_getc(budget);
+        if (ch == ERR_AGAIN) {
+            s_lyric.line_len = len;
+            return ERR_AGAIN;
+        }
         if (ch < 0 || ch == '\n') break;
         if (ch == '\r') continue;
         if (len < sizeof(s_lyric.line) - 1u) s_lyric.line[len++] = (char)ch;
     }
+    s_lyric.line_len = 0u;
     if (ch < 0 && !len) return 0;
     s_lyric.line[len] = '\0';
     if (s_lyric.first_line) {
@@ -201,14 +211,16 @@ static int lyric_parse_line(uint32_t *time, char *text, uint32_t size)
     return 1;
 }
 
-/* 读到下一条有效歌词；offset 在首行前生效。 */
-static int lyric_read_next(void)
+static int lyric_read_next(uint32_t *budget)
 {
     uint32_t time;
     char text[APP_LYRIC_LINE_BYTES];
     int parsed;
 
-    while (lyric_read_line()) {
+    s_lyric.has_next = 0u;
+    for (;;) {
+        int line = lyric_read_line(budget);
+        if (line <= 0) return line;
         parsed = lyric_parse_line(&time, text, sizeof(text));
         if (parsed == 2) continue;
         if (parsed != 1) continue;
@@ -217,14 +229,14 @@ static int lyric_read_next(void)
         s_lyric.has_next = 1u;
         return 1;
     }
-    s_lyric.has_next = 0u;
-    return 0;
 }
 
 static void lyric_reset_stream(void)
 {
     s_lyric.read_len = 0u;
     s_lyric.read_pos = 0u;
+    s_lyric.line_len = 0u;
+    s_lyric.file_offset = 0u;
     s_lyric.eof = 0u;
     s_lyric.io_error = 0u;
     s_lyric.first_line = 1u;
@@ -287,33 +299,12 @@ static int lyric_try_pair(uint32_t prefix_len, const char *title, uint32_t title
     return ERR_NOT_FOUND;
 }
 
-static int lyric_rewind(uint32_t position, uint8_t *changed)
-{
-    int rc;
-
-    if (!s_lyric.open) return ERR_NOT_READY;
-    rc = fs_svc_seek(s_lyric.fd, 0u);
-    if (rc != ERR_OK) return ERR_IO;
-    lyric_reset_stream();
-    /* 回到首句之前也要通知 UI 清除旧文本。 */
-    if (changed) *changed = 1u;
-    if (!lyric_read_next()) {
-        return s_lyric.io_error ? ERR_IO : ERR_FRAME;
-    }
-    while (s_lyric.has_next && s_lyric.next_time <= position) {
-        lyric_copy_text(s_lyric.current, s_lyric.next, sizeof(s_lyric.current));
-        s_lyric.current_time = s_lyric.next_time;
-        s_lyric.has_current = 1u;
-        if (changed) *changed = 1u;
-        if (!lyric_read_next()) break;
-    }
-    return s_lyric.io_error ? ERR_IO : ERR_OK;
-}
-
+/* 替换现有歌词流，并在首轮预算内预读首句。 */
 int app_lyric_open(const char *audio_path, const char *title, const char *artist)
 {
     const char *name, *dot, *end, *split = NULL, *p;
     uint32_t len, prefix_len, stem_len;
+    uint32_t budget = LYRIC_STEP_BYTES;
     int rc;
 
     app_lyric_close();
@@ -321,6 +312,7 @@ int app_lyric_open(const char *audio_path, const char *title, const char *artist
     len = (uint32_t)strlen(audio_path);
     if (!len || len >= sizeof(s_lyric.path)) return ERR_RANGE;
     memcpy(s_lyric.path, audio_path, len + 1u);
+    s_lyric.revision_valid = fs_svc_get_revision(audio_path, &s_lyric.revision) == ERR_OK;
     name = fs_svc_path_name(audio_path);
     prefix_len = (uint32_t)(name - audio_path);
     dot = strrchr(name, '.');
@@ -350,7 +342,9 @@ int app_lyric_open(const char *audio_path, const char *title, const char *artist
     }
 
     lyric_reset_stream();
-    if (!lyric_read_next()) {
+    rc = lyric_read_next(&budget);
+    if (rc == ERR_AGAIN) return rc;
+    if (rc == 0) {
         rc = s_lyric.io_error ? ERR_IO : ERR_FRAME;
         app_lyric_close();
         return rc;
@@ -358,6 +352,7 @@ int app_lyric_open(const char *audio_path, const char *title, const char *artist
     return ERR_OK;
 }
 
+/* 释放句柄并丢弃续读位置。 */
 void app_lyric_close(void)
 {
     if (s_lyric.open) {
@@ -365,6 +360,8 @@ void app_lyric_close(void)
         s_lyric.open = 0u;
     }
     s_lyric.fd = 0u;
+    s_lyric.suspended = 0u;
+    s_lyric.revision_valid = 0u;
     s_lyric.path[0] = '\0';
     s_lyric.has_next = 0u;
     s_lyric.has_current = 0u;
@@ -374,9 +371,42 @@ void app_lyric_close(void)
     s_lyric.read_pos = 0u;
 }
 
+/* 释放句柄，保留未解析的缓冲字节。 */
+int app_lyric_suspend(void)
+{
+    int rc;
+
+    if (!s_lyric.open) return ERR_NOT_READY;
+    rc = fs_svc_close(s_lyric.fd);
+    s_lyric.open = 0u;
+    s_lyric.suspended = rc == ERR_OK && s_lyric.revision_valid;
+    if (rc != ERR_OK) return rc;
+    return s_lyric.suspended ? ERR_OK : ERR_NOT_READY;
+}
+
+/* 按保存的文件游标续读，已有缓冲先于新读入的字节解析。 */
+int app_lyric_resume(void)
+{
+    uint32_t revision;
+    int rc;
+
+    if (!s_lyric.suspended) return ERR_NOT_READY;
+    rc = fs_svc_get_revision(s_lyric.path, &revision);
+    if (rc != ERR_OK || revision != s_lyric.revision) return ERR_NOT_READY;
+    rc = fs_svc_open(s_lyric.path, FS_MODE_READ, &s_lyric.fd);
+    if (rc != ERR_OK) return rc;
+    s_lyric.open = 1u;
+    s_lyric.suspended = 0u;
+    rc = fs_svc_seek(s_lyric.fd, s_lyric.file_offset);
+    if (rc != ERR_OK) app_lyric_close();
+    return rc;
+}
+
+/* 大跨度定位可跨多个 UI 周期完成。 */
 int app_lyric_update(uint32_t position_ms, uint8_t *changed)
 {
     int64_t effective;
+    uint32_t budget = LYRIC_STEP_BYTES;
     uint8_t did_change = 0u;
 
     if (!s_lyric.open) return ERR_NOT_READY;
@@ -384,25 +414,35 @@ int app_lyric_update(uint32_t position_ms, uint8_t *changed)
     effective = (int64_t)position_ms + s_lyric.offset_ms;
     if (effective < 0) effective = 0;
     if (s_lyric.has_current && effective < (int64_t)s_lyric.current_time) {
-        return lyric_rewind((uint32_t)effective, changed);
+        if (fs_svc_seek(s_lyric.fd, 0u) != ERR_OK) return ERR_IO;
+        lyric_reset_stream();
+        did_change = 1u;
     }
-    while (s_lyric.has_next && (int64_t)s_lyric.next_time <= effective) {
+    for (;;) {
+        if (!s_lyric.has_next && !s_lyric.eof && lyric_read_next(&budget) == ERR_AGAIN) {
+            if (changed) *changed = did_change;
+            return ERR_AGAIN;
+        }
+        if (!s_lyric.has_next || (int64_t)s_lyric.next_time > effective) break;
         lyric_copy_text(s_lyric.current, s_lyric.next, sizeof(s_lyric.current));
         s_lyric.current_time = s_lyric.next_time;
         s_lyric.has_current = 1u;
         did_change = 1u;
-        if (!lyric_read_next()) break;
+        s_lyric.has_next = 0u;
     }
     if (changed) *changed = did_change;
-    return s_lyric.io_error ? ERR_IO : ERR_OK;
+    if (s_lyric.io_error) return ERR_IO;
+    if (s_lyric.eof && !s_lyric.has_current && !s_lyric.has_next) return ERR_FRAME;
+    return ERR_OK;
 }
 
+/* 返回解析器当前选中的文本。 */
 const char *app_lyric_current(void)
 {
     return s_lyric.has_current ? s_lyric.current : "";
 }
 
-/* 预读行由更新过程维护，查询不移动文件游标。 */
+/* 查询已预读的下一句。 */
 const char *app_lyric_next(void)
 {
     return s_lyric.has_next ? s_lyric.next : "";

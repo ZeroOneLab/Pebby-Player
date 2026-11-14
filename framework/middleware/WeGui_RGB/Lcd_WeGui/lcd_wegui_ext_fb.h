@@ -33,36 +33,56 @@
  * @retval  ERR_OK 读取成功，缺字槽位为占位框
  * @retval  ERR_PARAM 缓冲区无效
  * @retval  ERR_RANGE 码点超出支持范围
- * @retval  ERR_FS_CORRUPT 字库文件头不匹配
+ * @retval  ERR_FS_CORRUPT 字库文件头不匹配或点阵槽位不完整
  * @retval  其他 ERR_* 字库不可用或读取失败，输出保持不变
- * @note    无需初始化或进入浏览器。每次校验并读取文件，无常驻句柄；仅在
+ * @note    无需初始化或进入浏览器。按文件系统版本校验，无常驻句柄；仅在
  *          UI 任务的文本准备阶段调用，调用方缓存结果，绘制回调不访问文件。
  */
 int fb_ext_font_get_bitmap(uint32_t unicode, uint8_t *bitmap, uint32_t size);
 
 /**
- * @brief   为普通页面（播放页歌名/歌手等）准备外置字模
+ * @brief   同步准备两行文本的外置字形
  * @param   [in] first:  第一条 UTF-8 文本，可为 NULL
  * @param   [in] second: 第二条 UTF-8 文本，可为 NULL
  * @retval  ERR_OK 读取成功或无需外置字形（片内字库已覆盖）
- * @retval  其他 ERR_* 字库不可用或读取失败，此时缓存为空，绘制回退片内字库
- * @note    仅在 UI 任务的普通页面调用；准备时使浏览字模缓存失效，返回浏览页须重新准备。
- *          只在文本变化后调用，绘制阶段不访问文件。
+ * @retval  其他 ERR_* 字库不可用或读取失败，当前文本回退片内字库
+ * @note    调用约束同 fb_text_prepare_list。
  */
 int fb_text_prepare(const char *first, const char *second);
 
 /**
- * @brief   为一组普通页面文本统一准备外置字模
+ * @brief   同步准备一组文本的外置字形
  * @param   [in] texts: UTF-8 文本数组，元素可为 NULL
  * @param   [in] count: 元素个数
  * @retval  ERR_OK 读取成功或无需外置字形（片内字库已覆盖）
- * @retval  其他 ERR_* 字库不可用或读取失败，此时缓存为空，绘制回退片内字库
- * @note    与 fb_text_prepare 使用相同的 UI 任务及页面切换约束。
- *          歌名、歌手和当前歌词共用缓存；超过缓存上限的后续字符回退片内字库。
+ * @retval  其他 ERR_* 字库不可用或读取失败，当前文本回退片内字库
+ * @note    仅限 UI 任务的文本准备阶段。所有页面共享缓存，超出容量的字形回退片内字库。
  */
 int fb_text_prepare_list(const char *const *texts, uint8_t count);
 
-/** @brief 清空普通页面的外置字模缓存 */
+/**
+ * @brief   替换当前页面的字形需求，等待 fb_text_update 分批加载
+ * @param   [in] texts: UTF-8 文本数组，可为 NULL，元素也可为 NULL
+ * @param   [in] count: 文本数，按数组顺序安排字形
+ * @retval  无
+ * @note    仅限 UI 任务。返回后可释放数组及文本。
+ */
+void fb_text_schedule(const char *const *texts, uint8_t count);
+
+/**
+ * @brief   加载至多一批缺失字形
+ * @param   无
+ * @retval  ERR_OK 本批成功或无待加载字形
+ * @retval  其他 ERR_* 文件系统或字库错误，本轮需求停止加载
+ * @note    仅限 UI 任务，在绘制前调用。绘制时未命中字形回退片内字库。
+ */
+int fb_text_update(void);
+
+/**
+ * @brief   取消当前页面的字形需求，保留已缓存的点阵
+ * @param   无
+ * @retval  无
+ */
 void fb_text_clear(void);
 
 /**
@@ -70,6 +90,7 @@ void fb_text_clear(void);
  * @param   [in] x: 左侧坐标，可为负（滚动）
  * @param   [in] y: 上侧坐标
  * @param   [in] text: UTF-8 文本
+ * @retval  无
  * @note    外置缓存未命中时逐字回退片内字库；本函数不访问文件。
  */
 void fb_text_draw(int16_t x, int16_t y, const char *text);
@@ -174,19 +195,28 @@ void fb_suspend(void);
  * @brief   恢复挂起的文件浏览器状态
  * @param   无
  * @retval  无
- * @note    必须在同一菜单实例内调用（wegui.menu == 挂起时的菜单）。
- *          恢复后光标、目录深度、历史栈与挂起时一致。
+ * @note    在挂起时的菜单实例内调用。目录缓存失效时重读目录，
+ *          平铺列表始终刷新，条目减少时修正光标和窗口位置。
  */
 void fb_resume(void);
 
 /**
  * @brief   在文件浏览器中定位到指定目录下的文件
- * @param   [in] dir:      目标目录路径
- * @param   [in] file_idx: 文件在目录中的索引（1-based）
+ * @param   [in] dir: 目标目录路径，平铺列表可传 NULL
+ * @param   [in] file_idx: 从 1 起的文件或列表序号
  * @retval  无
- * @note    若 dir 与当前浏览路径一致，仅移动光标；否则重建目录视图。
- *          用于切歌后光标跟随、外部跳转到指定文件等场景。
+ * @note    刷新可见窗口。切换目录时重新统计条目并清除目录历史。
  */
 void fb_set_cursor(const char *dir, uint16_t file_idx);
+
+/**
+ * @brief   在当前文件浏览器的有效可见窗口内定位文件
+ * @param   [in] dir: 与当前路径比较的完整目录路径
+ * @param   [in] name: 非空文件名
+ * @retval  1 已定位到同名文件
+ * @retval  0 未命中、浏览器未激活或缓存已失效
+ * @note    仅检查已经加载的窗口，不遍历目录。
+ */
+uint8_t fb_select_visible_file(const char *dir, const char *name);
 
 #endif /* LCD_WEGUI_EXT_FB_H */

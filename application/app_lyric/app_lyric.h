@@ -18,12 +18,16 @@ typedef struct {
 } app_lyric_timing_t;
 
 /**
- * @brief   在音频同目录查找 .lrc 并解析到第一行歌词
+ * @brief   在音频同目录查找 .lrc 并预读首句
  * @param   [in] audio_path: 当前播放文件完整路径
  * @param   [in] title: 标签歌名，可为 NULL 或空字符串
  * @param   [in] artist: 标签歌手，可为 NULL 或空字符串
- * @retval  ERR_OK 已打开；ERR_NOT_FOUND 没有侧车文件；
- *          ERR_FRAME 没有有效歌词；ERR_IO 读取失败；其他文件错误
+ * @retval  ERR_OK 已预读首句
+ * @retval  ERR_AGAIN 已打开，调用 app_lyric_update 继续查找首句
+ * @retval  ERR_NOT_FOUND 没有匹配的歌词文件
+ * @retval  ERR_FRAME 没有有效歌词
+ * @retval  ERR_IO 读取失败
+ * @retval  其他 ERR_* 参数或文件操作失败
  * @note    依次尝试同名、同名加“-歌词”、文件名分隔符变体，最后用标签歌名+歌手兜底。
  *          支持“-”、空格和“ - ”分隔；文件保持打开，只在 UI 任务调用。
  */
@@ -37,10 +41,34 @@ int app_lyric_open(const char *audio_path, const char *title, const char *artist
 void app_lyric_close(void);
 
 /**
+ * @brief   释放歌词文件句柄，保留解析状态供续读
+ * @param   无
+ * @retval  ERR_OK 可调用 app_lyric_resume
+ * @retval  ERR_NOT_READY 没有可恢复的歌词流
+ * @retval  其他 ERR_* 关闭文件失败
+ * @note    仅限 UI 任务。挂起期间不得推进歌词。
+ */
+int app_lyric_suspend(void);
+
+/**
+ * @brief   恢复挂起的歌词流
+ * @param   无
+ * @retval  ERR_OK 已恢复保存的文件游标
+ * @retval  ERR_NOT_READY 无挂起状态或文件系统版本已变化
+ * @retval  其他 ERR_* 打开或定位失败
+ * @note    仅限 UI 任务。失败后可用 app_lyric_open 重新查找歌词。
+ */
+int app_lyric_resume(void);
+
+/**
  * @brief   按播放位置推进到当前歌词行
  * @param   [in]  position_ms: 当前播放位置
- * @param   [out] changed: 当前行是否变化，可为 NULL
- * @retval  ERR_OK 成功；ERR_NOT_READY 未打开；ERR_IO 读取失败
+ * @param   [out] changed: 本轮是否改变当前句，可为 NULL
+ * @retval  ERR_OK 已推进到指定播放位置
+ * @retval  ERR_AGAIN 本轮解析预算用尽，保留进度供下次调用
+ * @retval  ERR_NOT_READY 歌词流未打开
+ * @retval  ERR_FRAME 文件中没有有效歌词
+ * @retval  ERR_IO 读取或定位失败
  * @note    position_ms 可先叠加用户偏移，文件 offset 由模块内部处理。
  *          正常前进每次只读取必要的后续行；回退到当前句之前时从文件头重扫。
  *          带时间戳的空行同样参与换句，其文本为空。
@@ -50,14 +78,14 @@ int app_lyric_update(uint32_t position_ms, uint8_t *changed);
 /**
  * @brief   返回当前歌词文本；尚未到第一行时返回空字符串
  * @param   无
- * @retval  指向模块静态缓冲的只读文本，下一次 update 前有效
+ * @return  模块持有的只读文本，下次 open、update 或 close 前有效。
  */
 const char *app_lyric_current(void);
 
 /**
  * @brief   返回已预读的下一时间行，不执行文件 I/O
  * @param   无
- * @retval  指向模块静态缓冲的只读文本，下次 open/update/close 前有效
+ * @return  模块持有的只读文本，下次 open、update 或 close 前有效。
  * @note    无下一行或下一行为带时间戳的空行时返回空字符串；只在 UI 任务调用。
  */
 const char *app_lyric_next(void);

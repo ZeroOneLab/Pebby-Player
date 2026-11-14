@@ -83,4 +83,16 @@ int bsp_i2s_play_wait(uint8_t idx, uint32_t timeout_ms);
  */
 int bsp_i2s_play_end(uint8_t idx);
 
+/**
+ * @brief   读取 DMA 输出队列的断流统计
+ * @param   [in] idx: 已初始化的逻辑通道
+ * @param   [out] count: 断流次数
+ * @param   [out] max_ms: 最长断流时长（ms）
+ * @param   [in] reset: 非零时返回清零前的值，并重新开始统计
+ * @retval  ERR_OK 已读取统计
+ * @retval  ERR_PARAM 通道或输出指针无效
+ * @note    仅限任务上下文。统计从输出段开始或最近一次清零时算起。
+ */
+int bsp_i2s_play_gaps(uint8_t idx, uint32_t *count, uint32_t *max_ms, uint8_t reset);
+
 #endif

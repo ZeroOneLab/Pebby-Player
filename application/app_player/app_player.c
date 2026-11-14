@@ -231,13 +231,49 @@ static uint8_t player_scan_aborted(void)
     return (uint8_t)(s_cancel || s_source.removed);
 }
 
+#if APP_SHELL_EN
+/* 解码任务写入，Shell 在临界区内读取或清零。 */
+static uint32_t s_max_read_wait_ms;
+
+/* 取出当前统计，并按需开启新的统计区间。 */
+uint32_t app_player_read_wait_max(uint8_t reset)
+{
+    uint32_t result;
+
+    os_svc_enter_critical();
+    result = s_max_read_wait_ms;
+    if (reset) s_max_read_wait_ms = 0u;
+    os_svc_exit_critical();
+    return result;
+}
+#else
+/* Shell 关闭时没有采样。 */
+uint32_t app_player_read_wait_max(uint8_t reset)
+{
+    (void)reset;
+    return 0u;
+}
+#endif
+
 /* 读取当前曲目的文件数据，取消后不再读取 */
 static int player_read(void *ud, uint8_t *buf, uint32_t want, uint32_t *got)
 {
     player_source_t *source = ud;
     if (source->removed) return ERR_NOT_READY;
     if (s_cancel) return ERR_AGAIN;
+#if APP_SHELL_EN
+    uint32_t wait = 0u;
+    int rc = fs_svc_read_timed(source->fd, buf, want, got, &wait);
+
+    if (wait) {
+        os_svc_enter_critical();
+        if (wait > s_max_read_wait_ms) s_max_read_wait_ms = wait;
+        os_svc_exit_critical();
+    }
+    return rc;
+#else
     return fs_svc_read(source->fd, buf, want, got);
+#endif
 }
 
 /* 处理相对定位，拒绝负位置和超出有符号位置范围的请求 */

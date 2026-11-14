@@ -1,16 +1,12 @@
 /**
  * @file    lcd_wegui_ext_fb.c
- * @brief   WeGui 文件浏览器扩展实现
- *
- * 原理：复用 WeGui mList 菜单框架，将文件夹/文件条目动态注入为菜单项。
- *       每次仅维护 FB_SLOT_COUNT 个菜单槽位，通过 top_index 滑动窗口模拟滚动。
+ * @brief   WeGui 文件浏览器的可见窗口及外置字形缓存
  */
 
 #include "lcd_wegui_ext_fb.h"
 
 #include <string.h>
 
-#include "lcd_wegui_driver.h"
 #include "lcd_wegui_menu_mlist.h"
 
 #if WEGUI_FB_EN || WEGUI_FONT_CHINESE_EN == 2
@@ -19,8 +15,10 @@
 
 #if WEGUI_FONT_CHINESE_EN == 2
 
-#define FB_FONT_BATCH_SIZE 8u
+/* 限制每次文件系统持锁的读卡量，给音频读取留出机会。 */
+#define FB_FONT_BATCH_SIZE 2u
 #define FB_FONT_SLOT_COUNT 0x10000u
+#define FB_TEXT_GLYPH_COUNT 64u
 
 typedef struct {
     uint16_t unicode;
@@ -32,37 +30,60 @@ static const uint8_t s_font_header[16] = {
     'P','E','B','B','M','P','1','2', 12,0,12,0, 0,0,1,0
 };
 
-/* 字库文件适配：每批校验文件头及末槽位，读取与卸载互斥，无常驻句柄。 */
+static fb_font_glyph_t s_glyphs[FB_TEXT_GLYPH_COUNT];
+static uint16_t s_requested[FB_TEXT_GLYPH_COUNT];
+static uint32_t s_font_revision;
+static int s_font_status = ERR_NOT_READY;
+static uint8_t s_requested_count;
+static uint8_t s_request_at;
+static uint8_t s_font_pending;
+
+/* 每个文件系统版本首次读取时校验文件头。 */
 static int fb_fs_font_read(fb_font_glyph_t *glyphs, uint32_t count)
 {
-    fs_read_span_t spans[FB_FONT_BATCH_SIZE + 2u];
-    uint8_t header[sizeof(s_font_header)], tail[FB_EXT_FONT_BITMAP_BYTES];
-    uint32_t i;
+    fs_read_span_t spans[FB_FONT_BATCH_SIZE + 1u];
+    uint8_t header[sizeof(s_font_header)];
+    uint32_t size, n = 0u;
     int rc;
 
-    if (count > FB_FONT_BATCH_SIZE || (count && !glyphs)) return ERR_PARAM;
-    spans[0].offset = 0u;
-    spans[0].buffer = header;
-    spans[0].size = sizeof(header);
-    spans[1].offset = sizeof(s_font_header) +
-                      (FB_FONT_SLOT_COUNT - 1u) * FB_EXT_FONT_BITMAP_BYTES;
-    spans[1].buffer = tail;
-    spans[1].size = sizeof(tail);
-    for (i = 0u; i < count; i++) {
-        uint16_t unicode = glyphs[i].unicode;
-        if (unicode < 0x80u || (unicode >= 0xD800u && unicode <= 0xDFFFu))
-            return ERR_RANGE;
-        spans[i + 2u].offset = sizeof(s_font_header) +
-                               (uint32_t)unicode * FB_EXT_FONT_BITMAP_BYTES;
-        spans[i + 2u].buffer = glyphs[i].bitmap;
-        spans[i + 2u].size = FB_EXT_FONT_BITMAP_BYTES;
+    if (count == 2u && glyphs[0].unicode > glyphs[1].unicode) {
+        uint16_t first = glyphs[0].unicode;
+        glyphs[0].unicode = glyphs[1].unicode;
+        glyphs[1].unicode = first;
     }
-    rc = fs_svc_read_spans(WEGUI_FONT_FILE_PATH, spans, count + 2u);
-    if (rc == ERR_OK && memcmp(header, s_font_header, sizeof(header)) != 0)
-        return ERR_FS_CORRUPT;
+    if (s_font_status != ERR_OK) {
+        spans[n++] = (fs_read_span_t){0u, header, sizeof(header)};
+    }
+    for (uint32_t i = 0u; i < count; i++) {
+        spans[n++] = (fs_read_span_t){
+            sizeof(s_font_header) + (uint32_t)glyphs[i].unicode * FB_EXT_FONT_BITMAP_BYTES,
+            glyphs[i].bitmap, FB_EXT_FONT_BITMAP_BYTES
+        };
+    }
+    rc = fs_svc_read_spans(WEGUI_FONT_FILE_PATH, s_font_revision, spans, n, &size);
+    if (rc == ERR_OK && (size < sizeof(s_font_header) + FB_FONT_SLOT_COUNT * FB_EXT_FONT_BITMAP_BYTES ||
+        (s_font_status != ERR_OK && memcmp(header, s_font_header, sizeof(header)) != 0)))
+        rc = ERR_FS_CORRUPT;
+    if (rc == ERR_OK || rc == ERR_FS_CORRUPT || rc == ERR_NOT_FOUND || rc == ERR_FS_NOENT)
+        s_font_status = rc;
     return rc;
 }
 
+static int fb_font_check_revision(void)
+{
+    uint32_t revision;
+    int rc = fs_svc_get_revision(WEGUI_FONT_FILE_PATH, &revision);
+
+    if (rc != ERR_OK || revision != s_font_revision) {
+        memset(s_glyphs, 0, sizeof(s_glyphs));
+        s_font_status = ERR_NOT_READY;
+        s_request_at = 0u;
+        if (rc == ERR_OK) s_font_revision = revision;
+    }
+    return rc;
+}
+
+/* 脱离页面字形队列读取一个外置点阵。 */
 int fb_ext_font_get_bitmap(uint32_t unicode, uint8_t *bitmap, uint32_t size)
 {
     fb_font_glyph_t glyph;
@@ -71,69 +92,103 @@ int fb_ext_font_get_bitmap(uint32_t unicode, uint8_t *bitmap, uint32_t size)
     if (!bitmap || size < FB_EXT_FONT_BITMAP_BYTES) return ERR_PARAM;
     if (unicode < 0x80u || unicode >= FB_FONT_SLOT_COUNT ||
         (unicode >= 0xD800u && unicode <= 0xDFFFu)) return ERR_RANGE;
+    rc = fb_font_check_revision();
+    if (rc != ERR_OK) return rc;
     glyph.unicode = (uint16_t)unicode;
     rc = fb_fs_font_read(&glyph, 1u);
     if (rc == ERR_OK) memcpy(bitmap, glyph.bitmap, FB_EXT_FONT_BITMAP_BYTES);
     return rc;
 }
 
-/* 浏览页与普通页面在 UI 任务中串行准备和绘制，共用字模存储。
- * 写入前清除另一用途的有效计数，切换页面后重新准备可见字形。
- * 普通页面只缓存片内基础字库缺少的字形，其余字符回退片内绘制。
- */
-
-#define FB_TEXT_GLYPH_COUNT 64u
-/* 浏览缓存包含右边缘可能只显示一部分的字形。 */
-#define FB_FONT_GLYPH_COUNT (FB_SLOT_COUNT * ((SCREEN_WIDTH + 11u) / 12u))
-
-static fb_font_glyph_t s_glyphs[
-    FB_TEXT_GLYPH_COUNT > FB_FONT_GLYPH_COUNT ? FB_TEXT_GLYPH_COUNT : FB_FONT_GLYPH_COUNT];
-static uint16_t s_text_count;
-#if WEGUI_FB_EN
-static uint16_t s_font_count;
-#endif
-
-static uint16_t fb_text_collect_one(const char *text, uint16_t count)
+static uint8_t fb_font_lookup(uint16_t unicode)
 {
-    while (text && *text) {
-        uint16_t unicode = lcd_utf8_decode(&text);
-        uint16_t i;
-
-        if (unicode < 0x80u || lcd_get_builtin_glyph(unicode)) continue;
-        for (i = 0u; i < count && s_glyphs[i].unicode != unicode; i++) {}
-        if (i < count) continue;
-        if (count >= FB_TEXT_GLYPH_COUNT) return count;
-        s_glyphs[count++].unicode = unicode;
-    }
-    return count;
+    uint8_t i;
+    for (i = 0u; i < FB_TEXT_GLYPH_COUNT && s_glyphs[i].unicode != unicode; i++) {}
+    return i;
 }
 
+static uint8_t fb_font_requested(uint16_t unicode)
+{
+    uint8_t i;
+    for (i = 0u; i < s_requested_count && s_requested[i] != unicode; i++) {}
+    return i < s_requested_count;
+}
+
+static void fb_font_collect(const char *text, uint16_t width)
+{
+    uint16_t x = 0u;
+
+    while (text && *text && s_requested_count < FB_TEXT_GLYPH_COUNT && x < width) {
+        uint16_t unicode = lcd_utf8_decode(&text);
+
+        if (unicode < 0x80u) {
+            x += lcd_driver.fonts_ASCII->width + lcd_driver.fonts_ASCII->scape;
+            continue;
+        }
+        x += 12u + lcd_driver.fonts_UTF8->scape;
+        if (unicode >= 0xD800u && unicode <= 0xDFFFu) continue;
+        if (!lcd_get_builtin_glyph(unicode) && !fb_font_requested(unicode))
+            s_requested[s_requested_count++] = unicode;
+    }
+}
+
+/* 替换待加载字形，复用缓存中的点阵。 */
+void fb_text_schedule(const char *const *texts, uint8_t count)
+{
+    fb_text_clear();
+    for (uint8_t i = 0u; texts && i < count; i++)
+        fb_font_collect(texts[i], UINT16_MAX);
+    s_font_pending = s_requested_count != 0u;
+}
+
+/* 至多读一批缺失字形。 */
+int fb_text_update(void)
+{
+    fb_font_glyph_t missing[FB_FONT_BATCH_SIZE];
+    uint8_t count = 0u;
+    int rc;
+
+    if (!s_font_pending) return ERR_OK;
+    rc = fb_font_check_revision();
+    if (rc == ERR_OK && s_font_status != ERR_OK && s_font_status != ERR_NOT_READY)
+        rc = s_font_status;
+    if (rc != ERR_OK) goto failed;
+    while (s_request_at < s_requested_count && count < FB_FONT_BATCH_SIZE) {
+        uint16_t unicode = s_requested[s_request_at++];
+        if (fb_font_lookup(unicode) == FB_TEXT_GLYPH_COUNT) missing[count++].unicode = unicode;
+    }
+    if (count || s_font_status != ERR_OK) {
+        rc = fb_fs_font_read(missing, count);
+        if (rc != ERR_OK) goto failed;
+        for (uint8_t i = 0u; i < count; i++) {
+            uint8_t slot = fb_font_lookup(0u);
+            /* 满时淘汰当前文本未请求的字形。 */
+            if (slot == FB_TEXT_GLYPH_COUNT) {
+                for (slot = 0u; fb_font_requested(s_glyphs[slot].unicode); slot++) {}
+            }
+            s_glyphs[slot] = missing[i];
+        }
+    }
+    s_font_pending = s_request_at < s_requested_count;
+    return ERR_OK;
+
+failed:
+    s_font_pending = 0u;
+    return rc;
+}
+
+/* 同步准备静态页面所需的字形。 */
 int fb_text_prepare_list(const char *const *texts, uint8_t count)
 {
-    uint16_t glyph_count = 0u;
-    uint16_t at = 0u, batch;
-    uint8_t i;
     int rc = ERR_OK;
 
-    s_text_count = 0u;
-#if WEGUI_FB_EN
-    s_font_count = 0u;
-#endif
-    if (texts) {
-        for (i = 0u; i < count; i++)
-            glyph_count = fb_text_collect_one(texts[i], glyph_count);
-    }
-    while (at < glyph_count) {
-        batch = glyph_count - at;
-        if (batch > FB_FONT_BATCH_SIZE) batch = FB_FONT_BATCH_SIZE;
-        rc = fb_fs_font_read(&s_glyphs[at], batch);
-        if (rc != ERR_OK) return rc;
-        at += batch;
-    }
-    s_text_count = glyph_count;
-    return ERR_OK;
+    fb_text_schedule(texts, count);
+    while (s_font_pending && rc == ERR_OK) rc = fb_text_update();
+    if (rc != ERR_OK) fb_text_clear();
+    return rc;
 }
 
+/* 同步准备两行文本。 */
 int fb_text_prepare(const char *first, const char *second)
 {
     const char *texts[2] = {first, second};
@@ -141,25 +196,29 @@ int fb_text_prepare(const char *first, const char *second)
     return fb_text_prepare_list(texts, 2u);
 }
 
+/* 清除当前需求，保留点阵供后续页面复用。 */
 void fb_text_clear(void)
 {
-    s_text_count = 0u;
+    s_requested_count = 0u;
+    s_request_at = 0u;
+    s_font_pending = 0u;
 }
 
+/* 绘制时优先使用已加载的点阵。 */
 void fb_text_draw(int16_t x, int16_t y, const char *text)
 {
     if (!text) return;
     while (*text && x < SCREEN_WIDTH) {
         uint16_t unicode = lcd_utf8_decode(&text);
-        uint16_t i;
+        uint8_t i;
 
         if (unicode < 0x80u) {
             lcd_draw_ascii(x, y, (uint8_t)unicode);
             x += lcd_driver.fonts_ASCII->width + lcd_driver.fonts_ASCII->scape;
             continue;
         }
-        for (i = 0u; i < s_text_count && s_glyphs[i].unicode != unicode; i++) {}
-        if (i < s_text_count) {
+        i = s_requested_count ? fb_font_lookup(unicode) : FB_TEXT_GLYPH_COUNT;
+        if (i < FB_TEXT_GLYPH_COUNT) {
             lcd_draw_bitmap(x, y, 12u, 12u, s_glyphs[i].bitmap);
         } else {
             unicode_t id;
@@ -178,30 +237,22 @@ void fb_text_draw(int16_t x, int16_t y, const char *text)
 #define LOG_TAG "wegui_fb"
 #include "log_svc.h"
 
-/* ================================================================
- *  文件系统适配层 —— 移植到其他平台只需替换这组函数
- * ================================================================ */
-
-static uint16_t fb_fs_get_count(const char *path) {
-    int c = fs_svc_dir_count(path);
-    return c > UINT16_MAX ? UINT16_MAX : c > 0 ? (uint16_t)c : 0;
-}
-static uint8_t fb_fs_is_dir(const char *path) {
-    /* 仅返回值 1 表示目录，负值为查询错误。 */
+static uint8_t fb_fs_is_dir(const char *path)
+{
     return (fs_svc_is_dir(path) == 1) ? 1u : 0u;
 }
-static uint8_t fb_fs_enter(char *path, uint16_t idx) {
+
+static uint8_t fb_fs_enter(char *path, uint16_t idx)
+{
     char name[FB_NAME_LEN];
     if (fs_svc_dir_get_name(path, idx, name, sizeof(name)) != ERR_OK) return 1;
     return (fs_svc_path_join(path, FB_PATH_LEN, name) == ERR_OK) ? 0 : 1;
 }
-static uint8_t fb_fs_back(char *path) {
+
+static uint8_t fb_fs_back(char *path)
+{
     return (fs_svc_path_parent(path) == ERR_OK) ? 0 : 1;
 }
-
-/* ================================================================
- *  静态变量
- * ================================================================ */
 
 #define FB_NAME_WIDTH       (SCREEN_WIDTH - FB_NAME_X - 4u)
 #define FB_NAME_SCROLL_MS   40u   /**< 滚动一像素所需时间 */
@@ -210,107 +261,62 @@ static uint8_t fb_fs_back(char *path) {
 #define FB_NAME_TAIL_MS     2000u /**< 文件名末尾停留 */
 #define FB_NAME_MOVE_MIN_MS 600u  /**< 轻微溢出时的最短滑动时间 */
 
-struct menu_t fb_slots[FB_SLOT_COUNT];           /**< 动态菜单槽位（供菜单定义 .subMenu 引用），运行时填写，不能是 const */
-static char   s_name_buf[FB_SLOT_COUNT][FB_NAME_LEN];    /**< 文件名显示缓冲区          */
+struct menu_t fb_slots[FB_SLOT_COUNT];
+static char s_name_buf[FB_SLOT_COUNT][FB_NAME_LEN];
 static uint32_t s_name_scroll_ms;
 static uint16_t s_name_scroll_offset;
 static uint8_t s_name_scroll_cursor;
 #if WEGUI_FONT_CHINESE_EN == 2
 static uint8_t s_font_notice;
 #endif
-static char   s_path[FB_PATH_LEN] = "0:";       /**< 当前浏览路径              */
+static char s_path[FB_PATH_LEN] = "0:";
+static uint16_t s_file_total;
+static uint16_t s_current_idx; /**< 目录序号从 1 起，0 表示标题 */
+static uint16_t s_top_idx;
+static uint32_t s_dir_revision;
+static uint8_t s_dir_cached;
+static uint8_t s_dir_slots;    /**< 位图中置位的可见槽位是目录 */
+static uint8_t s_depth;
 
-static uint16_t s_file_total;                   /**< 当前目录文件总数          */
-static uint16_t s_current_idx;                  /**< 当前选中文件下标（1=首个）*/
-static uint16_t s_top_idx;                      /**< 窗口顶部文件下标          */
-static uint8_t  s_depth;                        /**< 当前目录深度              */
+static uint16_t s_hist_idx[FB_MAX_DEPTH];
+static uint16_t s_hist_top[FB_MAX_DEPTH];
 
-static uint16_t s_hist_idx[FB_MAX_DEPTH];   /**< 每层离开时的选中下标      */
-static uint16_t s_hist_top[FB_MAX_DEPTH];   /**< 每层离开时的顶部下标      */
+static uint8_t s_active;
+static fb_callback_t s_callback;
+static const fb_list_source_t *s_list_source; /**< 借用调用方持有的回调表 */
+static menu_t *s_owner;
+static uint8_t s_suspended;
 
-static uint8_t          s_active;               /**< 文件浏览器是否激活中      */
-static fb_callback_t    s_callback;             /**< 文件选中回调              */
-static const fb_list_source_t *s_list_source;   /**< 可选平铺列表，静态借用 */
-static menu_t          *s_owner;                /**< 当前拥有者菜单            */
+static uint8_t fb_directory_current(void)
+{
+    uint32_t revision;
+    return s_dir_cached && fs_svc_get_revision(s_path, &revision) == ERR_OK &&
+           revision == s_dir_revision;
+}
 
-static uint8_t   s_suspended;             /**< 挂起标志：1=状态保留中，0=正常/已销毁 */
+static void fb_count_directory(void)
+{
+    int count;
 
-/* ================================================================
- *  内部函数
- * ================================================================ */
+    /* 先记版本，扫描过程中发生的修改也会使缓存失效。 */
+    s_dir_cached = fs_svc_get_revision(s_path, &s_dir_revision) == ERR_OK;
+    count = fs_svc_dir_count(s_path);
+    if (count < 0) s_dir_cached = 0u;
+    s_file_total = count > UINT16_MAX ? UINT16_MAX : count > 0 ? (uint16_t)count : 0u;
+}
 
 #if WEGUI_FONT_CHINESE_EN == 2
-static void fb_font_clear(void)
+static void fb_font_schedule(void)
 {
-    s_font_count = 0u;
-}
+    uint8_t cursor = wegui_mlist_get_cursor_id();
 
-/* 只收集各行可见窗口内的字形，选中行计入横向滚动偏移。 */
-static uint16_t fb_font_collect(uint16_t *codes)
-{
-    uint16_t count = 0u;
-
-    for (uint8_t i = 0u; i < FB_SLOT_COUNT; i++) {
-        const char *text = s_name_buf[i];
-        int16_t x = i + 1u == s_name_scroll_cursor ? -(int16_t)s_name_scroll_offset : 0;
-
-        while (*text && x < (int16_t)FB_NAME_WIDTH) {
-            uint16_t unicode = lcd_utf8_decode(&text);
-            uint16_t j;
-
-            if (unicode < 0x80u) {
-                x += lcd_driver.fonts_ASCII->width + lcd_driver.fonts_ASCII->scape;
-                continue;
-            }
-            x += 12u + lcd_driver.fonts_UTF8->scape;
-            if (x <= lcd_driver.fonts_UTF8->scape) continue;
-            for (j = 0u; j < count && codes[j] != unicode; j++) {}
-            if (j < count) continue;
-            if (count >= FB_FONT_GLYPH_COUNT) return count;
-            codes[count++] = unicode;
-        }
-    }
-    return count;
-}
-
-/* 可见字形变化时读取字模；全部成功才发布缓存，绘制阶段不访问文件。 */
-static void fb_font_prepare(uint8_t force)
-{
-    uint16_t codes[FB_FONT_GLYPH_COUNT];
-    uint16_t count = fb_font_collect(codes);
-    uint16_t first = 0u, batch;
-    int rc;
-
-    if (!force) {
-        if (s_font_notice) return;
-        for (first = 0u; first < count && first < s_font_count &&
-             codes[first] == s_glyphs[first].unicode; first++) {}
-        if (first == count && count == s_font_count) return;
-    }
-    s_text_count = 0u;
-    for (first = 0u; first < count; first++) s_glyphs[first].unicode = codes[first];
-    first = 0u;
-    fb_font_clear();
-    /* 纯 ASCII 名称或空目录也校验字库，缺失时仍能给出提示。 */
-    do {
-        batch = count - first;
-        if (batch > FB_FONT_BATCH_SIZE) batch = FB_FONT_BATCH_SIZE;
-        rc = fb_fs_font_read(&s_glyphs[first], batch);
-        if (rc != ERR_OK) break;
-        first += batch;
-    } while (first < count);
-
-    if (rc == ERR_OK) {
-        s_font_count = count;
-        s_font_notice = 0u;
-    } else if (!s_font_notice) {
-        char *message = wegui.setting.language == zh_CN ?
-            (rc == ERR_FS_CORRUPT ? "字库损坏" : "无字库") :
-            (rc == ERR_FS_CORRUPT ? "Font damaged" : "Font missing");
-        LOG_W("font unavailable: %d", rc);
-        wegui_push_message_tip(0, message, 2000);
-        s_font_notice = 1u;
-    }
+    fb_text_clear();
+    /* 优先补齐可见字符，再补当前文件名右侧的字形。 */
+    for (uint8_t i = 0u; i < FB_SLOT_COUNT; i++)
+        fb_font_collect(s_name_buf[i], FB_NAME_WIDTH);
+    if (cursor && cursor <= FB_SLOT_COUNT)
+        fb_font_collect(s_name_buf[cursor - 1u], UINT16_MAX);
+    s_font_pending = 1u; /* 空目录也校验字库，以便报告缺失。 */
 }
 #endif
 
@@ -329,10 +335,10 @@ static int fb_fill_names(const fs_dir_entry_t *entry, void *user_data)
     slot = entry->index - window->first;
     if (slot >= window->count) return 1;
     if (strlen(entry->name) < FB_NAME_LEN) strcpy(s_name_buf[slot], entry->name);
+    if (entry->is_dir) s_dir_slots |= (uint8_t)(1u << slot);
     return slot + 1u == window->count ? 1 : 0;
 }
 
-/* 刷新可见名称、菜单链表和滚动位置。 */
 static void refresh_slots(void)
 {
     uint8_t valid;
@@ -350,6 +356,7 @@ static void refresh_slots(void)
     }
 
     memset(s_name_buf, 0, sizeof(s_name_buf));
+    s_dir_slots = 0u;
     window.first = s_top_idx;
     window.count = valid;
     if (s_list_source) {
@@ -365,11 +372,11 @@ static void refresh_slots(void)
         }
     } else if (valid && fs_svc_dir_walk(s_path, fb_fill_names, &window) != ERR_OK) {
         memset(s_name_buf, 0, sizeof(s_name_buf));
+        s_dir_cached = 0u;
     }
     for (uint8_t i = 0; i < FB_SLOT_COUNT; i++) {
         if (i < valid) {
             char *name = s_name_buf[i];
-            /* 两种界面语言共用同一文件名。 */
             fb_slots[i].titel.str_zh_CN    = name[0] ? name : "名称不可用";
             fb_slots[i].titel.str_en_US    = name[0] ? name : "Name unavailable";
             fb_slots[i].discribe = fb_slots[i].titel;
@@ -384,20 +391,13 @@ static void refresh_slots(void)
         fb_slots[i].nextMenu   = (i + 1 < valid) ? &fb_slots[i + 1] : 0x00;
     }
 
-    /* 目录遍历已释放文件系统锁，字形读取在绘制之前完成。 */
-#if WEGUI_FONT_CHINESE_EN == 2
-    if (fb_is_active()) fb_font_prepare(1u);
-#endif
-
-    /* 同步滚动条：告知 mList 真实条目数和虚拟偏移 */
+    /* 滚动条按完整列表定位，菜单链表只含可见槽位。 */
     mList_par.ext_item_count = s_file_total;
     mList_par.ext_offset     = (int32_t)(s_top_idx - 1u) * mList_par.list_y_scape;
 
-    /* 重置滚动条显示计时。 */
     mList_par.scrool_timer = 0;
 }
 
-/* 同步菜单光标 */
 static void sync_cursor(void)
 {
     uint8_t cursor;
@@ -410,18 +410,10 @@ static void sync_cursor(void)
         cursor = 1;
     }
     wegui_mlist_set_cursor_id(cursor);
+#if WEGUI_FONT_CHINESE_EN == 2
+    if (fb_is_active()) fb_font_schedule();
+#endif
 }
-
-/* 获取光标 ID */
-static uint8_t get_cursor(void)
-{
-    extern uint8_t wegui_mlist_get_cursor_id(void);
-    return wegui_mlist_get_cursor_id();
-}
-
-/* ================================================================
- *  公开 API
- * ================================================================ */
 
 void fb_set_path(const char *path)
 {
@@ -429,6 +421,7 @@ void fb_set_path(const char *path)
 
     strncpy(s_path, path, sizeof(s_path) - 1);
     s_path[sizeof(s_path) - 1] = '\0';
+    s_dir_cached = 0u;
 }
 
 void fb_set_callback(fb_callback_t cb)
@@ -441,15 +434,14 @@ uint8_t fb_is_active(void)
     return s_active && s_owner && wegui.menu == s_owner;
 }
 
-/* 滚动使用 WeGui 毫秒时间基准，字形准备与绘制分离。 */
+/* 在 WeGui 绘制前推进横滚并补读一批字形。 */
 void fb_tick(uint16_t ms)
 {
     uint8_t cursor;
     uint16_t length;
-    uint16_t previous_offset = s_name_scroll_offset;
 
     if (!fb_is_active()) return;
-    cursor = get_cursor();
+    cursor = wegui_mlist_get_cursor_id();
     if (cursor != s_name_scroll_cursor) {
         s_name_scroll_cursor = cursor;
         /* 首次从句首停留的末段开始，循环返回时保留完整停留。 */
@@ -481,12 +473,19 @@ void fb_tick(uint16_t ms)
         }
     }
 #if WEGUI_FONT_CHINESE_EN == 2
-    if (previous_offset != s_name_scroll_offset) fb_font_prepare(0u);
-#else
-    (void)previous_offset;
+    int rc = fb_text_update();
+    if (rc == ERR_OK && s_font_status == ERR_OK) s_font_notice = 0u;
+    else if (rc != ERR_OK && !s_font_notice) {
+        s_font_notice = 1u;
+        LOG_W("font unavailable: %d", rc);
+        wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
+                               (rc == ERR_FS_CORRUPT ? "字库损坏" : "无字库") :
+                               (rc == ERR_FS_CORRUPT ? "Font damaged" : "Font missing"), 2000);
+    }
 #endif
 }
 
+/* 初始化目录及首屏窗口。 */
 void fb_begin(void)
 {
     s_list_source = NULL;
@@ -495,7 +494,7 @@ void fb_begin(void)
     memset(fb_slots, 0, sizeof(fb_slots));
 
     s_top_idx     = 1;
-    s_file_total  = fb_fs_get_count(s_path);
+    fb_count_directory();
     s_current_idx = s_file_total > 0 ? 1 : 0;
     s_active = 1;
     s_suspended = 0;
@@ -540,7 +539,6 @@ uint16_t fb_get_index(void)
     return fb_is_active() ? s_current_idx : 0u;
 }
 
-/* 浏览器行优先使用外置字形；未命中时逐字回退片内字库（含基础菜单字）。 */
 static void fb_draw_name(int16_t x, int16_t y, char *text)
 {
 #if WEGUI_FONT_CHINESE_EN == 2
@@ -548,29 +546,7 @@ static void fb_draw_name(int16_t x, int16_t y, char *text)
 
     for (slot = 0u; slot < FB_SLOT_COUNT && text != s_name_buf[slot]; slot++) {}
     if (slot < FB_SLOT_COUNT) {
-        const char *p = text;
-
-        while (*p && x < SCREEN_WIDTH) {
-            uint16_t unicode = lcd_utf8_decode(&p);
-            uint16_t i;
-
-            if (unicode < 0x80u) {
-                lcd_draw_ascii(x, y, (uint8_t)unicode);
-                x += lcd_driver.fonts_ASCII->width + lcd_driver.fonts_ASCII->scape;
-                continue;
-            }
-            for (i = 0u; i < s_font_count && s_glyphs[i].unicode != unicode; i++) {}
-            if (i < s_font_count) {
-                lcd_draw_bitmap(x, y, 12u, 12u, s_glyphs[i].bitmap);
-            } else {
-                /* 外置字库缺字或未加载时，回退片内基础字库。 */
-                unicode_t id;
-                id.u8[0] = (uint8_t)(unicode >> 8);
-                id.u8[1] = (uint8_t)unicode;
-                lcd_draw_unicode(x, y, id);
-            }
-            x += 12u + lcd_driver.fonts_UTF8->scape;
-        }
+        fb_text_draw(x, y, text);
         return;
     }
 #endif
@@ -593,10 +569,11 @@ void fb_draw_utf8_string(int16_t x, int16_t y, char *text)
     lcd_set_driver_box(0u, 0u, SCREEN_WIDTH - 1u, SCREEN_HIGH - 1u);
 }
 
+/* 释放浏览状态，本页字形仍可在缓存中复用。 */
 void fb_quit(void)
 {
 #if WEGUI_FONT_CHINESE_EN == 2
-    fb_font_clear();
+    fb_text_clear();
 #endif
     s_active    = 0;
     s_depth     = 0;
@@ -608,22 +585,18 @@ void fb_quit(void)
     memset(s_hist_idx, 0, sizeof(s_hist_idx));
 }
 
-/* ================================================================
- *  状态挂起 / 恢复
- * ================================================================ */
-
-/* 挂起：仅清除活跃标记，保留全部浏览状态 */
+/* 保留目录和光标供返回时复用。 */
 void fb_suspend(void)
 {
 #if WEGUI_FONT_CHINESE_EN == 2
-    fb_font_clear();
+    fb_text_clear();
 #endif
     s_active    = 0;
     s_owner     = 0x00;
     s_suspended = 1;
 }
 
-/* 恢复：重新激活，刷新目录视图，跳过入场动画 */
+/* 目录版本相同时复用可见窗口。 */
 void fb_resume(void)
 {
     if (!s_suspended) return;
@@ -635,12 +608,17 @@ void fb_resume(void)
     s_font_notice = 0u;
 #endif
 
-    /* 重新扫描目录（文件可能增减） */
+    if (!s_list_source && fb_directory_current()) {
+        mList_par.ext_item_count = s_file_total;
+        mList_par.ext_offset = (int32_t)(s_top_idx - 1u) * mList_par.list_y_scape;
+        sync_cursor();
+        return;
+    }
+
     if (s_list_source) {
         if (s_list_source->count(&s_file_total) != ERR_OK) s_file_total = 0u;
-    } else s_file_total = fb_fs_get_count(s_path);
+    } else fb_count_directory();
 
-    /* 边界修正：文件数减少时防止越界 */
     if (s_current_idx > s_file_total) s_current_idx = s_file_total;
     if (s_current_idx < 1 && s_file_total > 0) s_current_idx = 1;
     if (s_top_idx > s_file_total)
@@ -651,27 +629,24 @@ void fb_resume(void)
     sync_cursor();
 }
 
-/* 定位光标到指定目录下的文件（用于切歌跟随、外部跳转等场景） */
+/* 定位文件并让光标落在可见窗口内。 */
 void fb_set_cursor(const char *dir, uint16_t file_idx)
 {
     if (!dir && !s_list_source) return;
 
-    /* 目录变更则重新定位 */
     if (!s_list_source && strcmp(s_path, dir) != 0) {
         strncpy(s_path, dir, sizeof(s_path) - 1);
         s_path[sizeof(s_path) - 1] = '\0';
-        s_file_total = fb_fs_get_count(s_path);
+        fb_count_directory();
         s_depth = 0;
         memset(s_hist_idx, 0, sizeof(s_hist_idx));
         memset(s_hist_top, 0, sizeof(s_hist_top));
     }
 
-    /* 边界修正 */
     if (file_idx > s_file_total) file_idx = s_file_total;
     if (file_idx < 1 && s_file_total > 0) file_idx = 1;
     s_current_idx = file_idx;
 
-    /* 调整窗口使光标可见 */
     if (s_current_idx < s_top_idx || s_top_idx == 0)
         s_top_idx = s_current_idx;
     if (s_current_idx >= s_top_idx + FB_SLOT_COUNT)
@@ -682,18 +657,30 @@ void fb_set_cursor(const char *dir, uint16_t file_idx)
     sync_cursor();
 }
 
-/* ================================================================
- *  按键处理（1=上 2=返回 3=下 4=确认）
- * ================================================================ */
+/* 返回当前曲目时优先使用有效窗口中的目录序号。 */
+uint8_t fb_select_visible_file(const char *dir, const char *name)
+{
+    if (!name[0] || !fb_is_active() || s_list_source ||
+        strcmp(s_path, dir) != 0 || !fb_directory_current())
+        return 0u;
+    for (uint8_t slot = 0u; slot < FB_SLOT_COUNT; slot++) {
+        if (!(s_dir_slots & (1u << slot)) && strcmp(s_name_buf[slot], name) == 0) {
+            s_current_idx = (uint16_t)(s_top_idx + slot);
+            sync_cursor();
+            return 1u;
+        }
+    }
+    return 0u;
+}
 
+/* 将按键作用于实际目录序号。 */
 uint8_t fb_key_handler(uint8_t key, uint8_t allow_loop)
 {
     uint8_t cursor;
 
-    /* 只处理已初始化且属于当前菜单的浏览器 */
     if (!fb_is_active()) return 0u;
 
-    cursor = get_cursor();
+    cursor = wegui_mlist_get_cursor_id();
 
     /* 标题确认与左键返回共用目录历史，保持标题/返回行语义一致。 */
     if (key == 4 && cursor == 0) key = 2;
@@ -724,14 +711,14 @@ uint8_t fb_key_handler(uint8_t key, uint8_t allow_loop)
         if (s_top_idx != previous_top) refresh_slots();
         sync_cursor();
         return 1u;
-    } else if (key == 2) { /* 返回 */
+    } else if (key == 2) {
         if (s_list_source || s_depth == 0) {
             return wegui_mlist_Back_menu();
         }
 
         if (fb_fs_back(s_path) != 0) return 0u;
 
-        s_file_total   = fb_fs_get_count(s_path);
+        fb_count_directory();
         s_depth--;
         s_current_idx  = s_hist_idx[s_depth];
         s_top_idx      = s_hist_top[s_depth];
@@ -742,7 +729,7 @@ uint8_t fb_key_handler(uint8_t key, uint8_t allow_loop)
         mList_par.list_animation_temp_y = 0;
         mList_par.list_y_offset_cur     = 0;
         mList_par.list_y_offset_target  = 0;
-    } else if (key == 4) { /* 确认 */
+    } else if (key == 4) {
         if (s_list_source) {
             char path[FB_PATH_LEN];
             if (s_current_idx && s_callback &&
@@ -750,10 +737,22 @@ uint8_t fb_key_handler(uint8_t key, uint8_t allow_loop)
                 s_callback(path);
             return 1u;
         }
-        /* 拼接选中项，路径过长时保留当前目录。 */
-        if (fb_fs_enter(s_path, s_current_idx) != 0) return 0u;
-
-        uint8_t is_dir = fb_fs_is_dir(s_path);
+        uint8_t is_dir;
+        if (s_dir_cached && !fb_directory_current()) {
+            /* 目录顺序可能已变，先让屏幕和光标反映新内容。 */
+            fb_suspend();
+            fb_resume();
+            return 1u;
+        }
+        if (cursor && cursor <= FB_SLOT_COUNT && s_name_buf[cursor - 1u][0] &&
+            s_dir_cached) {
+            if (fs_svc_path_join(s_path, sizeof(s_path), s_name_buf[cursor - 1u]) != ERR_OK)
+                return 0u;
+            is_dir = (s_dir_slots & (1u << (cursor - 1u))) != 0u;
+        } else {
+            if (fb_fs_enter(s_path, s_current_idx) != 0) return 0u;
+            is_dir = fb_fs_is_dir(s_path);
+        }
 
         /* 普通文件交给已注册的选中回调。 */
         if (!is_dir) {
@@ -764,18 +763,17 @@ uint8_t fb_key_handler(uint8_t key, uint8_t allow_loop)
                                        "暂不支持播放" : "Cannot play", 2000);
             }
             fb_fs_back(s_path);              /* 回到父目录 */
-            s_file_total = fb_fs_get_count(s_path);
             return 1u;
         }
 
         /* 进入子目录前检查深度和条目数。 */
-        s_file_total = fb_fs_get_count(s_path);
+        fb_count_directory();
 
         if (s_depth >= FB_MAX_DEPTH) {
             wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
                                    "目录层数过深" : "Folder depth limit", 2000);
             fb_fs_back(s_path);
-            s_file_total = fb_fs_get_count(s_path);
+            fb_count_directory();
             return 0u;
         }
 
@@ -783,7 +781,7 @@ uint8_t fb_key_handler(uint8_t key, uint8_t allow_loop)
             wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
                                    "文件夹为空" : "Folder is empty", 2000);
             fb_fs_back(s_path);
-            s_file_total = fb_fs_get_count(s_path);
+            fb_count_directory();
             return 0u;
         }
 
@@ -795,7 +793,7 @@ uint8_t fb_key_handler(uint8_t key, uint8_t allow_loop)
         s_top_idx     = 1;
         refresh_slots();
 
-        wegui_mlist_set_cursor_id(1);
+        sync_cursor();
 
         /* 重置 mList 动画变量 → 产生与 wegui_enter_menu 一致的扇出效果 */
         mList_par.list_animation_temp_y = 0;
@@ -864,6 +862,13 @@ void fb_set_cursor(const char *dir, uint16_t file_idx)
 {
     (void)dir;
     (void)file_idx;
+}
+
+uint8_t fb_select_visible_file(const char *dir, const char *name)
+{
+    (void)dir;
+    (void)name;
+    return 0u;
 }
 
 #endif /* WEGUI_FB_EN */

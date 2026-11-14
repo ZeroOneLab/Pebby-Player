@@ -428,6 +428,23 @@ int bsp_i2s_play_end(uint8_t idx)
     return ERR_OK;
 }
 
+/* 临界区内读取并清零与 DMA 回调共享的统计。 */
+int bsp_i2s_play_gaps(uint8_t idx, uint32_t *count, uint32_t *max_ms, uint8_t reset)
+{
+    if (idx >= I2S_CH_MAX || !count || !max_ms || !s_ch[idx].dma_done) return ERR_PARAM;
+    os_svc_enter_critical();
+    *count = s_ch[idx].queue_gaps;
+    *max_ms = s_ch[idx].queue_max_gap_ms;
+    if (reset) {
+        s_ch[idx].queue_gaps = 0u;
+        s_ch[idx].queue_max_gap_ms = 0u;
+        /* 正在等待下一块时，只统计清零之后的队列空闲时间。 */
+        if (!s_ch[idx].queue_count) s_ch[idx].queue_empty_ms = os_svc_get_tick_ms();
+    }
+    os_svc_exit_critical();
+    return ERR_OK;
+}
+
 /* ================================================================
  *  中断处理（中断入口按项目惯例定义在 bsp 模块内）
  * ================================================================ */

@@ -347,6 +347,13 @@ int app_player_get_lyric_offset(int16_t *offset_ms);
 int app_player_copy_path(char *path, uint32_t size);
 
 /**
+ * @brief   查询音频读取等待文件系统锁的最长时间
+ * @param   [in] reset: 非零时返回清零前的值，并重新开始统计
+ * @return  最长等待毫秒数。Shell 关闭或尚无等待记录时返回 0。
+ */
+uint32_t app_player_read_wait_max(uint8_t reset);
+
+/**
  * @brief   复制播放状态，不暴露内部对象
  * @param   [out] snapshot: 状态副本
  * @retval  ERR_OK 成功；ERR_PARAM 输出参数为空；ERR_NOT_READY 尚未初始化
