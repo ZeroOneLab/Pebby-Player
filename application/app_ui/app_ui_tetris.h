@@ -51,13 +51,8 @@ void app_tetris_ui_select_right(void);
  */
 void app_tetris_ui_begin(void);
 
-/**
- * @brief   进入横屏 Top 5 页面，上下翻页，申请失败由页面提示
- * @param   无
- * @retval  无
- * @note    与对局互斥进入，离开时调用 app_tetris_ui_quit；不接管系统前景回调。
- */
-void app_tetris_ui_scores_begin(void);
+/** @brief 读取五项本地成绩，调用前清零输出数组。 */
+int app_tetris_ui_read_scores(uint32_t *scores);
 
 /**
  * @brief   按 OS 毫秒时间推进下落、按住连移和落地锁定
@@ -82,7 +77,7 @@ void app_tetris_ui_quit(void);
 uint8_t app_tetris_ui_refresh(uint8_t frames, uint16_t time_count);
 
 /**
- * @brief   对局按所选竖握方向映射五键，榜单保持原横屏键位
+ * @brief   对局按所选竖握方向映射五键
  * @param   [in] key: 原设备编号，1 上、2 左、3 下、4 右、5 中
  * @param   [in] event: 消抖后的按键事件
  * @retval  无

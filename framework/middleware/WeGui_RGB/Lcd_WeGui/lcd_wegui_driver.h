@@ -90,8 +90,8 @@ typedef struct Wegui_t_setting
 typedef struct Wegui_sysInfo
 {
 	uint16_t info_fps;//实时刷新率
-	uint16_t cpu_load;//CPU负载
-	uint16_t cpu_time;//刷屏函数总占用时间
+	uint8_t ui_load;//UI 任务运行时间占比，由应用更新
+	uint8_t ui_load_valid;//UI 任务占用采样已就绪
 	uint16_t fps_time;//屏幕刷新时间
 }sysInfo_t;
 //------------------菜单&控件------------------

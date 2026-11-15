@@ -17,12 +17,8 @@
  */
 void app_snake_ui_begin(void);
 
-/**
- * @brief   进入分页的本地 Top 5 页面；申请失败由页面提示
- * @param   无
- * @retval  无
- */
-void app_snake_ui_scores_begin(void);
+/** @brief 读取五项本地成绩，调用前清零输出数组。 */
+int app_snake_ui_read_scores(uint32_t *scores);
 
 /**
  * @brief   按 OS 毫秒时间推进对局；弹窗和熄屏提示期间自动暂停
@@ -40,7 +36,7 @@ void app_snake_ui_loop(void);
 void app_snake_ui_quit(void);
 
 /**
- * @brief   绘制游戏或成绩页面，不访问存储
+ * @brief   绘制游戏页面，不访问存储
  * @param   [in] frames: WeGui 动画帧数
  * @param   [in] time_count: WeGui 刷新间隔（毫秒）
  * @return  非零表示画面已更新，零表示无需刷新。

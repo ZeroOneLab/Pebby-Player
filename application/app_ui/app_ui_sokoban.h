@@ -9,6 +9,8 @@
 
 #include "wegui_4key_port.h"
 
+#define APP_SOKOBAN_LEVELS 20u
+
 /**
  * @brief   读取进度并开始上次选择的关卡，不控制音频
  * @param   无
@@ -24,12 +26,8 @@ void app_sokoban_ui_begin(void);
  */
 void app_sokoban_ui_levels_begin(void);
 
-/**
- * @brief   进入清空进度的确认页
- * @param   无
- * @retval  无
- */
-void app_sokoban_ui_clear_begin(void);
+/** @brief 读取各关的最佳步数，调用前清零输出数组。 */
+int app_sokoban_ui_read_records(uint32_t *best);
 
 /**
  * @brief   在系统提示或屏幕遮挡时取消未完成的中键短按
@@ -47,7 +45,7 @@ void app_sokoban_ui_loop(void);
 void app_sokoban_ui_quit(void);
 
 /**
- * @brief   绘制棋盘、关卡或确认页，绘制期间不访问存储
+ * @brief   绘制棋盘、关卡或结果页，绘制期间不访问存储
  * @param   [in] frames: WeGui 动画帧数
  * @param   [in] time_count: 刷新间隔，单位毫秒
  * @return  非零表示画面更新，零表示无需刷新。

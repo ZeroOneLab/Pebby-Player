@@ -1,5 +1,6 @@
 #include "app_ui_menu.h"
 
+#include "app_ui.h"
 #include "app_ui_clock.h"
 #include "app_ui_screen.h"
 #include "app_ui_snake.h"
@@ -17,11 +18,7 @@
 /* 主菜单 */
 
 menu_t m_main = {
-#if APP_PLAYER_EN
-    .subMenu = &m_music,
-#else
-    .subMenu = &m_ebook,
-#endif
+    .subMenu = &m_clock,
     .titel =
         {
             .str_zh_CN = "主菜单",
@@ -38,13 +35,13 @@ menu_t m_main = {
 menu_t m_ebook = {
     .fatherMenu = &m_main,
     .subMenu = &m_ebook_browse,
-    .nextMenu = &m_games,
+    .nextMenu = &m_sys_display,
     .titel = { .str_zh_CN = "电子书", .str_en_US = "E-books" },
     .discribe = {
 #if APP_PLAYER_EN
-        .str_zh_CN = "2.电子书", .str_en_US = "2.E-books",
+        .str_zh_CN = "4.电子书", .str_en_US = "4.E-books",
 #else
-        .str_zh_CN = "1.电子书", .str_en_US = "1.E-books",
+        .str_zh_CN = "3.电子书", .str_en_US = "3.E-books",
 #endif
     },
     .menuType = mList,
@@ -84,16 +81,16 @@ menu_t m_ebook_controls = {
     .nextMenu = &m_ebook_format,
     .titel = { .str_zh_CN = "操作说明", .str_en_US = "Controls" },
     .discribe = { .str_zh_CN = "3.操作说明", .str_en_US = "3.Controls" },
-    .menuType = mPorgram,
-    .menuPar.mPorgram_Par = { .refresh_fun = app_ebook_ui_guide_refresh },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par = { .Press_func = app_ebook_ui_show_controls },
 };
 
 menu_t m_ebook_format = {
     .fatherMenu = &m_ebook,
     .titel = { .str_zh_CN = "格式说明", .str_en_US = "Format Guide" },
     .discribe = { .str_zh_CN = "4.格式说明", .str_en_US = "4.Format Guide" },
-    .menuType = mPorgram,
-    .menuPar.mPorgram_Par = { .refresh_fun = app_ebook_ui_guide_refresh },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par = { .Press_func = app_ebook_ui_show_formats },
 };
 
 menu_t m_ebook_read = {
@@ -111,7 +108,7 @@ menu_t m_ebook_read = {
 menu_t m_games = {
     .fatherMenu = &m_main,
     .subMenu = &m_game_snake,
-    .nextMenu = &m_clock,
+    .nextMenu = &m_ebook,
     .titel = { .str_zh_CN = "游戏", .str_en_US = "Games" },
     .discribe = {
 #if APP_PLAYER_EN
@@ -121,6 +118,13 @@ menu_t m_games = {
 #endif
     },
     .menuType = mList,
+};
+
+/* 消息控件在清除菜单内执行，当前菜单决定清除哪一款游戏的记录。 */
+static menu_t s_game_clear_confirm = {
+    .discribe = { .str_zh_CN = "1.确认清除", .str_en_US = "1.Confirm Clear" },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par = { .Press_func = app_ui_game_clear_records },
 };
 
 menu_t m_game_snake = {
@@ -148,15 +152,24 @@ menu_t m_game_snake_play = {
 
 menu_t m_game_snake_scores = {
     .fatherMenu = &m_game_snake,
+    .nextMenu = &m_game_snake_clear,
     .titel = { .str_zh_CN = "历史榜单", .str_en_US = "Top 5" },
     .discribe = { .str_zh_CN = "2.历史榜单", .str_en_US = "2.Top 5" },
     .menuType = mPorgram,
     .menuPar.mPorgram_Par = {
-        .begin_fun = app_snake_ui_scores_begin,
-        .loop_fun = app_snake_ui_loop,
-        .quit_fun = app_snake_ui_quit,
-        .refresh_fun = app_snake_ui_refresh,
+        .begin_fun = app_ui_game_records_begin,
+        .quit_fun = app_ui_game_records_quit,
+        .refresh_fun = app_ui_game_records_refresh,
     },
+};
+
+menu_t m_game_snake_clear = {
+    .fatherMenu = &m_game_snake,
+    .subMenu = &s_game_clear_confirm,
+    .titel = { .str_zh_CN = "清除记录?", .str_en_US = "Clear Scores?" },
+    .discribe = { .str_zh_CN = "3.清除记录", .str_en_US = "3.Clear Records" },
+    .menuType = mList,
+    .menuPar.mList_Par = { .begin_fun = wegui_wait_key_release },
 };
 
 menu_t m_game_tetris = {
@@ -184,23 +197,32 @@ menu_t m_game_tetris_play = {
 
 menu_t m_game_tetris_scores = {
     .fatherMenu = &m_game_tetris,
-    .nextMenu = &m_game_tetris_direction,
+    .nextMenu = &m_game_tetris_clear,
     .titel = { .str_zh_CN = "历史榜单", .str_en_US = "Top 5" },
     .discribe = { .str_zh_CN = "2.历史榜单", .str_en_US = "2.Top 5" },
     .menuType = mPorgram,
     .menuPar.mPorgram_Par = {
-        .begin_fun = app_tetris_ui_scores_begin,
-        .loop_fun = app_tetris_ui_loop,
-        .quit_fun = app_tetris_ui_quit,
-        .refresh_fun = app_tetris_ui_refresh,
+        .begin_fun = app_ui_game_records_begin,
+        .quit_fun = app_ui_game_records_quit,
+        .refresh_fun = app_ui_game_records_refresh,
     },
+};
+
+menu_t m_game_tetris_clear = {
+    .fatherMenu = &m_game_tetris,
+    .subMenu = &s_game_clear_confirm,
+    .nextMenu = &m_game_tetris_direction,
+    .titel = { .str_zh_CN = "清除记录?", .str_en_US = "Clear Scores?" },
+    .discribe = { .str_zh_CN = "3.清除记录", .str_en_US = "3.Clear Records" },
+    .menuType = mList,
+    .menuPar.mList_Par = { .begin_fun = wegui_wait_key_release },
 };
 
 menu_t m_game_tetris_direction = {
     .fatherMenu = &m_game_tetris,
     .subMenu = &m_game_tetris_left,
     .titel = { .str_zh_CN = "旋转方向", .str_en_US = "Orientation" },
-    .discribe = { .str_zh_CN = "3.旋转方向", .str_en_US = "3.Orientation" },
+    .discribe = { .str_zh_CN = "4.旋转方向", .str_en_US = "4.Orientation" },
     .menuType = mList,
     .menuPar.mList_Par = { .begin_fun = app_tetris_ui_direction_begin },
 };
@@ -239,7 +261,7 @@ menu_t m_game_sokoban = {
 
 menu_t m_game_sokoban_play = {
     .fatherMenu = &m_game_sokoban,
-    .nextMenu = &m_game_sokoban_levels,
+    .nextMenu = &m_game_sokoban_scores,
     .titel = { .str_zh_CN = "推箱子", .str_en_US = "Sokoban" },
     .discribe = { .str_zh_CN = "1.开始游戏", .str_en_US = "1.Play" },
     .menuType = mPorgram,
@@ -253,9 +275,8 @@ menu_t m_game_sokoban_play = {
 
 menu_t m_game_sokoban_levels = {
     .fatherMenu = &m_game_sokoban,
-    .nextMenu = &m_game_sokoban_clear,
     .titel = { .str_zh_CN = "选择关卡", .str_en_US = "Select level" },
-    .discribe = { .str_zh_CN = "2.选择关卡", .str_en_US = "2.Select level" },
+    .discribe = { .str_zh_CN = "4.选择关卡", .str_en_US = "4.Select level" },
     .menuType = mPorgram,
     .menuPar.mPorgram_Par = {
         .begin_fun = app_sokoban_ui_levels_begin,
@@ -265,17 +286,27 @@ menu_t m_game_sokoban_levels = {
     },
 };
 
-menu_t m_game_sokoban_clear = {
+menu_t m_game_sokoban_scores = {
     .fatherMenu = &m_game_sokoban,
-    .titel = { .str_zh_CN = "清空进度", .str_en_US = "Clear progress" },
-    .discribe = { .str_zh_CN = "3.清空进度", .str_en_US = "3.Clear progress" },
+    .nextMenu = &m_game_sokoban_clear,
+    .titel = { .str_zh_CN = "历史榜单", .str_en_US = "Best Moves" },
+    .discribe = { .str_zh_CN = "2.历史榜单", .str_en_US = "2.Best Moves" },
     .menuType = mPorgram,
     .menuPar.mPorgram_Par = {
-        .begin_fun = app_sokoban_ui_clear_begin,
-        .loop_fun = app_sokoban_ui_loop,
-        .quit_fun = app_sokoban_ui_quit,
-        .refresh_fun = app_sokoban_ui_refresh,
+        .begin_fun = app_ui_game_records_begin,
+        .quit_fun = app_ui_game_records_quit,
+        .refresh_fun = app_ui_game_records_refresh,
     },
+};
+
+menu_t m_game_sokoban_clear = {
+    .fatherMenu = &m_game_sokoban,
+    .subMenu = &s_game_clear_confirm,
+    .nextMenu = &m_game_sokoban_levels,
+    .titel = { .str_zh_CN = "清除进度?", .str_en_US = "Clear Progress?" },
+    .discribe = { .str_zh_CN = "3.清除记录", .str_en_US = "3.Clear Records" },
+    .menuType = mList,
+    .menuPar.mList_Par = { .begin_fun = wegui_wait_key_release },
 };
 
 menu_t m_game_2048 = {
@@ -302,15 +333,24 @@ menu_t m_game_2048_play = {
 
 menu_t m_game_2048_scores = {
     .fatherMenu = &m_game_2048,
+    .nextMenu = &m_game_2048_clear,
     .titel = { .str_zh_CN = "历史榜单", .str_en_US = "Top 5" },
     .discribe = { .str_zh_CN = "2.历史榜单", .str_en_US = "2.Top 5" },
     .menuType = mPorgram,
     .menuPar.mPorgram_Par = {
-        .begin_fun = app_2048_ui_scores_begin,
-        .loop_fun = app_2048_ui_loop,
-        .quit_fun = app_2048_ui_quit,
-        .refresh_fun = app_2048_ui_refresh,
+        .begin_fun = app_ui_game_records_begin,
+        .quit_fun = app_ui_game_records_quit,
+        .refresh_fun = app_ui_game_records_refresh,
     },
+};
+
+menu_t m_game_2048_clear = {
+    .fatherMenu = &m_game_2048,
+    .subMenu = &s_game_clear_confirm,
+    .titel = { .str_zh_CN = "清除记录?", .str_en_US = "Clear Scores?" },
+    .discribe = { .str_zh_CN = "3.清除记录", .str_en_US = "3.Clear Records" },
+    .menuType = mList,
+    .menuPar.mList_Par = { .begin_fun = wegui_wait_key_release },
 };
 
 /* 时钟 */
@@ -318,7 +358,11 @@ menu_t m_game_2048_scores = {
 menu_t m_clock = {
     .fatherMenu = &m_main,
     .subMenu = &m_clock_show,
-    .nextMenu = &m_sys_display,
+#if APP_PLAYER_EN
+    .nextMenu = &m_music,
+#else
+    .nextMenu = &m_games,
+#endif
     .titel =
         {
             .str_zh_CN = "时钟",
@@ -326,13 +370,8 @@ menu_t m_clock = {
         },
     .discribe =
         {
-#if APP_PLAYER_EN
-            .str_zh_CN = "4.时钟",
-            .str_en_US = "4.Clock",
-#else
-            .str_zh_CN = "3.时钟",
-            .str_en_US = "3.Clock",
-#endif
+            .str_zh_CN = "1.时钟",
+            .str_en_US = "1.Clock",
         },
     .menuType = mList, // 菜单类型
 };
@@ -549,7 +588,7 @@ menu_t m_clock_time_settings_second = {
 menu_t m_music = {
     .fatherMenu = &m_main,
     .subMenu = &m_music_browse,
-    .nextMenu = &m_ebook,
+    .nextMenu = &m_games,
     .titel =
         {
             .str_zh_CN = "音乐",
@@ -557,8 +596,8 @@ menu_t m_music = {
         },
     .discribe =
         {
-            .str_zh_CN = "1.音乐",
-            .str_en_US = "1.Music",
+            .str_zh_CN = "2.音乐",
+            .str_en_US = "2.Music",
         },
     .menuType = mList,
 };
@@ -629,7 +668,7 @@ menu_t m_music_stop = {
 menu_t m_music_settings = {
     .fatherMenu = &m_music,
     .subMenu = &m_music_mode,
-    .nextMenu = &m_music_effects,
+    .nextMenu = &m_music_listening_time,
     .titel =
         {
             .str_zh_CN = "播放设置",
@@ -755,7 +794,7 @@ menu_t m_music_mode_random = {
 menu_t m_music_scope = {
     .fatherMenu = &m_music_settings,
     .subMenu = &m_music_scope_folder,
-    .nextMenu = &m_music_timer,
+    .nextMenu = &m_music_display,
     .titel =
         {
             .str_zh_CN = "播放范围",
@@ -814,9 +853,20 @@ menu_t m_music_scope_recursive = {
         },
 };
 
+menu_t m_music_display = {
+    .fatherMenu = &m_music_settings,
+    .subMenu = &m_music_display_lyric,
+    .nextMenu = &m_music_timer,
+    .titel = { .str_zh_CN = "播放显示", .str_en_US = "Player View" },
+    .discribe = { .str_zh_CN = "3.播放显示", .str_en_US = "3.Player View" },
+    .menuType = mList,
+    .menuPar.mList_Par = { .begin_fun = app_player_ui_settings_begin },
+};
+
 menu_t m_music_timer = {
     .fatherMenu = &m_music_settings,
     .subMenu = &m_music_timer_remaining,
+    .nextMenu = &m_music_volume,
     .titel =
         {
             .str_zh_CN = "定时停止",
@@ -824,8 +874,8 @@ menu_t m_music_timer = {
         },
     .discribe =
         {
-            .str_zh_CN = "3.定时停止",
-            .str_en_US = "3.Stop Timer",
+            .str_zh_CN = "4.定时停止",
+            .str_en_US = "4.Stop Timer",
         },
     .menuType = mList,
     .menuPar.mList_Par =
@@ -886,30 +936,8 @@ menu_t m_music_timer_finish = {
         },
 };
 
-menu_t m_music_effects = {
-    .fatherMenu = &m_music,
-    .subMenu = &m_music_volume,
-    .nextMenu = &m_music_display,
-    .titel =
-        {
-            .str_zh_CN = "声音设置",
-            .str_en_US = "Sound",
-        },
-    .discribe =
-        {
-            .str_zh_CN = "7.声音设置",
-            .str_en_US = "7.Sound",
-        },
-    .menuType = mList,
-    .menuPar.mList_Par =
-        {
-            .begin_fun = app_player_ui_settings_begin,
-            .quit_fun = app_player_ui_settings_save,
-        },
-};
-
 menu_t m_music_volume = {
-    .fatherMenu = &m_music_effects,
+    .fatherMenu = &m_music_settings,
     .nextMenu = &m_music_stereo_strength,
     .titel =
         {
@@ -918,8 +946,8 @@ menu_t m_music_volume = {
         },
     .discribe =
         {
-            .str_zh_CN = "1.音量",
-            .str_en_US = "1.Volume",
+            .str_zh_CN = "5.音量",
+            .str_en_US = "5.Volume",
         },
     .menuType = wSlider,
     .menuPar.wSliderTip_Par =
@@ -938,7 +966,8 @@ menu_t m_music_volume = {
 };
 
 menu_t m_music_stereo_strength = {
-    .fatherMenu = &m_music_effects,
+    .fatherMenu = &m_music_settings,
+    .nextMenu = &m_music_lyric_offset,
     .titel =
         {
             .str_zh_CN = "立体声增强",
@@ -946,8 +975,8 @@ menu_t m_music_stereo_strength = {
         },
     .discribe =
         {
-            .str_zh_CN = "2.立体声增强",
-            .str_en_US = "2.Stereo Boost",
+            .str_zh_CN = "6.立体声增强",
+            .str_en_US = "6.Stereo Boost",
         },
     .menuType = wSlider,
     .menuPar.wSliderTip_Par =
@@ -966,31 +995,8 @@ menu_t m_music_stereo_strength = {
         },
 };
 
-menu_t m_music_display = {
-    .fatherMenu = &m_music,
-    .subMenu = &m_music_display_inline,
-    .nextMenu = &m_music_listening_time,
-    .titel =
-        {
-            .str_zh_CN = "播放显示",
-            .str_en_US = "Player View",
-        },
-    .discribe =
-        {
-            .str_zh_CN = "8.播放显示",
-            .str_en_US = "8.Player View",
-        },
-    .menuType = mList,
-    .menuPar.mList_Par =
-        {
-            .begin_fun = app_player_ui_settings_begin,
-            .quit_fun = app_player_ui_settings_save,
-        },
-};
-
 menu_t m_music_display_inline = {
     .fatherMenu = &m_music_display,
-    .nextMenu = &m_music_display_lyric,
     .titel =
         {
             .str_zh_CN = "歌名歌手同行",
@@ -998,8 +1004,8 @@ menu_t m_music_display_inline = {
         },
     .discribe =
         {
-            .str_zh_CN = "1.歌名歌手同行",
-            .str_en_US = "1.Title + Artist",
+            .str_zh_CN = "3.歌名歌手同行",
+            .str_en_US = "3.Title + Artist",
         },
     .menuType = wCheckBox,
     .menuPar.wCheckBox_Par =
@@ -1019,8 +1025,8 @@ menu_t m_music_display_lyric = {
         },
     .discribe =
         {
-            .str_zh_CN = "2.显示歌词",
-            .str_en_US = "2.Show Lyrics",
+            .str_zh_CN = "1.显示歌词",
+            .str_en_US = "1.Show Lyrics",
         },
     .menuType = wCheckBox,
     .menuPar.wCheckBox_Par =
@@ -1032,7 +1038,7 @@ menu_t m_music_display_lyric = {
 
 menu_t m_music_display_spectrum = {
     .fatherMenu = &m_music_display,
-    .nextMenu = &m_music_lyric_offset,
+    .nextMenu = &m_music_display_inline,
     .titel =
         {
             .str_zh_CN = "显示频谱",
@@ -1040,8 +1046,8 @@ menu_t m_music_display_spectrum = {
         },
     .discribe =
         {
-            .str_zh_CN = "3.显示频谱",
-            .str_en_US = "3.Show Spectrum",
+            .str_zh_CN = "2.显示频谱",
+            .str_en_US = "2.Show Spectrum",
         },
     .menuType = wCheckBox,
     .menuPar.wCheckBox_Par =
@@ -1052,7 +1058,7 @@ menu_t m_music_display_spectrum = {
 };
 
 menu_t m_music_lyric_offset = {
-    .fatherMenu = &m_music_display,
+    .fatherMenu = &m_music_settings,
     .titel =
         {
             .str_zh_CN = "歌词偏移",
@@ -1060,8 +1066,8 @@ menu_t m_music_lyric_offset = {
         },
     .discribe =
         {
-            .str_zh_CN = "4.歌词偏移",
-            .str_en_US = "4.Lyric Shift",
+            .str_zh_CN = "7.歌词偏移",
+            .str_en_US = "7.Lyric Shift",
         },
     .menuType = wSlider,
     .menuPar.wSliderTip_Par =
@@ -1090,8 +1096,8 @@ menu_t m_music_listening_time = {
         },
     .discribe =
         {
-            .str_zh_CN = "9.累计听歌时间",
-            .str_en_US = "9.Listening Time",
+            .str_zh_CN = "7.累计听歌时间",
+            .str_en_US = "7.Listening Time",
         },
     .menuType = wMessage,
     .menuPar.wMessage_Par =
@@ -1104,7 +1110,7 @@ menu_t m_music_info = {
     .fatherMenu = &m_music,
     .subMenu = &m_music_info_mp3,
     .titel = { .str_zh_CN = "音乐说明", .str_en_US = "Format Guide" },
-    .discribe = { .str_zh_CN = "10.音乐说明", .str_en_US = "10.Format Guide" },
+    .discribe = { .str_zh_CN = "8.音乐说明", .str_en_US = "8.Format Guide" },
     .menuType = mList,
 };
 
@@ -1514,12 +1520,24 @@ menu_t m_storage_sd_stat = {
 
 menu_t m_storage_sd_capacity = {
     .fatherMenu = &m_storage,
-    .titel = { .str_zh_CN = "容量", .str_en_US = "Capacity" },
-    .discribe = { .str_zh_CN = "2.容量", .str_en_US = "2.Capacity" },
+    .nextMenu = &m_storage_sd_free,
+    .titel = { .str_zh_CN = "总容量", .str_en_US = "Total Capacity" },
+    .discribe = { .str_zh_CN = "2.总容量", .str_en_US = "2.Total" },
     .menuType = wMessage,
     .menuPar.wMessage_Par = {
         .Press_func = app_storage_show_capacity,
         .Value_string = g_app_storage_sd_total,
+    },
+};
+
+menu_t m_storage_sd_free = {
+    .fatherMenu = &m_storage,
+    .titel = { .str_zh_CN = "可用空间", .str_en_US = "Free Space" },
+    .discribe = { .str_zh_CN = "3.可用空间", .str_en_US = "3.Free Space" },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par = {
+        .Press_func = app_storage_show_capacity,
+        .Value_string = g_app_storage_sd_free,
     },
 };
 
@@ -1706,6 +1724,7 @@ menu_t m_sys_about_model = {
 
 menu_t m_sys_about_version = {
     .fatherMenu = &m_sys_about,
+    .nextMenu = &m_sys_about_author,
     .titel =
         {
             .str_zh_CN = "版本",     // 中文标题
@@ -1727,6 +1746,26 @@ menu_t m_sys_about_version = {
                     .str_en_US = g_app_sys_version, // 英文描述
                 },
         },
+};
+
+menu_t m_sys_about_author = {
+    .fatherMenu = &m_sys_about,
+    .nextMenu = &m_sys_about_project,
+    .titel = { .str_zh_CN = "作者", .str_en_US = "Author" },
+    .discribe = { .str_zh_CN = "3.作者", .str_en_US = "3.Author" },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par = {
+        .Value_string = "零壹实验室",
+        .Tip_string = { .str_zh_CN = "零壹实验室", .str_en_US = "ZeroOneLab" },
+    },
+};
+
+menu_t m_sys_about_project = {
+    .fatherMenu = &m_sys_about,
+    .titel = { .str_zh_CN = "项目地址", .str_en_US = "Project URL" },
+    .discribe = { .str_zh_CN = "4.项目地址", .str_en_US = "4.Project URL" },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par = { .Press_func = app_sys_show_project_url },
 };
 
 menu_t m_sys_menu_loop = {

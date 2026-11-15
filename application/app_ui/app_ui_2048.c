@@ -24,7 +24,6 @@
 
 #define GAME_2048_SIDE          4u
 #define GAME_2048_CELLS         (GAME_2048_SIDE * GAME_2048_SIDE)
-#define GAME_2048_TOP_COUNT     5u
 #define GAME_2048_RECORD_KEY    "game.2048.top5"
 #define GAME_2048_RECORD_BYTES  32u
 #define GAME_2048_SCORE_MAX     99999996u
@@ -32,20 +31,19 @@
 #define GAME_2048_MAX_POWER     17u
 
 enum { GAME_2048_PLAY, GAME_2048_PAUSED, GAME_2048_ACTIONS, GAME_2048_WIN,
-       GAME_2048_RESULT, GAME_2048_SCORES, GAME_2048_CLEAR,
+       GAME_2048_RESULT,
        GAME_2048_REVIEW, GAME_2048_WIN_REVIEW };
 
 /* 格子存储二的指数，零表示空格；对局与榜单互斥借用共享游戏区。 */
 typedef struct {
     uint32_t random;
     uint32_t score;
-    uint32_t top[GAME_2048_TOP_COUNT];
+    uint32_t top[APP_UI_GAME_TOP_COUNT];
     int record_error;
     int save_error;
     uint8_t cells[GAME_2048_CELLS];
     uint8_t state;
     uint8_t focus;
-    uint8_t page;
     uint8_t center_down;
     uint8_t center_resume;
     uint8_t won;             /**< 达到 2048 后锁存，继续挑战不再重复提示 */
@@ -83,7 +81,7 @@ static uint32_t game_2048_crc(const uint8_t *data, uint32_t size)
 }
 
 /* 固定长度、版本、小端分数和 CRC；验证失败不自动覆盖原记录。 */
-static int game_2048_load(void)
+int app_2048_ui_read_scores(uint32_t *top)
 {
     uint8_t data[GAME_2048_RECORD_BYTES] = {0};
     nvs_store_t *store = nvs_svc_store_find(APP_STORAGE_PARAM_STORE_NAME);
@@ -96,14 +94,14 @@ static int game_2048_load(void)
     if (rc != ERR_OK) return rc;
     if (memcmp(data, "204\x01", 4u) || game_2048_u32(data + 24u) ||
         game_2048_u32(data + 28u) != game_2048_crc(data, 28u)) return ERR_FS_CORRUPT;
-    for (uint8_t i = 0u; i < GAME_2048_TOP_COUNT; i++) {
+    for (uint8_t i = 0u; i < APP_UI_GAME_TOP_COUNT; i++) {
         uint32_t score = game_2048_u32(data + 4u + i * 4u);
 
         if (score > previous || score % 4u) return ERR_FS_CORRUPT;
         previous = score;
     }
-    for (uint8_t i = 0u; i < GAME_2048_TOP_COUNT; i++)
-        s_2048->top[i] = game_2048_u32(data + 4u + i * 4u);
+    for (uint8_t i = 0u; i < APP_UI_GAME_TOP_COUNT; i++)
+        top[i] = game_2048_u32(data + 4u + i * 4u);
     return ERR_OK;
 }
 
@@ -113,13 +111,17 @@ static int game_2048_save(void)
     nvs_store_t *store = nvs_svc_store_find(APP_STORAGE_PARAM_STORE_NAME);
 
     if (!store) return ERR_NOT_READY;
-    for (uint8_t i = 0u; i < GAME_2048_TOP_COUNT; i++)
+    for (uint8_t i = 0u; i < APP_UI_GAME_TOP_COUNT; i++)
         game_2048_put_u32(data + 4u + i * 4u, s_2048->top[i]);
     game_2048_put_u32(data + 28u, game_2048_crc(data, 28u));
     return nvs_svc_set_blob(store, GAME_2048_RECORD_KEY, data, sizeof(data));
 }
 #else
-static int game_2048_load(void) { return ERR_NOT_SUPPORT; }
+int app_2048_ui_read_scores(uint32_t *top)
+{
+    (void)top;
+    return ERR_NOT_SUPPORT;
+}
 static int game_2048_save(void) { return ERR_NOT_SUPPORT; }
 #endif
 
@@ -169,9 +171,9 @@ static void game_2048_finish(void)
     s_2048->center_down = 0u;
     s_2048->rank = 0u;
     s_2048->dirty = 1u;
-    for (uint8_t i = 0u; i < GAME_2048_TOP_COUNT; i++) {
+    for (uint8_t i = 0u; i < APP_UI_GAME_TOP_COUNT; i++) {
         if (s_2048->score <= s_2048->top[i]) continue;
-        for (uint8_t j = GAME_2048_TOP_COUNT - 1u; j > i; j--) s_2048->top[j] = s_2048->top[j - 1u];
+        for (uint8_t j = APP_UI_GAME_TOP_COUNT - 1u; j > i; j--) s_2048->top[j] = s_2048->top[j - 1u];
         s_2048->top[i] = s_2048->score;
         s_2048->rank = (uint8_t)(i + 1u);
         s_2048->scores_dirty = 1u;
@@ -271,7 +273,7 @@ static uint8_t game_2048_open(void)
     memset(s_2048, 0, sizeof(*s_2048));
     s_2048->random = os_svc_get_tick_ms() ^ 0x9E3779B9u;
     if (!s_2048->random) s_2048->random = 1u;
-    s_2048->record_error = game_2048_load();
+    s_2048->record_error = app_2048_ui_read_scores(s_2048->top);
     if (s_2048->record_error != ERR_OK) LOG_W("scores unavailable: %d", s_2048->record_error);
     s_2048->dirty = 1u;
     return 1u;
@@ -281,14 +283,6 @@ static uint8_t game_2048_open(void)
 void app_2048_ui_begin(void)
 {
     if (game_2048_open()) game_2048_restart();
-}
-
-/* 榜单三项一页，默认聚焦返回。 */
-void app_2048_ui_scores_begin(void)
-{
-    if (!game_2048_open()) return;
-    s_2048->state = GAME_2048_SCORES;
-    s_2048->focus = 1u;
 }
 
 /* 归还游戏区，不保存中途成绩。 */
@@ -481,30 +475,7 @@ uint8_t app_2048_ui_refresh(uint8_t frames, uint16_t time_count)
         }
         game_2048_choices(45, chinese ? "重开" : "Restart", chinese ? "退出" : "Exit");
         break;
-    case GAME_2048_SCORES:
-        snprintf(text, sizeof(text), chinese ? "排行榜 %u/2" : "Top 5 %u/2", (unsigned)(s_2048->page + 1u));
-        game_2048_center(0, text);
-        if (s_2048->record_error != ERR_OK) game_2048_center(24, chinese ? "记录不可用" : "Scores unavailable");
-        else for (uint8_t row = 0u; row < 3u; row++) {
-            uint8_t index = (uint8_t)(s_2048->page * 3u + row);
-
-            if (index >= GAME_2048_TOP_COUNT) break;
-            if (s_2048->top[index]) snprintf(text, sizeof(text), "%u. %lu", (unsigned)(index + 1u), (unsigned long)s_2048->top[index]);
-            else snprintf(text, sizeof(text), "%u. ----", (unsigned)(index + 1u));
-            game_2048_center((int16_t)(15u + row * 12u), text);
-        }
-        if (!s_2048->focus) { lcd_fill_box(0, 52, 49, 63); lcd_set_driver_mode(write_0); }
-        lcd_draw_utf8_string(6, 52, chinese ? "清空" : "Clear");
-        lcd_set_driver_mode(write_1);
-        if (s_2048->focus) { lcd_fill_box(78, 52, 127, 63); lcd_set_driver_mode(write_0); }
-        lcd_draw_utf8_string(86, 52, chinese ? "返回" : "Back");
-        lcd_set_driver_mode(write_1);
-        break;
     default:
-        game_2048_center(6, chinese ? "清空排行榜?" : "Clear scores?");
-        game_2048_choices(25, chinese ? "取消" : "Cancel", chinese ? "清空" : "Clear");
-        game_2048_center(50, s_2048->save_error != ERR_OK ?
-                         (chinese ? "清空失败" : "Clear failed") : (chinese ? "中键确认" : "Center: confirm"));
         break;
     }
     return 1u;
@@ -527,18 +498,6 @@ static void game_2048_confirm(void)
     case GAME_2048_WIN:
         if (s_2048->focus || !game_2048_can_move()) game_2048_finish();
         else s_2048->state = GAME_2048_PLAY;
-        break;
-    case GAME_2048_SCORES:
-        if (s_2048->focus) wegui_enter_menu(&m_game_2048);
-        else { s_2048->state = GAME_2048_CLEAR; s_2048->focus = 0u; s_2048->save_error = ERR_OK; }
-        break;
-    case GAME_2048_CLEAR:
-        if (!s_2048->focus) { s_2048->state = GAME_2048_SCORES; s_2048->focus = 1u; }
-        else {
-            s_2048->save_error = app_2048_ui_reset_scores();
-            if (s_2048->save_error == ERR_OK) { s_2048->state = GAME_2048_SCORES; s_2048->page = 0u; s_2048->focus = 1u; }
-            else LOG_W("clear scores failed: %d", s_2048->save_error);
-        }
         break;
     default:
         break;
@@ -565,8 +524,6 @@ void app_2048_ui_key(uint8_t key, Key_return_t event)
         else if (state == GAME_2048_REVIEW) s_2048->state = GAME_2048_RESULT;
         else if (state == GAME_2048_WIN) s_2048->state = GAME_2048_WIN_REVIEW;
         else if (state == GAME_2048_WIN_REVIEW) s_2048->state = GAME_2048_WIN;
-        else if (state == GAME_2048_CLEAR) { s_2048->state = GAME_2048_SCORES; s_2048->focus = 1u; }
-        else if (state == GAME_2048_SCORES) { wegui_enter_menu(&m_game_2048); return; }
         else { s_2048->state = GAME_2048_ACTIONS; s_2048->focus = 0u; }
         s_2048->dirty = 1u;
         wegui_wait_key_release();
@@ -595,7 +552,6 @@ void app_2048_ui_key(uint8_t key, Key_return_t event)
     else {
         if (key == 2u) s_2048->focus = 0u;
         else if (key == 4u) s_2048->focus = 1u;
-        else if (state == GAME_2048_SCORES && (key == 1u || key == 3u)) s_2048->page ^= 1u;
         s_2048->dirty = 1u;
     }
 }

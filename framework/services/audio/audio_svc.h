@@ -19,7 +19,7 @@ typedef enum {
     AUDIO_EVT_META      = 0,  /**< 元数据提取完成，可调 get_info */
     AUDIO_EVT_STARTED   = 1,  /**< 解码循环已启动                */
     AUDIO_EVT_COMPLETED = 2,  /**< 播放正常结束                   */
-    AUDIO_EVT_STOPPED   = 3,  /**< 停止请求完成                   */
+    AUDIO_EVT_STOPPED   = 3,  /**< 停止请求释放完成，value 为输出收尾结果 */
     AUDIO_EVT_ERROR     = 6,  /**< 解码错误，value=错误码          */
     AUDIO_EVT_SEEKED    = 7,  /**< 定位完成，value=结果；非终止事件 */
 } audio_event_t;

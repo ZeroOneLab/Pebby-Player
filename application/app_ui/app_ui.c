@@ -18,6 +18,8 @@
 #include "lcd_driver.h"
 #include "lcd_wegui_config.h"
 #include "lcd_wegui_driver.h"
+#include "lcd_wegui_menu_mlist.h"
+#include "lcd_wegui_tip.h"
 
 #include "app_ui_menu.h"
 #include "app_ui_clock.h"
@@ -37,6 +39,36 @@
 #endif
 
 #include "app_settings_ui.h"
+
+void app_ui_draw_options_hint(void)
+{
+    char *back = wegui.setting.language == zh_CN ? "<返回" : "<Back";
+    char *confirm = wegui.setting.language == zh_CN ? "确定>" : "OK>";
+
+    lcd_set_driver_mode(write_1);
+    lcd_draw_utf8_string(1, 0, back);
+    lcd_draw_utf8_string((int16_t)(SCREEN_WIDTH - 1 - lcd_get_utf8_string_xlen(confirm)), 0, confirm);
+    lcd_draw_line(0, 12, SCREEN_WIDTH - 1, 12);
+}
+
+void app_ui_draw_centered_text(int16_t y, char *text)
+{
+    int16_t width = (int16_t)lcd_get_utf8_string_xlen(text);
+    lcd_draw_utf8_string((int16_t)((SCREEN_WIDTH - width) / 2), y, text);
+}
+
+void app_ui_draw_list_scrollbar(uint32_t top, uint32_t count, uint8_t visible_rows)
+{
+    const uint16_t track = SCREEN_HIGH - 13u;
+    uint16_t thumb, y;
+
+    if (count <= visible_rows) return;
+    thumb = (uint16_t)((track * visible_rows) / count);
+    if (thumb < 4u) thumb = 4u;
+    y = (uint16_t)(13u + ((uint64_t)top * (track - thumb)) / (count - visible_rows));
+    lcd_draw_line(SCREEN_WIDTH - 1, 13, SCREEN_WIDTH - 1, SCREEN_HIGH - 1);
+    lcd_fill_box(SCREEN_WIDTH - 3, y, SCREEN_WIDTH - 1, (int16_t)(y + thumb - 1u));
+}
 
 /* ================================================================
  *  顶部电源状态（菜单 / 播放页 / 时钟页共用）
@@ -123,6 +155,39 @@ static void app_ui_draw_menu_status(int16_t y)
 
 static void app_ui_program_key(uint8_t key, Key_return_t ev);
 
+/* 与串口 ps 使用同一运行时钟，按最近 500 ms 的差分显示 UI 任务占用。 */
+static void app_ui_update_load(uint32_t now_ms)
+{
+    static uint32_t last_ms;
+    static uint64_t last_task_time, last_total_time;
+    uint64_t task_time, total_time;
+
+    if (!wegui.setting.debug_windows_en) {
+        last_total_time = 0u;
+        wegui.sysInfo.ui_load_valid = 0u;
+        return;
+    }
+    if (last_total_time && now_ms - last_ms < 500u) return;
+
+    if (os_svc_get_current_task_run_time(&task_time, &total_time) != ERR_OK) {
+        wegui.sysInfo.ui_load_valid = 0u;
+        return;
+    }
+    if (last_total_time && total_time > last_total_time && task_time >= last_task_time) {
+        uint64_t elapsed = total_time - last_total_time;
+        uint64_t used = task_time - last_task_time;
+        uint8_t load = used >= elapsed ? 100u : (uint8_t)((used * 100u + elapsed / 2u) / elapsed);
+
+        if (!wegui.sysInfo.ui_load_valid || wegui.sysInfo.ui_load != load)
+            wegui.redraw = 1u;
+        wegui.sysInfo.ui_load = load;
+        wegui.sysInfo.ui_load_valid = 1u;
+    }
+    last_ms = now_ms;
+    last_task_time = task_time;
+    last_total_time = total_time;
+}
+
 static void ui_app_task(void *arg)
 {
     uint32_t prev_ms;
@@ -164,6 +229,7 @@ static void ui_app_task(void *arg)
 
         now_ms = os_svc_get_tick_ms();
         app_sys_status_tick(now_ms);
+        app_ui_update_load(now_ms);
         wegui_loop_func();
 #if APP_USB_MSC_EN
         app_usb_reader_poll();
@@ -200,6 +266,148 @@ void app_ui_game_release(void *state)
     if (state && state == s_game_workspace) s_game_borrowed = 0u;
 }
 
+#define GAME_RECORD_VISIBLE_ROWS 4u
+
+typedef struct {
+    menu_t *scores_menu;
+    menu_t *clear_menu;
+    int (*read)(uint32_t *values);
+    int (*clear)(void);
+    uint8_t count;
+} game_record_menu_t;
+
+static const game_record_menu_t s_game_record_menus[] = {
+    { &m_game_snake_scores, &m_game_snake_clear,
+      app_snake_ui_read_scores, app_snake_ui_reset_scores, APP_UI_GAME_TOP_COUNT },
+    { &m_game_tetris_scores, &m_game_tetris_clear,
+      app_tetris_ui_read_scores, app_tetris_ui_reset_scores, APP_UI_GAME_TOP_COUNT },
+    { &m_game_sokoban_scores, &m_game_sokoban_clear,
+      app_sokoban_ui_read_records, app_sokoban_ui_reset_progress, APP_SOKOBAN_LEVELS },
+    { &m_game_2048_scores, &m_game_2048_clear,
+      app_2048_ui_read_scores, app_2048_ui_reset_scores, APP_UI_GAME_TOP_COUNT },
+};
+
+static const game_record_menu_t *s_active_game_records;
+static uint32_t *s_game_records;
+static int s_game_records_error;
+static uint8_t s_game_records_top;
+static uint8_t s_game_records_dirty;
+
+static const game_record_menu_t *game_records_menu(menu_t *menu)
+{
+    for (size_t i = 0u; i < sizeof(s_game_record_menus) / sizeof(s_game_record_menus[0]); i++) {
+        const game_record_menu_t *entry = &s_game_record_menus[i];
+        if (entry->scores_menu == menu || entry->clear_menu == menu) return entry;
+    }
+    return NULL;
+}
+
+void app_ui_game_records_begin(void)
+{
+    const game_record_menu_t *entry = game_records_menu(wegui.menu);
+
+    if (!entry) return;
+    s_active_game_records = entry;
+    s_game_records_top = 0u;
+    s_game_records_dirty = 1u;
+    s_game_records_error = ERR_NO_MEM;
+    s_game_records = app_ui_game_acquire(entry->count * sizeof(*s_game_records));
+    if (s_game_records) {
+        for (uint8_t i = 0u; i < entry->count; i++) s_game_records[i] = 0u;
+        s_game_records_error = entry->read(s_game_records);
+    }
+}
+
+void app_ui_game_records_quit(void)
+{
+    app_ui_game_release(s_game_records);
+    s_game_records = NULL;
+    s_active_game_records = NULL;
+}
+
+uint8_t app_ui_game_records_refresh(uint8_t frames, uint16_t time_count)
+{
+    const game_record_menu_t *entry = s_active_game_records;
+    uint8_t chinese = wegui.setting.language == zh_CN;
+    uint8_t levels = wegui.menu == &m_game_sokoban_scores;
+    char *title = chinese ? "历史榜单" : (levels ? "Best Moves" : "Top 5");
+    char label[16], value[12];
+    int16_t value_center = SCREEN_WIDTH / 2;
+
+    (void)frames;
+    (void)time_count;
+    if (!entry || !app_ui_screen_is_on()) return 0u;
+    if (!s_game_records_dirty && !wegui.redraw && wegui.tip.state == FREE) return 0u;
+    s_game_records_dirty = wegui.tip.state != FREE;
+    lcd_clear_gram();
+    lcd_set_driver_mode(write_1);
+    lcd_draw_utf8_string(1, 0, chinese ? "<返回" : "<Back");
+    app_ui_draw_centered_text(0, title);
+    lcd_draw_line(0, 12, SCREEN_WIDTH - 1, 12);
+    if (s_game_records_error != ERR_OK) {
+        char *message = s_game_records_error == ERR_NO_MEM ?
+                        (chinese ? "内存不足" : "Not enough memory") :
+                        (chinese ? "记录不可用" : "Records unavailable");
+        app_ui_draw_centered_text(25, message);
+        return 1u;
+    }
+
+    if (levels) {
+        /* 固定成绩列，给最长的关卡名和步数留出间距。 */
+        int16_t min_center = (int16_t)(8 + lcd_get_utf8_string_xlen(chinese ? "第20关" : "Level 20") +
+                                      lcd_get_utf8_string_xlen("4294967295") / 2);
+        if (min_center > value_center) value_center = min_center;
+    }
+    for (uint8_t row = 0u; row < GAME_RECORD_VISIBLE_ROWS; row++) {
+        uint8_t index = (uint8_t)(s_game_records_top + row);
+        int16_t y = (int16_t)(13u * (row + 1u));
+        if (index >= entry->count) break;
+        snprintf(label, sizeof(label), levels ? (chinese ? "第%02u关" : "Level %02u") : "%u.",
+                 (unsigned)(index + 1u));
+        lcd_draw_utf8_string(2, y, label);
+        if (s_game_records[index])
+            snprintf(value, sizeof(value), "%lu", (unsigned long)s_game_records[index]);
+        else snprintf(value, sizeof(value), "--");
+        lcd_draw_utf8_string((int16_t)(value_center - lcd_get_utf8_string_xlen(value) / 2), y, value);
+    }
+    app_ui_draw_list_scrollbar(s_game_records_top, entry->count, GAME_RECORD_VISIBLE_ROWS);
+    return 1u;
+}
+
+static void game_records_key(uint8_t key, Key_return_t event)
+{
+    if (key == 2u && event == start_short_press) {
+        wegui_mlist_Back_menu();
+        wegui_wait_key_release();
+        return;
+    }
+    if (s_game_records_error != ERR_OK ||
+        (event != start_short_press && event != long_press_trig && event != long_long_press_trig)) return;
+    if (key == 1u && s_game_records_top) s_game_records_top--;
+    else if (key == 3u && s_game_records_top + GAME_RECORD_VISIBLE_ROWS < s_active_game_records->count)
+        s_game_records_top++;
+    else return;
+    s_game_records_dirty = 1u;
+}
+
+void app_ui_game_clear_records(void)
+{
+    const game_record_menu_t *entry = game_records_menu(wegui.menu);
+    uint8_t chinese = wegui.setting.language == zh_CN;
+    int rc;
+
+    if (!entry || entry->clear_menu != wegui.menu) return;
+    rc = entry->clear();
+    if (rc == ERR_OK) {
+        wegui_mlist_Back_menu();
+        wegui_push_message_tip(8, chinese ? "记录已清除" : "Records cleared", 2000u);
+    } else {
+        LOG_W("clear game record failed: %d", rc);
+        wegui_push_message_tip(8, chinese ? "清除失败" : "Clear failed", 2000u);
+    }
+    wegui_wait_key_release();
+}
+
 /* 初始化 UI：创建 UI 任务（LCD/WeGUI 初始化在任务内完成） */
 int app_ui_init(void)
 {
@@ -215,18 +423,15 @@ static void app_ui_program_key(uint8_t key, Key_return_t ev)
         app_clock_user_key(key, ev);
     else if (wegui.menu == &m_ebook_read)
         app_ebook_ui_key(key, ev);
-    else if (wegui.menu == &m_ebook_controls || wegui.menu == &m_ebook_format) {
-        if (key == 5u && (ev == end_short_press || ev == start_long_press))
-            wegui_enter_menu(&m_ebook);
-    }
-    else if (wegui.menu == &m_game_snake_play || wegui.menu == &m_game_snake_scores)
+    else if (s_active_game_records && wegui.menu == s_active_game_records->scores_menu)
+        game_records_key(key, ev);
+    else if (wegui.menu == &m_game_snake_play)
         app_snake_ui_key(key, ev);
-    else if (wegui.menu == &m_game_tetris_play || wegui.menu == &m_game_tetris_scores)
+    else if (wegui.menu == &m_game_tetris_play)
         app_tetris_ui_key(key, ev);
-    else if (wegui.menu == &m_game_sokoban_play || wegui.menu == &m_game_sokoban_levels ||
-             wegui.menu == &m_game_sokoban_clear)
+    else if (wegui.menu == &m_game_sokoban_play || wegui.menu == &m_game_sokoban_levels)
         app_sokoban_ui_key(key, ev);
-    else if (wegui.menu == &m_game_2048_play || wegui.menu == &m_game_2048_scores)
+    else if (wegui.menu == &m_game_2048_play)
         app_2048_ui_key(key, ev);
 #if APP_PLAYER_EN
     else if (wegui.menu == &m_music_play || wegui.menu == &m_music_favorites ||

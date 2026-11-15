@@ -134,6 +134,13 @@ void app_sys_save_menu_loop(void);
 void app_sys_performance_change(void);
 
 /**
+ * @brief   弹窗分行显示完整的项目仓库地址
+ * @param   无
+ * @retval  无
+ */
+void app_sys_show_project_url(void);
+
+/**
  * @brief   恢复出厂确认回调——恢复 UI/播放器设置及统计，成功后复位
  * @param   无
  * @retval  无

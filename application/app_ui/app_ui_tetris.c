@@ -28,7 +28,6 @@
 #define TETRIS_HIDDEN        2u
 #define TETRIS_FULL_ROW      ((1u << TETRIS_COLS) - 1u)
 #define TETRIS_SCORE_MAX     999999u
-#define TETRIS_TOP_COUNT     5u
 #define TETRIS_RECORD_BYTES  32u
 #define TETRIS_RECORD_KEY    "game.tetris.top5"
 #define TETRIS_LOCK_MS       350u
@@ -43,8 +42,6 @@ enum {
     TETRIS_PAUSED,
     TETRIS_ACTIONS,
     TETRIS_RESULT,
-    TETRIS_SCORES,
-    TETRIS_CLEAR,
     TETRIS_REVIEW
 };
 
@@ -76,7 +73,7 @@ typedef struct {
     uint32_t repeat_ms;
     uint32_t countdown_ms;
     uint32_t score;
-    uint32_t top[TETRIS_TOP_COUNT];
+    uint32_t top[APP_UI_GAME_TOP_COUNT];
     int record_error;
     int save_error;
     /* 每行低十位表示占用，前两行为隐藏区，其余二十行可见。 */
@@ -93,7 +90,6 @@ typedef struct {
     uint8_t bag_index;         /**< 下一块的袋内下标，七表示需重新洗牌 */
     uint8_t state;
     uint8_t focus;             /**< 两项选择的焦点：零为左，一为右 */
-    uint8_t page;              /**< 横屏榜单页号：零或一 */
     uint8_t grounded;
     uint8_t lock_resets;
     uint8_t held_key;          /**< 连动逻辑键：二左、三下、四右，零表示未按住 */
@@ -185,7 +181,7 @@ static void tetris_put_u32(uint8_t *data, uint32_t value)
  * CRC 覆盖前二十八字节；版本、范围、排序和校验均通过后才使用榜单。
  * 损坏记录由用户显式清空，不因读取失败而自动覆盖。
  */
-static int tetris_load_scores(void)
+int app_tetris_ui_read_scores(uint32_t *top)
 {
     uint8_t data[TETRIS_RECORD_BYTES] = {0};
     nvs_store_t *store = nvs_svc_store_find(APP_STORAGE_PARAM_STORE_NAME);
@@ -198,13 +194,13 @@ static int tetris_load_scores(void)
     if (rc != ERR_OK) return rc;
     if (memcmp(data, "TET\x01", 4u) || tetris_u32(data + 24u) ||
         tetris_u32(data + 28u) != tetris_crc(data, 28u)) return ERR_FS_CORRUPT;
-    for (uint8_t i = 0u; i < TETRIS_TOP_COUNT; i++) {
+    for (uint8_t i = 0u; i < APP_UI_GAME_TOP_COUNT; i++) {
         uint32_t score = tetris_u32(data + 4u + i * 4u);
         if (score > previous) return ERR_FS_CORRUPT;
         previous = score;
     }
-    for (uint8_t i = 0u; i < TETRIS_TOP_COUNT; i++)
-        s_tetris->top[i] = tetris_u32(data + 4u + i * 4u);
+    for (uint8_t i = 0u; i < APP_UI_GAME_TOP_COUNT; i++)
+        top[i] = tetris_u32(data + 4u + i * 4u);
     return ERR_OK;
 }
 
@@ -214,13 +210,17 @@ static int tetris_save_scores(void)
     nvs_store_t *store = nvs_svc_store_find(APP_STORAGE_PARAM_STORE_NAME);
 
     if (!store) return ERR_NOT_READY;
-    for (uint8_t i = 0u; i < TETRIS_TOP_COUNT; i++)
+    for (uint8_t i = 0u; i < APP_UI_GAME_TOP_COUNT; i++)
         tetris_put_u32(data + 4u + i * 4u, s_tetris->top[i]);
     tetris_put_u32(data + 28u, tetris_crc(data, 28u));
     return nvs_svc_set_blob(store, TETRIS_RECORD_KEY, data, sizeof(data));
 }
 #else
-static int tetris_load_scores(void) { return ERR_NOT_SUPPORT; }
+int app_tetris_ui_read_scores(uint32_t *top)
+{
+    (void)top;
+    return ERR_NOT_SUPPORT;
+}
 static int tetris_save_scores(void) { return ERR_NOT_SUPPORT; }
 #endif
 
@@ -345,9 +345,9 @@ static void tetris_finish(void)
     s_tetris->focus = 0u;
     s_tetris->dirty = 1u;
     s_tetris->new_record = s_tetris->score > s_tetris->top[0];
-    for (uint8_t i = 0u; i < TETRIS_TOP_COUNT; i++) {
+    for (uint8_t i = 0u; i < APP_UI_GAME_TOP_COUNT; i++) {
         if (s_tetris->score <= s_tetris->top[i]) continue;
-        for (uint8_t j = TETRIS_TOP_COUNT - 1u; j > i; j--)
+        for (uint8_t j = APP_UI_GAME_TOP_COUNT - 1u; j > i; j--)
             s_tetris->top[j] = s_tetris->top[j - 1u];
         s_tetris->top[i] = s_tetris->score;
         s_tetris->rank = (uint8_t)(i + 1u);
@@ -588,60 +588,6 @@ static void tetris_board(void)
                 tetris_fill(16 + col * 3, 112 + row * 3, 17 + col * 3, 113 + row * 3);
 }
 
-static void tetris_landscape_center(int16_t y, char *text)
-{
-    lcd_draw_utf8_string((int16_t)((SCREEN_WIDTH - lcd_get_utf8_string_xlen(text)) / 2), y, text);
-}
-
-/* 榜单和清空确认沿用普通横握方式，不使用游戏方向设置。 */
-static void tetris_draw_scores(void)
-{
-    uint8_t chinese = wegui.setting.language == zh_CN;
-    char text[24];
-
-    if (s_tetris->state == TETRIS_CLEAR) {
-        tetris_landscape_center(6, chinese ? "清空排行榜?" : "Clear scores?");
-        for (uint8_t i = 0u; i < 2u; i++) {
-            int16_t x = i ? 66 : 2;
-            char *choice = i ? (chinese ? "清空" : "Clear") : (chinese ? "取消" : "Cancel");
-            lcd_draw_box(x, 25, (int16_t)(x + 59), 42);
-            if (s_tetris->focus == i) {
-                lcd_fill_box(x, 25, (int16_t)(x + 59), 42);
-                lcd_set_driver_mode(write_0);
-            }
-            lcd_draw_utf8_string((int16_t)(i * 64u + (64 - lcd_get_utf8_string_xlen(choice)) / 2),
-                                 28, choice);
-            lcd_set_driver_mode(write_1);
-        }
-        tetris_landscape_center(50, s_tetris->save_error != ERR_OK ?
-                                (chinese ? "清空失败" : "Clear failed") :
-                                (chinese ? "中键确认" : "Center: confirm"));
-        return;
-    }
-    snprintf(text, sizeof(text), chinese ? "排行榜 %u/2" : "Top 5 %u/2",
-             (unsigned)(s_tetris->page + 1u));
-    tetris_landscape_center(0, text);
-    if (s_tetris->record_error != ERR_OK) {
-        tetris_landscape_center(24, chinese ? "记录不可用" : "Scores unavailable");
-    } else {
-        for (uint8_t row = 0u; row < 3u; row++) {
-            uint8_t index = (uint8_t)(s_tetris->page * 3u + row);
-            if (index >= TETRIS_TOP_COUNT) break;
-            if (s_tetris->top[index])
-                snprintf(text, sizeof(text), "%u. %6lu", (unsigned)(index + 1u),
-                         (unsigned long)s_tetris->top[index]);
-            else snprintf(text, sizeof(text), "%u. ----", (unsigned)(index + 1u));
-            lcd_draw_utf8_string(28, (int16_t)(15u + row * 12u), text);
-        }
-    }
-    if (!s_tetris->focus) { lcd_fill_box(0, 52, 49, 63); lcd_set_driver_mode(write_0); }
-    lcd_draw_utf8_string(6, 52, chinese ? "清空" : "Clear");
-    lcd_set_driver_mode(write_1);
-    if (s_tetris->focus) { lcd_fill_box(78, 52, 127, 63); lcd_set_driver_mode(write_0); }
-    lcd_draw_utf8_string(86, 52, chinese ? "返回" : "Back");
-    lcd_set_driver_mode(write_1);
-}
-
 static void tetris_draw_frame(void)
 {
     uint8_t chinese = wegui.setting.language == zh_CN;
@@ -650,12 +596,6 @@ static void tetris_draw_frame(void)
     lcd_clear_gram();
     lcd_set_driver_mode(write_1);
     if (!s_tetris) {
-        /* 申请失败时，用前景回调的归属区分对局和横屏榜单。 */
-        if (wegui.draw_overlay != tetris_overlay) {
-            tetris_landscape_center(20, chinese ? "内存不足" : "Not enough memory");
-            tetris_landscape_center(40, chinese ? "长按中键返回" : "Hold center: back");
-            return;
-        }
         tetris_center(24, chinese ? "内存不足" : "No memory");
         tetris_center(68, chinese ? "长按中键" : "Hold OK");
         tetris_center(84, chinese ? "返回" : "to return");
@@ -665,10 +605,6 @@ static void tetris_draw_frame(void)
     switch (s_tetris->state) {
     case TETRIS_REVIEW:
         tetris_board();
-        break;
-    case TETRIS_SCORES:
-    case TETRIS_CLEAR:
-        tetris_draw_scores();
         break;
     case TETRIS_ACTIONS:
         tetris_center(12, chinese ? "游戏暂停" : "Paused");
@@ -771,16 +707,16 @@ static uint8_t tetris_overlay(void)
     return 1u;
 }
 
-static uint8_t tetris_open(uint8_t portrait)
+static uint8_t tetris_open(void)
 {
-    s_previous_overlay = portrait ? wegui.draw_overlay : NULL;
-    if (portrait) wegui.draw_overlay = tetris_overlay;
+    s_previous_overlay = wegui.draw_overlay;
+    wegui.draw_overlay = tetris_overlay;
     s_tetris = app_ui_game_acquire(sizeof(*s_tetris));
     if (!s_tetris) { LOG_W("game workspace unavailable"); return 0u; }
     memset(s_tetris, 0, sizeof(*s_tetris));
     s_tetris->random = os_svc_get_tick_ms() ^ 0x9E3779B9u;
     if (!s_tetris->random) s_tetris->random = 1u;
-    s_tetris->record_error = tetris_load_scores();
+    s_tetris->record_error = app_tetris_ui_read_scores(s_tetris->top);
     if (s_tetris->record_error != ERR_OK) LOG_W("scores unavailable: %d", s_tetris->record_error);
     s_tetris->dirty = 1u;
     return 1u;
@@ -789,15 +725,7 @@ static uint8_t tetris_open(uint8_t portrait)
 /* 新对局使用自己的竖屏绘制，不改变播放器和全局显示参数。 */
 void app_tetris_ui_begin(void)
 {
-    if (tetris_open(1u)) tetris_restart();
-}
-
-/* 横屏榜单每页三项，上下翻页，保留系统前景绘制并默认聚焦返回。 */
-void app_tetris_ui_scores_begin(void)
-{
-    if (!tetris_open(0u)) return;
-    s_tetris->state = TETRIS_SCORES;
-    s_tetris->focus = 1u;
+    if (tetris_open()) tetris_restart();
 }
 
 /* 恢复前景回调并归还游戏区，不保存中途成绩。 */
@@ -854,7 +782,7 @@ void app_tetris_ui_loop(void)
         tetris_lock();
 }
 
-/* 对局前景由游戏回调合成，横屏榜单保留系统消息和熄屏提示绘制。 */
+/* 对局前景由游戏回调合成。 */
 uint8_t app_tetris_ui_refresh(uint8_t frames, uint16_t time_count)
 {
     (void)frames;
@@ -892,29 +820,12 @@ static void tetris_confirm(void)
     else if (s_tetris->state == TETRIS_ACTIONS || s_tetris->state == TETRIS_RESULT) {
         if (s_tetris->focus) wegui_enter_menu(&m_game_tetris);
         else tetris_restart();
-    } else if (s_tetris->state == TETRIS_SCORES) {
-        if (s_tetris->focus) wegui_enter_menu(&m_game_tetris);
-        else {
-            s_tetris->state = TETRIS_CLEAR;
-            s_tetris->focus = 0u;
-            s_tetris->save_error = ERR_OK;
-        }
-    } else if (s_tetris->state == TETRIS_CLEAR) {
-        if (!s_tetris->focus) { s_tetris->state = TETRIS_SCORES; s_tetris->focus = 1u; }
-        else {
-            s_tetris->save_error = app_tetris_ui_reset_scores();
-            if (s_tetris->save_error == ERR_OK) {
-                s_tetris->state = TETRIS_SCORES;
-                s_tetris->page = 0u;
-                s_tetris->focus = 1u;
-            } else LOG_W("clear scores failed: %d", s_tetris->save_error);
-        }
     }
     if (s_tetris) s_tetris->dirty = 1u;
     wegui_wait_key_release();
 }
 
-/* 仅对局使用竖握键位；榜单与清空确认使用原横屏键位。 */
+/* 对局按竖握方向映射。 */
 void app_tetris_ui_key(uint8_t key, Key_return_t event)
 {
     static const uint8_t portrait_keys[2][6] = {
@@ -931,19 +842,14 @@ void app_tetris_ui_key(uint8_t key, Key_return_t event)
         return;
     }
     state = s_tetris->state;
-    if (state != TETRIS_SCORES && state != TETRIS_CLEAR)
-        key = portrait_keys[g_app_tetris_direction == APP_TETRIS_SCREEN_RIGHT][key];
+    key = portrait_keys[g_app_tetris_direction == APP_TETRIS_SCREEN_RIGHT][key];
     if (key == 5u && event == start_long_press) {
         s_tetris->center_down = 0u;
         s_tetris->held_key = 0u;
         if (state == TETRIS_ACTIONS) s_tetris->state = TETRIS_PAUSED;
         else if (state == TETRIS_RESULT) s_tetris->state = TETRIS_REVIEW;
         else if (state == TETRIS_REVIEW) s_tetris->state = TETRIS_RESULT;
-        else if (state == TETRIS_CLEAR) { s_tetris->state = TETRIS_SCORES; s_tetris->focus = 1u; }
-        else if (state == TETRIS_SCORES) {
-            wegui_enter_menu(&m_game_tetris);
-            return;
-        } else { s_tetris->state = TETRIS_ACTIONS; s_tetris->focus = 0u; }
+        else { s_tetris->state = TETRIS_ACTIONS; s_tetris->focus = 0u; }
         s_tetris->dirty = 1u;
         wegui_wait_key_release();
         return;
@@ -970,10 +876,9 @@ void app_tetris_ui_key(uint8_t key, Key_return_t event)
         return;
     }
     if (event != start_short_press) return;
-    if (state == TETRIS_ACTIONS || state == TETRIS_RESULT || state == TETRIS_SCORES || state == TETRIS_CLEAR) {
+    if (state == TETRIS_ACTIONS || state == TETRIS_RESULT) {
         if (key == 2u) s_tetris->focus = 0u;
         else if (key == 4u) s_tetris->focus = 1u;
-        else if (state == TETRIS_SCORES && (key == 1u || key == 3u)) s_tetris->page ^= 1u;
         s_tetris->dirty = 1u;
     } else if (state == TETRIS_RUNNING) {
         if (key == 1u) tetris_rotate();

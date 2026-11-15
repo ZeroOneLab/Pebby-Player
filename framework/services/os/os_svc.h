@@ -541,4 +541,7 @@ typedef struct {
 uint32_t os_svc_get_task_info_array(os_task_info_t *info, uint32_t max_count,
                                 uint64_t *total_run_time);
 
+/** @brief 在任务上下文采集当前任务和系统总运行计数，使用同一运行时钟。 */
+int os_svc_get_current_task_run_time(uint64_t *task_time, uint64_t *total_time);
+
 #endif /* OS_SVC_H */

@@ -146,7 +146,7 @@ void app_player_ui_stereo_begin(void);
 void app_player_ui_stereo_save(void);
 
 /**
- * @brief   在 UI 任务检查音效结果；成功后保存，失败提示但不停止播放。
+ * @brief   在 UI 任务处理音效设置和异步播放器操作结果。
  * @param   无
  * @retval  无
  */

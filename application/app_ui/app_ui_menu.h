@@ -20,19 +20,23 @@ extern menu_t m_games;
 extern menu_t m_game_snake;
 extern menu_t m_game_snake_play;
 extern menu_t m_game_snake_scores;
+extern menu_t m_game_snake_clear;
 extern menu_t m_game_tetris;
 extern menu_t m_game_tetris_play;
 extern menu_t m_game_tetris_scores;
+extern menu_t m_game_tetris_clear;
 extern menu_t m_game_tetris_direction;
 extern menu_t m_game_tetris_left;
 extern menu_t m_game_tetris_right;
 extern menu_t m_game_sokoban;
 extern menu_t m_game_sokoban_play;
 extern menu_t m_game_sokoban_levels;
+extern menu_t m_game_sokoban_scores;
 extern menu_t m_game_sokoban_clear;
 extern menu_t m_game_2048;
 extern menu_t m_game_2048_play;
 extern menu_t m_game_2048_scores;
+extern menu_t m_game_2048_clear;
 
 /* ── 时钟 ── */
 extern menu_t m_clock;
@@ -75,7 +79,6 @@ extern menu_t m_music_display_inline;
 extern menu_t m_music_display_lyric;
 extern menu_t m_music_display_spectrum;
 extern menu_t m_music_lyric_offset;
-extern menu_t m_music_effects;
 extern menu_t m_music_stereo_strength;
 extern menu_t m_music_timer;
 /* 描述文字随定时器状态更新，故不用 const menu_t */
@@ -88,6 +91,7 @@ extern struct menu_t m_music_play;
 extern menu_t m_storage;
 extern menu_t m_storage_sd_stat;
 extern menu_t m_storage_sd_capacity;
+extern menu_t m_storage_sd_free;
 extern menu_t m_storage_sd_reader;
 
 /* ── 系统 ── */
@@ -116,6 +120,8 @@ extern menu_t m_sys_debug_win;
 extern menu_t m_sys_about;
 extern menu_t m_sys_about_model;
 extern menu_t m_sys_about_version;
+extern menu_t m_sys_about_author;
+extern menu_t m_sys_about_project;
 extern menu_t m_sys_about_temp;
 extern menu_t m_sys_battery;
 extern menu_t m_sys_voltage;

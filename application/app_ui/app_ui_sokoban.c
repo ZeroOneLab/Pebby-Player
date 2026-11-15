@@ -14,6 +14,7 @@
 #include "error_code.h"
 #include "lcd_driver.h"
 #include "lcd_wegui_driver.h"
+#include "lcd_wegui_menu_mlist.h"
 #include "os_svc.h"
 #if APP_STORAGE_PARAM_EN
 #include "nvs_svc.h"
@@ -25,20 +26,19 @@
 #define SOKOBAN_COLS          10u
 #define SOKOBAN_ROWS          8u
 #define SOKOBAN_CELLS         (SOKOBAN_COLS * SOKOBAN_ROWS)
-#define SOKOBAN_LEVELS        20u
 #define SOKOBAN_UNDO          32u
 #define SOKOBAN_WALL          1u
 #define SOKOBAN_GOAL          2u
 #define SOKOBAN_BOX           4u
 #define SOKOBAN_PUSH          4u
 #define SOKOBAN_RECORD_KEY    "game.sokoban.progress"
-#define SOKOBAN_RECORD_BYTES  (12u + SOKOBAN_LEVELS * 4u)
+#define SOKOBAN_RECORD_BYTES  (12u + APP_SOKOBAN_LEVELS * 4u)
 
-enum { SOKOBAN_PLAY, SOKOBAN_ACTIONS, SOKOBAN_WIN, SOKOBAN_LEVEL_SELECT, SOKOBAN_CLEAR,
-       SOKOBAN_REVIEW };
+enum { SOKOBAN_PLAY, SOKOBAN_ACTIONS, SOKOBAN_WIN, SOKOBAN_LEVEL_SELECT,
+       SOKOBAN_REVIEW, SOKOBAN_MENU_LEVEL_SELECT };
 
 /* 固定十列八行；# 墙、_ 外围空白、. 目标、$ 箱、@ 人，* 与 + 为目标上的箱与人。 */
-static const char s_levels[SOKOBAN_LEVELS][SOKOBAN_CELLS + 1u] = {
+static const char s_levels[APP_SOKOBAN_LEVELS][SOKOBAN_CELLS + 1u] = {
     "__________"
     "__######__"
     "__#   .#__"
@@ -203,7 +203,7 @@ static const char s_levels[SOKOBAN_LEVELS][SOKOBAN_CELLS + 1u] = {
 
 /* 仅 UI 任务持有；棋盘位标志与撤销环独立，撤销不会丢失目标格。 */
 typedef struct {
-    uint32_t best[SOKOBAN_LEVELS]; /**< 各关最少步数，零表示未通关 */
+    uint32_t best[APP_SOKOBAN_LEVELS]; /**< 各关最少步数，零表示未通关 */
     uint32_t moves;
     int record_error;
     int save_error;
@@ -248,7 +248,7 @@ static uint32_t sokoban_crc(const uint8_t *data, uint32_t size)
 }
 
 /* 先完整校验再使用；损坏或读取失败的记录仅由显式清空操作删除。 */
-static int sokoban_load(void)
+static int sokoban_load(uint32_t *best, uint8_t *level)
 {
     uint8_t data[SOKOBAN_RECORD_BYTES] = {0};
     nvs_store_t *store = nvs_svc_store_find(APP_STORAGE_PARAM_STORE_NAME);
@@ -258,13 +258,13 @@ static int sokoban_load(void)
     rc = nvs_svc_get_blob(store, SOKOBAN_RECORD_KEY, data, sizeof(data));
     if (rc == ERR_NOT_FOUND) return ERR_OK;
     if (rc != ERR_OK) return rc;
-    if (memcmp(data, "SKB\x01", 4u) || data[4] >= SOKOBAN_LEVELS ||
+    if (memcmp(data, "SKB\x01", 4u) || data[4] >= APP_SOKOBAN_LEVELS ||
         data[5] || data[6] || data[7] ||
         sokoban_u32(data + sizeof(data) - 4u) != sokoban_crc(data, sizeof(data) - 4u))
         return ERR_FS_CORRUPT;
-    for (uint8_t i = 0u; i < SOKOBAN_LEVELS; i++)
-        s_sokoban->best[i] = sokoban_u32(data + 8u + i * 4u);
-    s_sokoban->level = data[4];
+    for (uint8_t i = 0u; i < APP_SOKOBAN_LEVELS; i++)
+        best[i] = sokoban_u32(data + 8u + i * 4u);
+    if (level) *level = data[4];
     return ERR_OK;
 }
 
@@ -275,13 +275,18 @@ static int sokoban_save(void)
 
     if (!store) return ERR_NOT_READY;
     data[4] = s_sokoban->level;
-    for (uint8_t i = 0u; i < SOKOBAN_LEVELS; i++)
+    for (uint8_t i = 0u; i < APP_SOKOBAN_LEVELS; i++)
         sokoban_put_u32(data + 8u + i * 4u, s_sokoban->best[i]);
     sokoban_put_u32(data + sizeof(data) - 4u, sokoban_crc(data, sizeof(data) - 4u));
     return nvs_svc_set_blob(store, SOKOBAN_RECORD_KEY, data, sizeof(data));
 }
 #else
-static int sokoban_load(void) { return ERR_OK; }
+static int sokoban_load(uint32_t *best, uint8_t *level)
+{
+    (void)best;
+    (void)level;
+    return ERR_OK;
+}
 static int sokoban_save(void) { return ERR_OK; }
 #endif
 
@@ -349,7 +354,7 @@ static void sokoban_move(uint8_t direction)
     for (uint8_t i = 0u; i < SOKOBAN_CELLS; i++)
         if ((s_sokoban->board[i] & SOKOBAN_BOX) && !(s_sokoban->board[i] & SOKOBAN_GOAL)) return;
     s_sokoban->state = SOKOBAN_REVIEW;
-    s_sokoban->focus = s_sokoban->level + 1u < SOKOBAN_LEVELS ? 1u : 2u;
+    s_sokoban->focus = s_sokoban->level + 1u < APP_SOKOBAN_LEVELS ? 1u : 2u;
     s_sokoban->center_down = 0u;
     if (!s_sokoban->best[s_sokoban->level] || s_sokoban->moves < s_sokoban->best[s_sokoban->level]) {
         s_sokoban->best[s_sokoban->level] = s_sokoban->moves;
@@ -384,7 +389,7 @@ static uint8_t sokoban_open(void)
     s_sokoban = app_ui_game_acquire(sizeof(*s_sokoban));
     if (!s_sokoban) { LOG_W("game workspace unavailable"); return 0u; }
     memset(s_sokoban, 0, sizeof(*s_sokoban));
-    s_sokoban->record_error = sokoban_load();
+    s_sokoban->record_error = sokoban_load(s_sokoban->best, &s_sokoban->level);
     if (s_sokoban->record_error != ERR_OK)
         LOG_W("progress unavailable: %d", s_sokoban->record_error);
     s_sokoban->dirty = 1u;
@@ -400,13 +405,12 @@ void app_sokoban_ui_begin(void)
 /* 关卡均可直接选择，通关数与最佳步数独立展示。 */
 void app_sokoban_ui_levels_begin(void)
 {
-    if (sokoban_open()) s_sokoban->state = SOKOBAN_LEVEL_SELECT;
+    if (sokoban_open()) s_sokoban->state = SOKOBAN_MENU_LEVEL_SELECT;
 }
 
-/* 清空默认聚焦取消，须松开中键后确认。 */
-void app_sokoban_ui_clear_begin(void)
+int app_sokoban_ui_read_records(uint32_t *best)
 {
-    if (sokoban_open()) s_sokoban->state = SOKOBAN_CLEAR;
+    return sokoban_load(best, NULL);
 }
 
 /* 保存变化的选关位置并归还游戏区。 */
@@ -534,7 +538,9 @@ uint8_t app_sokoban_ui_refresh(uint8_t frames, uint16_t time_count)
     lcd_set_driver_mode(write_1);
     if (!s_sokoban) {
         sokoban_center(20, chinese ? "内存不足" : "Not enough memory");
-        sokoban_center(40, chinese ? "长按中键返回" : "Hold center: back");
+        if (wegui.menu == &m_game_sokoban_levels)
+            sokoban_center(40, chinese ? "<返回" : "<Back");
+        else sokoban_center(40, chinese ? "长按中键返回" : "Hold center: back");
         return 1u;
     }
     s_sokoban->dirty = 0u;
@@ -543,10 +549,11 @@ uint8_t app_sokoban_ui_refresh(uint8_t frames, uint16_t time_count)
     case SOKOBAN_REVIEW:
         sokoban_draw_board();
         break;
-    case SOKOBAN_LEVEL_SELECT: {
+    case SOKOBAN_LEVEL_SELECT:
+    case SOKOBAN_MENU_LEVEL_SELECT: {
         uint8_t completed = 0u;
 
-        for (uint8_t i = 0u; i < SOKOBAN_LEVELS; i++) if (s_sokoban->best[i]) completed++;
+        for (uint8_t i = 0u; i < APP_SOKOBAN_LEVELS; i++) if (s_sokoban->best[i]) completed++;
         snprintf(text, sizeof(text), chinese ? "关卡 %02u/20" : "Level %02u/20", (unsigned)(s_sokoban->level + 1u));
         sokoban_center(0, text);
         snprintf(text, sizeof(text), chinese ? "完成 %u/20" : "Solved %u/20", (unsigned)completed);
@@ -557,17 +564,15 @@ uint8_t app_sokoban_ui_refresh(uint8_t frames, uint16_t time_count)
             snprintf(text, sizeof(text), chinese ? "最佳 %lu" : "Best %lu", (unsigned long)s_sokoban->best[s_sokoban->level]);
             sokoban_center(28, text);
         }
-        sokoban_center(40, chinese ? "方向键选关" : "Arrows: level");
-        sokoban_center(52, chinese ? "中键开始 长按返回" : "OK:Play Hold:Back");
+        if (s_sokoban->state == SOKOBAN_MENU_LEVEL_SELECT) {
+            sokoban_center(40, chinese ? "上下选关" : "Up/Down: level");
+            sokoban_center(52, chinese ? "<返回  开始>" : "<Back  Play>");
+        } else {
+            sokoban_center(40, chinese ? "方向键选关" : "Arrows: level");
+            sokoban_center(52, chinese ? "中键开始 长按返回" : "OK:Play Hold:Back");
+        }
         break;
     }
-    case SOKOBAN_CLEAR:
-        sokoban_center(2, chinese ? "清空进度?" : "Clear progress?");
-        sokoban_center(21, s_sokoban->save_error != ERR_OK ?
-                        (chinese ? "清空失败" : "Clear failed") :
-                        (chinese ? "中键确认" : "Center: confirm"));
-        sokoban_choices(chinese ? "取消" : "Cancel", chinese ? "清空" : "Clear", chinese ? "返回" : "Back");
-        break;
     case SOKOBAN_WIN:
         sokoban_center(0, chinese ? "完成 长按返回" : "Win / Hold:Back");
         snprintf(text, sizeof(text), chinese ? "步数 %lu" : "Moves %lu", (unsigned long)s_sokoban->moves);
@@ -578,7 +583,7 @@ uint8_t app_sokoban_ui_refresh(uint8_t frames, uint16_t time_count)
             snprintf(text, sizeof(text), chinese ? "最佳 %lu" : "Best %lu", (unsigned long)s_sokoban->best[s_sokoban->level]);
             sokoban_center(28, text);
         }
-        sokoban_choices(chinese ? "重开" : "Retry", s_sokoban->level + 1u < SOKOBAN_LEVELS ?
+        sokoban_choices(chinese ? "重开" : "Retry", s_sokoban->level + 1u < APP_SOKOBAN_LEVELS ?
                         (chinese ? "下关" : "Next") : (chinese ? "选关" : "Levels"), chinese ? "退出" : "Exit");
         break;
     default:
@@ -602,19 +607,11 @@ static void sokoban_confirm(void)
     case SOKOBAN_LEVEL_SELECT:
         sokoban_start();
         break;
-    case SOKOBAN_CLEAR:
-        if (s_sokoban->focus != 1u) wegui_enter_menu(&m_game_sokoban);
-        else {
-            s_sokoban->save_error = app_sokoban_ui_reset_progress();
-            if (s_sokoban->save_error == ERR_OK) wegui_enter_menu(&m_game_sokoban);
-            else LOG_W("clear progress failed: %d", s_sokoban->save_error);
-        }
-        break;
     case SOKOBAN_ACTIONS:
     case SOKOBAN_WIN:
         if (s_sokoban->focus == 2u) wegui_enter_menu(&m_game_sokoban);
         else if (!s_sokoban->focus) sokoban_start();
-        else if (s_sokoban->state == SOKOBAN_WIN && s_sokoban->level + 1u < SOKOBAN_LEVELS) {
+        else if (s_sokoban->state == SOKOBAN_WIN && s_sokoban->level + 1u < APP_SOKOBAN_LEVELS) {
             s_sokoban->level++;
             s_sokoban->progress_dirty = 1u;
             sokoban_start();
@@ -627,12 +624,42 @@ static void sokoban_confirm(void)
     wegui_wait_key_release();
 }
 
+static void sokoban_choose_level(int8_t step)
+{
+    int16_t target = (int16_t)s_sokoban->level + step;
+    if (target < 0 || target >= (int16_t)APP_SOKOBAN_LEVELS) return;
+    s_sokoban->level = (uint8_t)target;
+    s_sokoban->progress_dirty = 1u;
+    s_sokoban->dirty = 1u;
+}
+
+static void sokoban_menu_level_key(uint8_t key, Key_return_t event)
+{
+    if (event == start_short_press && key == 2u) {
+        s_sokoban->progress_dirty = 0u;
+        wegui_mlist_Back_menu();
+        wegui_wait_key_release();
+    } else if (event == start_short_press && key == 4u) {
+        sokoban_start();
+        wegui_wait_key_release();
+    } else if (event == start_short_press || event == long_press_trig || event == long_long_press_trig) {
+        if (key == 1u) sokoban_choose_level(-1);
+        else if (key == 3u) sokoban_choose_level(1);
+    }
+}
+
 /* 长按消费中键，不会在松手时撤销或误确认；方向键每次按下只走一步。 */
 void app_sokoban_ui_key(uint8_t key, Key_return_t event)
 {
     if (event == key_return_none) return;
     if (!s_sokoban) {
-        if (key == 5u && event == start_long_press) wegui_enter_menu(&m_game_sokoban);
+        if (wegui.menu == &m_game_sokoban_levels) {
+            if (key == 2u && event == start_short_press) wegui_mlist_Back_menu();
+        } else if (key == 5u && event == start_long_press) wegui_enter_menu(&m_game_sokoban);
+        return;
+    }
+    if (s_sokoban->state == SOKOBAN_MENU_LEVEL_SELECT) {
+        sokoban_menu_level_key(key, event);
         return;
     }
     if (key == 5u && event == start_long_press) {
@@ -659,11 +686,7 @@ void app_sokoban_ui_key(uint8_t key, Key_return_t event)
     if (s_sokoban->state == SOKOBAN_PLAY) {
         sokoban_move(key == 1u ? 0u : key == 2u ? 3u : key == 3u ? 2u : 1u);
     } else if (s_sokoban->state == SOKOBAN_LEVEL_SELECT) {
-        uint8_t previous = s_sokoban->level;
-
-        if ((key == 1u || key == 2u) && previous) s_sokoban->level--;
-        else if ((key == 3u || key == 4u) && previous + 1u < SOKOBAN_LEVELS) s_sokoban->level++;
-        if (previous != s_sokoban->level) s_sokoban->progress_dirty = 1u;
+        sokoban_choose_level((key == 1u || key == 2u) ? -1 : 1);
     } else {
         if (key == 2u && s_sokoban->focus) s_sokoban->focus--;
         else if (key == 4u && s_sokoban->focus < 2u) s_sokoban->focus++;

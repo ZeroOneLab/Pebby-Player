@@ -512,6 +512,20 @@ uint32_t os_svc_get_task_count(void)
     return (uint32_t)uxTaskGetNumberOfTasks();
 }
 
+int os_svc_get_current_task_run_time(uint64_t *task_time, uint64_t *total_time)
+{
+    if (!task_time || !total_time) return ERR_PARAM;
+#if (configGENERATE_RUN_TIME_STATS == 1)
+    taskENTER_CRITICAL();
+    *task_time = (uint64_t)ulTaskGetRunTimeCounter(NULL);
+    *total_time = (uint64_t)portGET_RUN_TIME_COUNTER_VALUE();
+    taskEXIT_CRITICAL();
+    return ERR_OK;
+#else
+    return ERR_NOT_READY;
+#endif
+}
+
 /* 获取任务列表快照字符串 */
 void os_svc_get_task_list(char *buf, uint32_t buf_size)
 {

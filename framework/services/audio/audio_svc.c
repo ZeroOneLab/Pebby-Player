@@ -293,22 +293,18 @@ static void decode_task(void *arg)
         rc = prepare_playback(&cfg, &codec, &ctx);
         if (rc == ERR_OK) rc = play_frames(&cfg, codec, ctx);
         audio_spectrum_reset();
-        event = AUDIO_EVT_COMPLETED;
-        if (s_state == AUDIO_STATE_STOPPING || rc == ERR_AGAIN) {
-            event = AUDIO_EVT_STOPPED;
-            rc = ERR_OK;
-        } else if (rc != ERR_OK) {
-            event = AUDIO_EVT_ERROR;
-        }
-
         end_rc = audio_dev_enable(cfg.dev, 0u);
-        if (end_rc != ERR_OK && event == AUDIO_EVT_COMPLETED) {
-            rc = end_rc;
-            event = AUDIO_EVT_ERROR;
-        }
         if (ctx) codec->deinit(ctx);
         if (cfg.cleanup) cfg.cleanup(cfg.user_data);
         os_svc_enter_critical();
+        /* 收尾期间的新停止请求也以释放完成时的状态为准。 */
+        if (s_state == AUDIO_STATE_STOPPING || rc == ERR_AGAIN) {
+            event = AUDIO_EVT_STOPPED;
+            rc = end_rc;
+        } else {
+            if (rc == ERR_OK) rc = end_rc;
+            event = rc == ERR_OK ? AUDIO_EVT_COMPLETED : AUDIO_EVT_ERROR;
+        }
         s_seek_pending = 0u;
         s_seeking = 0u;
         s_info_ready = 0u;
@@ -320,6 +316,7 @@ static void decode_task(void *arg)
         }
         s_state = AUDIO_STATE_IDLE;
         os_svc_exit_critical();
+        if (event == AUDIO_EVT_STOPPED && rc != ERR_OK) LOG_W("stop output failed: %d", rc);
         cfg.on_event(event, rc);
     }
     s_task = NULL;

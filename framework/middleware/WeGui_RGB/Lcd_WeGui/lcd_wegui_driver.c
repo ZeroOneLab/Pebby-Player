@@ -13,6 +13,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 */
+#include <stdio.h>
 #include "lcd_driver_config.h"
 #include "lcd_wegui_config.h"
 #include "lcd_wegui_driver.h"
@@ -292,35 +293,6 @@ static void reflash_fps(uint16_t stick)
 	}
 }
 
-//刷新CPU负载百分比
-static void reflash_cpuLoad(uint16_t stick)
-{
-	static uint16_t display_count = 0;
-	static uint8_t  sum_count=0;//次数
-	static uint16_t sum=0;//总数
-	display_count += stick;
-	sum += wegui.sysInfo.cpu_time;
-	sum_count++;
-	if(display_count > 151)//更新时间ms
-	{
-		//占用cpu_load = 100% / (刷屏占用时间/设置帧率时间)
-		if(wegui.setting.screen_fps != 0)
-		{
-			wegui.sysInfo.cpu_load = ((uint16_t)100*sum / sum_count) / fps_2_ms(wegui.setting.screen_fps);
-		}
-		else
-		{
-			wegui.sysInfo.cpu_load=100;
-		}
-		if(wegui.sysInfo.cpu_load>100){wegui.sysInfo.cpu_load = 100;}
-
-		display_count = 0;
-		sum_count = 0;
-		sum = 0;
-	}
-}
-
-
 //更新显示系统信息,调试信息,帧率,cpu
 static void wegui_update_info()
 {
@@ -359,9 +331,11 @@ static void wegui_update_info()
 //		lcd_draw_utf8_string	( SCREEN_WIDTH - 1 - lcd_get_utf8_string_xlen(str),//x
 //														y++*lcd_driver.fonts_ASCII->high,//y
 //														str);
-		//--------显示CPU---------
-		str[0]='C';str[1]='P';str[2]='U';str[3]=':';
-		my_itoa(wegui.sysInfo.cpu_load,&str[4],10);
+		// UI 任务占用由应用提供，采样窗就绪前显示 --。
+		if (wegui.sysInfo.ui_load_valid)
+			snprintf(str, sizeof(str), "UI:%u%%", (unsigned)wegui.sysInfo.ui_load);
+		else
+			snprintf(str, sizeof(str), "UI:--");
 		lcd_draw_utf8_string(  SCREEN_WIDTH - 1 - lcd_get_utf8_string_xlen(str),//x
 														SCREEN_HIGH - 1 - lcd_driver.fonts_ASCII->high - y++*lcd_driver.fonts_ASCII->high,//y
 														str);
@@ -487,8 +461,6 @@ void wegui_loop_func()
 			//---刷新调试窗的信息---
 			{
 				static uint16_t i;
-				wegui.sysInfo.cpu_time = wegui.ms_stick ;//更新"刷屏一次cpu占用时间"
-				reflash_cpuLoad(fps_time_count-i);//更新CPU负载百分比
 				reflash_fps(fps_time_count);//更新帧率
 				wegui.sysInfo.fps_time = fps_time_count - i; //更新"两次刷屏间隔时间"
 				fps_time_count %= SCREEN_REFRESH_TIME_MS;
@@ -579,8 +551,8 @@ void lcd_wegui_init()
 	wegui.setting.menu_loop_en = 0; //应用加载运行期设置前默认停在列表边界
 
 	wegui.sysInfo.info_fps = 0;//CPU负载
-	wegui.sysInfo.cpu_load = 0;//实时刷新率
-	wegui.sysInfo.cpu_time = 0;//刷屏资源占用时间
+	wegui.sysInfo.ui_load = 0;
+	wegui.sysInfo.ui_load_valid = 0;
 	wegui.sysInfo.fps_time = 0;//刷屏间隔时间
 
 	wegui.setting.brightness = 127;//亮度

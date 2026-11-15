@@ -42,6 +42,9 @@ static audio_dev_base_t *s_dev;                   /**< 注入的输出设备 */
 static char s_drive[4];                          /**< 注入的盘符 */
 static volatile uint8_t s_busy;                   /**< 会话尚未释放 */
 static volatile uint8_t s_cancel;                 /**< 停止整个播放序列 */
+enum { PLAYER_STOP_NONE, PLAYER_STOP_PENDING, PLAYER_STOP_READY };
+static uint8_t s_stop_state;
+static int s_stop_result;
 static int8_t s_direction;                      /**< 待执行的切歌方向 */
 static uint8_t s_auto_advance;                   /**< 当前曲目由自动连播选中 */
 static uint8_t s_playlist_id = APP_PLAYLIST_NONE;
@@ -563,7 +566,7 @@ static void player_publish_meta(void)
 }
 
 /* 结束整个序列后才释放请求槽，停止优先于切歌 */
-static void player_finish(audio_event_t event, int rc)
+static void player_finish(audio_event_t event, int rc, int stop_error)
 {
     audio_reject_info_t rejection = {AUDIO_REJECT_NONE, 0u};
 
@@ -571,6 +574,10 @@ static void player_finish(audio_event_t event, int rc)
     os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
     if (s_source.removed) rc = ERR_NOT_READY;
     else if (s_cancel) rc = ERR_OK;
+    if (s_stop_state == PLAYER_STOP_PENDING) {
+        s_stop_result = stop_error != ERR_OK ? stop_error : rc;
+        s_stop_state = PLAYER_STOP_READY;
+    }
     if (rc != ERR_OK) LOG_E("play failed: %d, file=%s", rc, s_source.path);
     s_listening.save_pending = 1u;
     s_snapshot.seeking = 0u;
@@ -776,7 +783,7 @@ static void player_audio_event(audio_event_t event, int value)
         }
         if (rc == ERR_EMPTY && !skip_failed && (playlist != APP_PLAYLIST_NONE ||
             (!direction && mode == APP_PLAYER_MODE_SEQUENCE))) {
-            player_finish(event, ERR_OK);
+            player_finish(event, ERR_OK, event == AUDIO_EVT_STOPPED ? value : ERR_OK);
             return;
         }
         if (rc == ERR_OK) {
@@ -795,7 +802,7 @@ static void player_audio_event(audio_event_t event, int value)
         if (rc == ERR_OK) return;
         if (skip_failed && rc == ERR_EMPTY) rc = value;
     }
-    player_finish(event, rc);
+    player_finish(event, rc, event == AUDIO_EVT_STOPPED ? value : ERR_OK);
 }
 
 /* 卷移除通知请求停止，不在事件分发任务中访问 UI 或文件 */
@@ -925,7 +932,7 @@ static int player_play(const char *path, uint8_t playlist, uint32_t generation)
     s_skip_first[0] = '\0';
     os_svc_mutex_unlock(s_snapshot_mutex);
     rc = player_start(path);
-    if (rc != ERR_OK) player_finish(AUDIO_EVT_ERROR, rc);
+    if (rc != ERR_OK) player_finish(AUDIO_EVT_ERROR, rc, ERR_OK);
     return rc;
 }
 
@@ -1007,8 +1014,8 @@ uint8_t app_player_is_busy(void)
     return busy;
 }
 
-/* 包括切歌间隙在内都记录取消请求，由音频任务确认结束 */
-int app_player_stop(void)
+/* 包括切歌间隙在内都记录取消请求，由音频任务确认结束。 */
+static int player_request_stop(uint8_t report_result)
 {
     if (!s_initialized) return ERR_NOT_READY;
     os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
@@ -1019,9 +1026,37 @@ int app_player_stop(void)
         os_svc_mutex_unlock(s_snapshot_mutex);
         return ERR_NOT_READY;
     }
+    if (report_result) s_stop_state = PLAYER_STOP_PENDING;
     player_stop_locked();
     os_svc_mutex_unlock(s_snapshot_mutex);
     return ERR_OK;
+}
+
+int app_player_stop(void)
+{
+    return player_request_stop(0u);
+}
+
+int app_player_request_stop(void)
+{
+    return player_request_stop(1u);
+}
+
+int app_player_get_stop_result(int *result)
+{
+    int rc;
+
+    if (!result) return ERR_PARAM;
+    if (!s_initialized) return ERR_NOT_READY;
+    if (os_svc_mutex_lock(s_snapshot_mutex, OS_NO_WAIT) != ERR_OK) return ERR_BUSY;
+    if (s_stop_state == PLAYER_STOP_READY) {
+        *result = s_stop_result;
+        rc = ERR_OK;
+    } else {
+        rc = s_stop_state == PLAYER_STOP_PENDING ? ERR_AGAIN : ERR_EMPTY;
+    }
+    os_svc_mutex_unlock(s_snapshot_mutex);
+    return rc;
 }
 
 /* 由现有应用循环检查定时与统计保存；暂停到期不自动恢复播放。 */

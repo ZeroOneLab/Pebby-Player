@@ -1,6 +1,6 @@
 /**
  * @file    app_ui.h
- * @brief   UI 任务入口与共用电源绘制接口
+ * @brief   UI 任务入口、游戏记录页与共用绘制接口
  */
 
 #ifndef APP_UI_H
@@ -13,6 +13,7 @@
 #define APP_UI_POWER_X  112  /**< 右上角电源图标 x */
 #define APP_UI_POWER_Y  2    /**< 右上角电源图标 y */
 #define APP_UI_GAME_BYTES 224u /**< 共享游戏状态容量（字节） */
+#define APP_UI_GAME_TOP_COUNT 5u /**< 计分游戏的榜单条目数 */
 
 /**
  * @brief   借用共享游戏状态区
@@ -30,6 +31,12 @@ void *app_ui_game_acquire(uint32_t bytes);
  * @note    仅 UI 任务调用；归还后不得继续访问原状态。
  */
 void app_ui_game_release(void *state);
+
+/** @brief 管理只读游戏榜单并处理独立的清除确认。 */
+void app_ui_game_records_begin(void);
+void app_ui_game_records_quit(void);
+uint8_t app_ui_game_records_refresh(uint8_t frames, uint16_t time_count);
+void app_ui_game_clear_records(void);
 
 /**
  * @brief   创建 UI 任务，LCD 与设置在任务内初始化
@@ -49,5 +56,14 @@ int app_ui_init(void);
  *          电池位图为 16×8，EXT 文本按 6×12 字体对齐到页面文本基线。
  */
 void app_ui_draw_power(int16_t x, int16_t y, const app_power_status_t *status);
+
+/** @brief 在页面选项列表顶部绘制左右键提示和分隔线。 */
+void app_ui_draw_options_hint(void);
+
+/** @brief 按文字的实际像素宽度水平居中。 */
+void app_ui_draw_centered_text(int16_t y, char *text);
+
+/** @brief 在 13px 表头下的列表右侧显示当前可视范围。 */
+void app_ui_draw_list_scrollbar(uint32_t top, uint32_t count, uint8_t visible_rows);
 
 #endif /* APP_UI_H */

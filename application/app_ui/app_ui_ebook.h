@@ -10,13 +10,9 @@
 #include <stdint.h>
 #include "wegui_4key_port.h"
 
-/**
- * @brief 按当前说明菜单绘制按键或格式说明，不访问文件
- * @param [in] frames: 动画帧数
- * @param [in] time_count: 刷新间隔，毫秒
- * @return 非零表示画面有更新。
- */
-uint8_t app_ebook_ui_guide_refresh(uint8_t frames, uint16_t time_count);
+/** @brief 显示阅读按键或文本格式说明弹窗。 */
+void app_ebook_ui_show_controls(void);
+void app_ebook_ui_show_formats(void);
 /** @brief 进入或恢复 TXT 文件浏览。 @param 无 @retval 无 */
 void app_ebook_ui_browser_begin(void);
 /** @brief 检查介质并执行延后的阅读跳转。 @param 无 @retval 无 */

@@ -26,6 +26,7 @@
 #endif
 
 #include "lcd_wegui_driver.h"
+#include "lcd_driver.h"
 
 #include "bsp_system.h"
 #include "error_code.h"
@@ -56,6 +57,12 @@ char g_app_sys_version[16] = APP_FIRMWARE_VERSION;
 char g_app_sys_temp[8]     = "--";
 char g_app_sys_battery[8]  = "--";
 char g_app_sys_voltage[8]  = "--";
+
+/* 在关于列表上显示完整仓库地址。 */
+void app_sys_show_project_url(void)
+{
+    wegui_push_message_tip(10, "https://github.com/\nZeroOneLab/\nPebby-Player", 8000u);
+}
 static char s_battery_tip[32]; /**< 消息弹窗引用的文本，需保持到弹窗结束 */
 static char s_voltage_tip[32]; /**< 电压消息使用独立缓冲，避免周期刷新覆盖其内容 */
 

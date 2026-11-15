@@ -1,6 +1,7 @@
 #include "lcd_driver.h"
 #include "lcd_wegui_config.h"
 #include "lcd_wegui_driver.h"
+#include "lcd_wegui_menu_mlist.h"
 #include "lcd_wegui_tip.h"
 
 #include "app_config.h"
@@ -32,9 +33,16 @@ static uint8_t  sMonth, sDay, sWeekday;
 
 static char rtc_time_str[20] = {0};
 
-static uint8_t s_user_index = 1; // 0:设置， 1：菜单
 static uint8_t s_clock_dirty = 1u;
 static uint32_t s_last_update_ms;
+
+/* 快捷入口沿用原来的 RTC 滑条，左键回到时钟画面。 */
+static menu_t s_clock_quick_settings = {
+    .fatherMenu = &m_clock_show,
+    .subMenu = &m_clock_time_settings_year,
+    .titel = { .str_zh_CN = "时钟设置", .str_en_US = "Set Time" },
+    .menuType = mList,
+};
 
 /* 时钟位图：11 个 20×40 字形（数字 0~9 + 冒号），每字形 100 字节、下 8 点对齐逐行扫描。
  * 定义在本文件而非头文件：头文件里的 static 数组会被每个包含它的 .c 各实例化一份。
@@ -198,28 +206,25 @@ void app_clock_loop(void)
  *  @param [in] key_value: 按键事件类型 */
 void app_clock_user_key(uint8_t key, Key_return_t key_value)
 {
-    s_clock_dirty = 1u;
-
-    if (key == 2 && key_value == start_short_press && s_user_index == 0)
-    {
-        wegui_enter_menu(&m_clock_time_settings);
-    }
-    else if (key == 2 && key_value == start_short_press)
-    {
-        s_user_index = 0; // 切换到设置项
-    }
-
-    if (key == 4 && key_value == start_short_press && s_user_index == 1)
-    {
+    if (key == 4u && key_value == start_short_press) {
+        /* 直接回到根菜单，丢弃从时钟子菜单进入时的光标历史。 */
+        wegui.menuHistoryRing.Lenght = 0u;
         wegui_enter_menu(&m_main);
+        wegui_mlist_set_cursor_id(1u);
+    } else if ((key == 2u && key_value == start_short_press) ||
+               (key == 5u && key_value == start_long_press)) {
+        /* 保留已有历史，给常规返回路径预留一条快捷入口记录。 */
+        menu_history_t history = {0};
+        Push_menu_historyPar(history);
+        wegui_enter_menu(&s_clock_quick_settings);
+        wegui_mlist_set_cursor_id(1u);
+    } else {
+        return;
     }
-    else if (key == 4 && key_value == start_short_press)
-    {
-        s_user_index = 1; // 切换到菜单项
-    }
+    wegui_wait_key_release();
 }
 
-/* 按时间、焦点、弹窗或背景重绘请求绘制时钟页面。 */
+/* 按时间、弹窗或背景重绘请求绘制时钟页面。 */
 uint8_t app_clock_refresh(uint8_t ui_farmes, uint16_t time_count)
 {
     if (!s_clock_dirty && wegui.tip.state == FREE && !wegui.redraw) return 0;
@@ -264,23 +269,16 @@ uint8_t app_clock_refresh(uint8_t ui_farmes, uint16_t time_count)
     }
 
     {
-        char *left = wegui.setting.language == zh_CN ? "设置" : "Set";
-        char *right = wegui.setting.language == zh_CN ? "菜单" : "Menu";
-        int16_t left_width = (int16_t)lcd_get_utf8_string_xlen(left);
+        uint8_t chinese = wegui.setting.language == zh_CN;
+        char *left = chinese ? "<设置" : "<Set";
+        char *right = chinese ? "菜单>" : "Menu>";
         int16_t right_x = (int16_t)(SCREEN_WIDTH - 4 - lcd_get_utf8_string_xlen(right));
 
-        /* 按实际文字宽度对齐按钮和反色背景，英文不沿用中文固定坐标。 */
-        if (s_user_index == 0) {
-            lcd_fill_box(0, SCREEN_HIGH - 12, left_width + 3, SCREEN_HIGH - 1);
-            lcd_set_driver_mode(write_0);
-        }
         lcd_draw_utf8_string(2, SCREEN_HIGH - 12, left);
-        lcd_set_driver_mode(write_1);
-        if (s_user_index == 1) {
-            lcd_fill_box(right_x - 2, SCREEN_HIGH - 12, SCREEN_WIDTH - 3, SCREEN_HIGH - 1);
-            lcd_set_driver_mode(write_0);
-        }
+        lcd_fill_box(right_x - 2, SCREEN_HIGH - 12, SCREEN_WIDTH - 3, SCREEN_HIGH - 1);
+        lcd_set_driver_mode(write_0);
         lcd_draw_utf8_string(right_x, SCREEN_HIGH - 12, right);
+        lcd_set_driver_mode(write_1);
     }
 
     return 1;

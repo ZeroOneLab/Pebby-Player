@@ -162,11 +162,17 @@ int app_player_favorite_status(uint32_t track_id, uint8_t *selected);
 int app_player_favorite_request(uint32_t track_id);
 
 /**
- * @brief   请求停止，完成状态通过快照查询
+ * @brief   请求停止播放，供后台介质管理使用
  * @param   无
  * @retval  ERR_OK 请求已接受；ERR_NOT_READY 未播放
  */
 int app_player_stop(void);
+
+/** @brief 请求停止播放并跟踪清理结果，供用户界面使用。 */
+int app_player_request_stop(void);
+
+/** @brief 查询最近一次接受的停止请求。ERR_OK 时 result 为清理结果，ERR_AGAIN 表示处理中。 */
+int app_player_get_stop_result(int *result);
 
 /**
  * @brief   查询播放会话是否仍占用，含准备、暂停、切歌与停止清理

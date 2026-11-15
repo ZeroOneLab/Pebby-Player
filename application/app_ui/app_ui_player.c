@@ -223,6 +223,7 @@ static uint8_t s_browser_blocked;   /**< 进入时读卡器占用，保留空页
 static uint8_t s_resume_browser;    /**< 恢复挂起的目录 */
 static uint8_t s_open_player;       /**< 浏览回调已接受播放 */
 static int s_error_notice;          /**< 返回浏览器后的错误提示 */
+static uint8_t s_stop_notice_pending;
 static uint8_t s_browser_kind;      /**< 上一次浏览页面的类型，用于判断能否恢复 */
 static uint8_t s_playlist_id;       /**< 正在浏览的歌单 */
 static uint8_t s_browser_playlist;  /**< 挂起的曲目列表所属歌单 */
@@ -549,6 +550,26 @@ void app_player_ui_stereo_save(void)
     } else player_settings_error("submit stereo strength", rc);
 }
 
+static void player_show_stop_result(int result)
+{
+    uint8_t chinese = wegui.setting.language == zh_CN;
+
+    if (result != ERR_OK) LOG_W("stop playback failed: %d", result);
+    wegui_push_message_tip(0, result == ERR_OK ?
+                           (chinese ? "已结束播放" : "Playback ended") :
+                           (chinese ? "结束播放失败" : "Stop failed"), PLAYER_UI_TIP_MS);
+}
+
+static void player_poll_stop_notice(void)
+{
+    int result;
+
+    if (!s_stop_notice_pending || wegui.tip.state != FREE || app_ui_screen_is_obscured()) return;
+    if (app_player_get_stop_result(&result) != ERR_OK) return;
+    s_stop_notice_pending = 0u;
+    player_show_stop_result(result);
+}
+
 /* 只在 UI 任务访问提示和持久化，不从解码任务写 Flash 或操作界面。 */
 void app_player_ui_effects_update(void)
 {
@@ -601,18 +622,20 @@ void app_player_ui_effects_update(void)
     }
     rc = app_player_get_stereo_strength(&strength, &pending, &result);
 
-    if (rc != ERR_OK || pending) return;
-    if (s_effect_save_pending) {
-        s_effect_save_pending = 0u;
-        if (result == ERR_OK) app_player_ui_settings_save();
+    if (rc == ERR_OK && !pending) {
+        if (s_effect_save_pending) {
+            s_effect_save_pending = 0u;
+            if (result == ERR_OK) app_player_ui_settings_save();
+        }
+        if (result != ERR_OK && result != s_effect_error_notice) {
+            if (result == ERR_HW) {
+                LOG_W("stereo strength restore unconfirmed; hardware state unknown");
+                wegui_push_message_tip(0, "SE state unknown", PLAYER_UI_TIP_MS);
+            } else player_settings_error("apply stereo strength", result);
+        }
+        s_effect_error_notice = result;
     }
-    if (result != ERR_OK && result != s_effect_error_notice) {
-        if (result == ERR_HW) {
-            LOG_W("stereo strength restore unconfirmed; hardware state unknown");
-            wegui_push_message_tip(0, "SE state unknown", PLAYER_UI_TIP_MS);
-        } else player_settings_error("apply stereo strength", result);
-    }
-    s_effect_error_notice = result;
+    player_poll_stop_notice();
 }
 
 void app_player_ui_timer_begin(void)
@@ -763,17 +786,24 @@ void app_player_ui_now_playing(void)
     wegui_enter_menu(&m_music_play);
 }
 
+static int player_request_stop(void)
+{
+    int rc = app_player_request_stop();
+
+    if (rc == ERR_OK) s_stop_notice_pending = 1u;
+    else if (rc == ERR_NOT_READY) {
+        if (!s_stop_notice_pending)
+            wegui_push_message_tip(0, wegui.setting.language == zh_CN ? "暂无播放" : "No playback",
+                                   PLAYER_UI_TIP_MS);
+    } else {
+        player_show_stop_result(rc);
+    }
+    return rc;
+}
+
 void app_player_ui_stop(void)
 {
-    int rc = app_player_stop();
-
-    if (rc != ERR_OK && rc != ERR_NOT_READY) {
-        player_settings_error("stop playback", rc);
-        return;
-    }
-    wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
-                           (rc == ERR_OK ? "正在停止" : "暂无播放") :
-                           (rc == ERR_OK ? "Stopping" : "No playback"), PLAYER_UI_TIP_MS);
+    (void)player_request_stop();
 }
 
 /* 浏览器初始化或恢复后，才按已记录的路径定位当前曲目。 */
@@ -1849,37 +1879,21 @@ static void player_draw_mode_icon(int16_t x, int16_t y, app_player_mode_t mode,
 static void player_draw_leave(void)
 {
     uint8_t chinese = wegui.setting.language == zh_CN;
-    char *title = chinese ? "离开播放页" : "Leave player";
-    char *left = chinese ? "返回列表" : "List";
-    char *right = chinese ? "停止播放" : "Stop";
-    char *hint = chinese ? "中键确认" : "Center: confirm";
-
     lcd_clear_gram();
     lcd_set_driver_mode(write_1);
-    if (s_leave == PLAYER_LEAVE_STOPPING) {
-        title = chinese ? "正在停止" : "Stopping...";
-        lcd_draw_utf8_string((int16_t)((SCREEN_WIDTH - lcd_get_utf8_string_xlen(title)) / 2),
-                             26, title);
-        return;
+    app_ui_draw_options_hint();
+    for (uint8_t row = 0u; row < 2u; row++) {
+        int16_t y = (int16_t)(26u + 13u * row);
+        char *label = row == 0u ? (chinese ? "返回列表" : "Back to list") :
+                                   (chinese ? "停止播放" : "Stop playback");
+
+        if (s_leave == (row == 0u ? PLAYER_LEAVE_LIST : PLAYER_LEAVE_STOP)) {
+            lcd_fill_box(0, y, SCREEN_WIDTH - 1, y + 11);
+            lcd_set_driver_mode(write_0);
+        }
+        app_ui_draw_centered_text(y, label);
+        lcd_set_driver_mode(write_1);
     }
-    lcd_draw_utf8_string((int16_t)((SCREEN_WIDTH - lcd_get_utf8_string_xlen(title)) / 2),
-                         6, title);
-    lcd_draw_box(2, 25, 61, 43);
-    lcd_draw_box(66, 25, 125, 43);
-    if (s_leave == PLAYER_LEAVE_LIST) {
-        lcd_fill_box(2, 25, 61, 43);
-        lcd_set_driver_mode(write_0);
-    }
-    lcd_draw_utf8_string((int16_t)((64 - lcd_get_utf8_string_xlen(left)) / 2), 28, left);
-    lcd_set_driver_mode(write_1);
-    if (s_leave == PLAYER_LEAVE_STOP) {
-        lcd_fill_box(66, 25, 125, 43);
-        lcd_set_driver_mode(write_0);
-    }
-    lcd_draw_utf8_string((int16_t)(64 + (64 - lcd_get_utf8_string_xlen(right)) / 2), 28, right);
-    lcd_set_driver_mode(write_1);
-    lcd_draw_utf8_string((int16_t)((SCREEN_WIDTH - lcd_get_utf8_string_xlen(hint)) / 2),
-                         50, hint);
 }
 
 /* 绘制只使用当前快照，不阻塞、不访问播放文件 */
@@ -1893,7 +1907,7 @@ uint8_t app_player_ui_play_refresh(uint8_t frames, uint16_t time_count)
     UNUSED(frames);
     UNUSED(time_count);
     if (!app_ui_screen_is_on()) return 0u;
-    if (s_leave != PLAYER_LEAVE_CLOSED) {
+    if (s_leave == PLAYER_LEAVE_LIST || s_leave == PLAYER_LEAVE_STOP) {
         player_draw_leave();
         return 1u;
     }
@@ -2017,13 +2031,13 @@ static void player_leave_key(uint8_t key, Key_return_t event)
 {
     int rc;
 
-    if (s_leave == PLAYER_LEAVE_STOPPING) return;
-    if (key == 2u && event == start_short_press) s_leave = PLAYER_LEAVE_LIST;
-    else if (key == 4u && event == start_short_press) s_leave = PLAYER_LEAVE_STOP;
-    else if (key == 5u && event == start_short_press) s_center_down = 1u;
-    else if (key == 5u && event == end_short_press && s_center_down) {
-        /* 只提交选择层内新产生的短按，打开时的长按已被门禁消费。 */
-        s_center_down = 0u;
+    if (s_leave == PLAYER_LEAVE_STOPPING || event != start_short_press) return;
+    if (key == 1u) s_leave = PLAYER_LEAVE_LIST;
+    else if (key == 3u) s_leave = PLAYER_LEAVE_STOP;
+    else if (key == 2u) {
+        s_leave = PLAYER_LEAVE_CLOSED;
+        wegui_wait_key_release();
+    } else if (key == 4u) {
         if (s_leave == PLAYER_LEAVE_LIST) {
             player_browse_current();
             if (s_view.playlist_id) {
@@ -2038,12 +2052,11 @@ static void player_leave_key(uint8_t key, Key_return_t event)
                 } else player_playlist_return(s_view.playlist_id);
             } else wegui_enter_menu(s_view.favorites ? &m_music_favorites : &m_music_browse);
         } else {
-            rc = app_player_stop();
+            rc = player_request_stop();
             if (rc == ERR_OK || rc == ERR_NOT_READY) s_leave = PLAYER_LEAVE_STOPPING;
-            else player_settings_error("stop playback", rc);
         }
         wegui_wait_key_release();
-    } else if (key == 5u && event != key_return_none) s_center_down = 0u;
+    }
 }
 
 static void player_list_key(uint8_t key, Key_return_t event)

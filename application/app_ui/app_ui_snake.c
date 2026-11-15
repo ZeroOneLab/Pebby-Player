@@ -28,7 +28,6 @@
 #define SNAKE_START_LENGTH  3u
 #define SNAKE_POINTS        10u
 #define SNAKE_MAX_SCORE     ((SNAKE_CELLS - SNAKE_START_LENGTH) * SNAKE_POINTS)
-#define SNAKE_TOP_COUNT     5u
 #define SNAKE_RECORD_BYTES  20u
 #define SNAKE_RECORD_KEY    "game.snake.top5"
 #define SNAKE_START_MS      240u
@@ -40,8 +39,6 @@ enum {
     SNAKE_PAUSED,
     SNAKE_ACTIONS,
     SNAKE_RESULT,
-    SNAKE_SCORES,
-    SNAKE_CLEAR,
     SNAKE_REVIEW
 };
 
@@ -57,7 +54,7 @@ typedef struct {
     uint16_t length;
     uint16_t food;
     uint16_t score;
-    uint16_t top[SNAKE_TOP_COUNT];
+    uint16_t top[APP_UI_GAME_TOP_COUNT];
     uint8_t links[(SNAKE_CELLS + 3u) / 4u];
     uint8_t occupied[(SNAKE_CELLS + 7u) / 8u];
     uint8_t turns[2];
@@ -65,7 +62,6 @@ typedef struct {
     uint8_t direction; /* 0 上、1 右、2 下、3 左；异或 2 为反方向。 */
     uint8_t state;
     uint8_t focus;
-    uint8_t page;
     uint8_t dirty;
     uint8_t center_down;
     uint8_t center_resume;
@@ -94,7 +90,7 @@ static uint32_t snake_crc(const uint8_t *data, uint32_t size)
 }
 
 /* 固定版本、小端整数和 CRC；读取失败不覆盖原记录，需显式清空后重建。 */
-static int snake_load_scores(void)
+static int snake_load_scores(uint16_t *top)
 {
     uint8_t data[SNAKE_RECORD_BYTES] = {0};
     nvs_store_t *store = nvs_svc_store_find(APP_STORAGE_PARAM_STORE_NAME);
@@ -110,14 +106,14 @@ static int snake_load_scores(void)
           ((uint32_t)data[18] << 16) | ((uint32_t)data[19] << 24);
     if (memcmp(data, "SNK\x01", 4u) || data[14] || data[15] ||
         crc != snake_crc(data, 16u)) return ERR_FS_CORRUPT;
-    for (uint8_t i = 0u; i < SNAKE_TOP_COUNT; i++) {
+    for (uint8_t i = 0u; i < APP_UI_GAME_TOP_COUNT; i++) {
         uint16_t score = (uint16_t)((uint16_t)data[4u + i * 2u] |
                                    ((uint16_t)data[5u + i * 2u] << 8));
         if (score > previous || score % SNAKE_POINTS) return ERR_FS_CORRUPT;
         previous = score;
     }
-    for (uint8_t i = 0u; i < SNAKE_TOP_COUNT; i++)
-        s_snake->top[i] = (uint16_t)((uint16_t)data[4u + i * 2u] |
+    for (uint8_t i = 0u; i < APP_UI_GAME_TOP_COUNT; i++)
+        top[i] = (uint16_t)((uint16_t)data[4u + i * 2u] |
                                     ((uint16_t)data[5u + i * 2u] << 8));
     return ERR_OK;
 }
@@ -129,7 +125,7 @@ static int snake_save_scores(void)
     uint32_t crc;
 
     if (!store) return ERR_NOT_READY;
-    for (uint8_t i = 0u; i < SNAKE_TOP_COUNT; i++) {
+    for (uint8_t i = 0u; i < APP_UI_GAME_TOP_COUNT; i++) {
         data[4u + i * 2u] = (uint8_t)s_snake->top[i];
         data[5u + i * 2u] = (uint8_t)(s_snake->top[i] >> 8);
     }
@@ -138,9 +134,24 @@ static int snake_save_scores(void)
     return nvs_svc_set_blob(store, SNAKE_RECORD_KEY, data, sizeof(data));
 }
 #else
-static int snake_load_scores(void) { return ERR_NOT_SUPPORT; }
+static int snake_load_scores(uint16_t *top)
+{
+    (void)top;
+    return ERR_NOT_SUPPORT;
+}
 static int snake_save_scores(void) { return ERR_NOT_SUPPORT; }
 #endif
+
+int app_snake_ui_read_scores(uint32_t *scores)
+{
+    uint16_t top[APP_UI_GAME_TOP_COUNT] = {0};
+    int rc = snake_load_scores(top);
+
+    if (rc == ERR_OK) {
+        for (uint8_t i = 0u; i < APP_UI_GAME_TOP_COUNT; i++) scores[i] = top[i];
+    }
+    return rc;
+}
 
 static uint8_t snake_occupied(uint16_t cell)
 {
@@ -239,9 +250,9 @@ static void snake_finish(uint8_t won)
     s_snake->center_down = 0u;
     s_snake->dirty = 1u;
     s_snake->new_record = s_snake->score > s_snake->top[0];
-    for (uint8_t i = 0u; i < SNAKE_TOP_COUNT; i++) {
+    for (uint8_t i = 0u; i < APP_UI_GAME_TOP_COUNT; i++) {
         if (s_snake->score <= s_snake->top[i]) continue;
-        for (uint8_t j = SNAKE_TOP_COUNT - 1u; j > i; j--)
+        for (uint8_t j = APP_UI_GAME_TOP_COUNT - 1u; j > i; j--)
             s_snake->top[j] = s_snake->top[j - 1u];
         s_snake->top[i] = s_snake->score;
         s_snake->rank = (uint8_t)(i + 1u);
@@ -298,7 +309,7 @@ static uint8_t snake_open(void)
     memset(s_snake, 0, sizeof(*s_snake));
     s_snake->random = os_svc_get_tick_ms() ^ 0x6D2B79F5u;
     if (!s_snake->random) s_snake->random = 1u;
-    s_snake->record_error = snake_load_scores();
+    s_snake->record_error = snake_load_scores(s_snake->top);
     if (s_snake->record_error != ERR_OK)
         LOG_W("scores unavailable: %d", s_snake->record_error);
     s_snake->dirty = 1u;
@@ -309,14 +320,6 @@ static uint8_t snake_open(void)
 void app_snake_ui_begin(void)
 {
     if (snake_open()) snake_restart();
-}
-
-/* 榜单一次只显示三项，上下翻页，默认聚焦返回。 */
-void app_snake_ui_scores_begin(void)
-{
-    if (!snake_open()) return;
-    s_snake->state = SNAKE_SCORES;
-    s_snake->focus = 1u;
 }
 
 /* 归还游戏区，不保存中途成绩。 */
@@ -493,37 +496,6 @@ uint8_t app_snake_ui_refresh(uint8_t frames, uint16_t time_count)
     case SNAKE_REVIEW:
         snake_draw_board();
         break;
-    case SNAKE_SCORES:
-        snprintf(text, sizeof(text), chinese ? "排行榜 %u/2" : "Top 5 %u/2",
-                 (unsigned)(s_snake->page + 1u));
-        snake_center_text(0, text);
-        if (s_snake->record_error != ERR_OK) {
-            snake_center_text(24, chinese ? "记录不可用" : "Scores unavailable");
-        } else {
-            for (uint8_t row = 0u; row < 3u; row++) {
-                uint8_t index = (uint8_t)(s_snake->page * 3u + row);
-                if (index >= SNAKE_TOP_COUNT) break;
-                if (s_snake->top[index])
-                    snprintf(text, sizeof(text), "%u. %4u", (unsigned)(index + 1u),
-                             (unsigned)s_snake->top[index]);
-                else snprintf(text, sizeof(text), "%u. ----", (unsigned)(index + 1u));
-                lcd_draw_utf8_string(28, (int16_t)(15u + row * 12u), text);
-            }
-        }
-        if (!s_snake->focus) { lcd_fill_box(0, 52, 49, 63); lcd_set_driver_mode(write_0); }
-        lcd_draw_utf8_string(6, 52, chinese ? "清空" : "Clear");
-        lcd_set_driver_mode(write_1);
-        if (s_snake->focus) { lcd_fill_box(78, 52, 127, 63); lcd_set_driver_mode(write_0); }
-        lcd_draw_utf8_string(86, 52, chinese ? "返回" : "Back");
-        lcd_set_driver_mode(write_1);
-        break;
-    case SNAKE_CLEAR:
-        snake_center_text(6, chinese ? "清空排行榜?" : "Clear scores?");
-        snake_choices(25, chinese ? "取消" : "Cancel", chinese ? "清空" : "Clear");
-        snake_center_text(50, s_snake->save_error != ERR_OK ?
-                          (chinese ? "清空失败" : "Clear failed") :
-                          (chinese ? "中键确认" : "Center: confirm"));
-        break;
     case SNAKE_ACTIONS:
         snake_center_text(6, chinese ? "游戏暂停" : "Game paused");
         snake_choices(25, chinese ? "重开" : "Restart", chinese ? "退出" : "Exit");
@@ -571,23 +543,6 @@ static void snake_confirm(void)
     else if (s_snake->state == SNAKE_ACTIONS || s_snake->state == SNAKE_RESULT) {
         if (s_snake->focus) wegui_enter_menu(&m_game_snake);
         else snake_restart();
-    } else if (s_snake->state == SNAKE_SCORES) {
-        if (s_snake->focus) wegui_enter_menu(&m_game_snake);
-        else {
-            s_snake->state = SNAKE_CLEAR;
-            s_snake->focus = 0u;
-            s_snake->save_error = ERR_OK;
-        }
-    } else if (s_snake->state == SNAKE_CLEAR) {
-        if (!s_snake->focus) { s_snake->state = SNAKE_SCORES; s_snake->focus = 1u; }
-        else {
-            s_snake->save_error = app_snake_ui_reset_scores();
-            if (s_snake->save_error == ERR_OK) {
-                s_snake->state = SNAKE_SCORES;
-                s_snake->page = 0u;
-                s_snake->focus = 1u;
-            } else LOG_W("clear scores failed: %d", s_snake->save_error);
-        }
     }
     if (s_snake) s_snake->dirty = 1u;
     wegui_wait_key_release();
@@ -610,11 +565,7 @@ void app_snake_ui_key(uint8_t key, Key_return_t event)
         if (state == SNAKE_ACTIONS) s_snake->state = SNAKE_PAUSED;
         else if (state == SNAKE_RESULT) s_snake->state = SNAKE_REVIEW;
         else if (state == SNAKE_REVIEW) s_snake->state = SNAKE_RESULT;
-        else if (state == SNAKE_CLEAR) { s_snake->state = SNAKE_SCORES; s_snake->focus = 1u; }
-        else if (state == SNAKE_SCORES) {
-            wegui_enter_menu(&m_game_snake);
-            return;
-        } else { s_snake->state = SNAKE_ACTIONS; s_snake->focus = 0u; }
+        else { s_snake->state = SNAKE_ACTIONS; s_snake->focus = 0u; }
         s_snake->dirty = 1u;
         wegui_wait_key_release();
         return;
@@ -637,10 +588,9 @@ void app_snake_ui_key(uint8_t key, Key_return_t event)
         return;
     }
     if (event != start_short_press) return;
-    if (state == SNAKE_ACTIONS || state == SNAKE_RESULT || state == SNAKE_SCORES || state == SNAKE_CLEAR) {
+    if (state == SNAKE_ACTIONS || state == SNAKE_RESULT) {
         if (key == 2u) s_snake->focus = 0u;
         else if (key == 4u) s_snake->focus = 1u;
-        else if (state == SNAKE_SCORES && (key == 1u || key == 3u)) s_snake->page ^= 1u;
         s_snake->dirty = 1u;
     } else if ((state == SNAKE_RUNNING || state == SNAKE_COUNTDOWN) && key >= 1u && key <= 4u) {
         uint8_t direction = key == 1u ? 0u : key == 2u ? 3u : key == 3u ? 2u : 1u;

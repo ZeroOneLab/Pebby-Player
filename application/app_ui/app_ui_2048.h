@@ -17,12 +17,8 @@
  */
 void app_2048_ui_begin(void);
 
-/**
- * @brief   进入分页的本地 Top 5
- * @param   无
- * @retval  无
- */
-void app_2048_ui_scores_begin(void);
+/** @brief 读取五项本地成绩，调用前清零输出数组。 */
+int app_2048_ui_read_scores(uint32_t *scores);
 
 /**
  * @brief   在系统提示与熄屏期间暂停，恢复后等待手动继续
@@ -39,7 +35,7 @@ void app_2048_ui_loop(void);
 void app_2048_ui_quit(void);
 
 /**
- * @brief   绘制棋盘、暂停或成绩页，不访问存储
+ * @brief   绘制棋盘、暂停或结果页，不访问存储
  * @param   [in] frames: WeGui 动画帧数
  * @param   [in] time_count: 刷新间隔，单位毫秒
  * @return  非零表示画面更新，零表示无需刷新。
