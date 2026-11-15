@@ -173,7 +173,7 @@ void app_player_ui_browser_loop(void);
  */
 void app_player_ui_browser_quit(void);
 
-/** 确认移出歌曲或删除歌单。 */
+/** 确认删除整个歌单。 */
 void app_player_ui_playlist_confirm(void);
 
 /**

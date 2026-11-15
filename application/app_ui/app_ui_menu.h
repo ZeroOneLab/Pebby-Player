@@ -63,7 +63,9 @@ extern menu_t m_music_favorites;
 extern menu_t m_music_playlists;
 extern struct menu_t m_music_playlist_tracks; /**< 标题显示当前歌单编号 */
 extern menu_t m_music_playlist_add;
-extern struct menu_t m_music_playlist_confirm; /**< 确认标题随操作更新 */
+extern struct menu_t m_music_playlist_remove; /**< 空歌单时显示空列表提示 */
+extern struct menu_t m_music_playlist_remove_confirm; /**< 由曲目页或移出页进入 */
+extern menu_t m_music_playlist_confirm;
 extern menu_t m_music_settings;
 extern menu_t m_music_mode;
 extern menu_t m_music_mode_sequence;

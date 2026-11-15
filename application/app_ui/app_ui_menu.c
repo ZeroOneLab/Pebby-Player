@@ -1192,6 +1192,18 @@ menu_t m_music_playlist_add = {
     },
 };
 
+struct menu_t m_music_playlist_remove = {
+    .fatherMenu = &m_music_playlist_tracks,
+    .subMenu = APP_STORAGE_FB_ROOT,
+    .titel = { .str_zh_CN = "移出歌曲", .str_en_US = "Remove Tracks" },
+    .menuType = mList,
+    .menuPar.mList_Par = {
+        .begin_fun = app_player_ui_browser_begin,
+        .loop_fun = app_player_ui_browser_loop,
+        .quit_fun = app_player_ui_browser_quit,
+    },
+};
+
 static menu_t m_music_playlist_accept = {
     .fatherMenu = &m_music_playlist_confirm,
     .discribe = { .str_zh_CN = "确认", .str_en_US = "Confirm" },
@@ -1199,10 +1211,10 @@ static menu_t m_music_playlist_accept = {
     .menuPar.wMessage_Par = { .Press_func = app_player_ui_playlist_confirm },
 };
 
-struct menu_t m_music_playlist_confirm = {
+menu_t m_music_playlist_confirm = {
     .fatherMenu = &m_music_playlist_tracks,
     .subMenu = &m_music_playlist_accept,
-    .titel = { .str_zh_CN = "确认移除", .str_en_US = "Confirm Removal" },
+    .titel = { .str_zh_CN = "删除歌单？", .str_en_US = "Delete playlist?" },
     .menuType = mList,
 };
 
