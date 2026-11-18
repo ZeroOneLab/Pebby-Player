@@ -22,6 +22,19 @@ static uint8_t s_cdc_endpoints[] = { CDC_IN_EP, CDC_OUT_EP, CDC_CMD_EP };
 static uint8_t s_msc_endpoints[] = { MSC_EPIN_ADDR, MSC_EPOUT_ADDR };
 #endif
 
+#if APP_USB_MSC_EN
+void usb_device_msc_rearm(void)
+{
+    USBD_MSC_BOT_HandleTypeDef *msc;
+
+    os_svc_enter_critical();
+    msc = g_usb_device.pClassDataCmsit[USB_MSC_CLASS_ID];
+    if (msc && msc->scsi_medium_state == SCSI_MEDIUM_EJECTED)
+        msc->scsi_medium_state = SCSI_MEDIUM_UNLOCKED;
+    os_svc_exit_critical();
+}
+#endif
+
 int usb_device_init(void)
 {
     USBD_StatusTypeDef ret;

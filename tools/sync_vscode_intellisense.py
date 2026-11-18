@@ -5,7 +5,7 @@
 仅适用于 Keil MDK (uVision) 工程，工程结构为 ARM-ADS (STM32 等 ARM 平台)。
 
 用法:
-    python tools/gen_keil_c_cpp_properties.py
+    python tools/sync_vscode_intellisense.py
 
 特性:
     - 自动解析工程里的 IncludePath 与 Define，转成 ${workspaceFolder}/... 相对路径

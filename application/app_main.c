@@ -209,11 +209,13 @@ static os_mutex_handle_t s_usb_lock;
 static uint8_t s_usb_stop_warned;
 #if APP_USB_MSC_EN
 #define APP_USB_READER_WAIT_MS  3000u
+#define APP_USB_EJECT_DRAIN_MS  100u
 static uint8_t s_usb_msc_ready;
 static uint8_t s_fs_ready;
 static uint8_t s_usb_reader_requested;
 static uint8_t s_usb_reader_pending;
 static uint32_t s_usb_reader_since_ms;
+static uint32_t s_usb_eject_stop_at_ms;
 #endif
 #if APP_USB_GATE_BY_POWER && APP_POWER_EN
 static uint8_t s_usb_external;
@@ -258,12 +260,33 @@ static int app_usb_msc_start(void)
     return ret == ERR_BUSY ? ERR_OK : ret;
 }
 
-/* 持有生命周期锁，只有枚举完成后才执行可能等待卷清理的介质交接。 */
-static void app_usb_reader_update(void)
+/* 持有生命周期锁；即使恢复本地卷失败，也撤销读卡器请求。 */
+static int app_usb_reader_close(void)
 {
     int ret;
 
-    if (!s_usb_reader_pending || !s_usb_started) return;
+    if (s_usb_reader_requested && !s_usb_reader_pending && usb_msc_svc_is_ejected()) {
+        /* MSC 正在回复弹出命令；最后一项需求取消时让状态包先传完。 */
+        s_usb_eject_stop_at_ms = os_svc_get_tick_ms() + APP_USB_EJECT_DRAIN_MS;
+        if (s_usb_eject_stop_at_ms == 0u) s_usb_eject_stop_at_ms = 1u;
+    }
+    ret = s_usb_msc_ready ? usb_msc_svc_set_enabled(0u) : ERR_OK;
+    s_usb_reader_requested = 0u;
+    s_usb_reader_pending = 0u;
+    return ret;
+}
+
+/* 持有生命周期锁，在任务中处理弹出或枚举后的介质交接。 */
+static uint8_t app_usb_reader_update(void)
+{
+    int ret;
+
+    if (!s_usb_reader_requested || !s_usb_started) return 0u;
+    if (!s_usb_reader_pending) {
+        if (!usb_msc_svc_is_ejected()) return 0u;
+        (void)app_usb_reader_close();
+        return 1u;
+    }
     ret = usb_device_host_on_bus();
     if (ret == ERR_OK) {
 #if APP_PLAYER_EN
@@ -271,10 +294,13 @@ static void app_usb_reader_update(void)
         if (app_player_is_busy()) ret = ERR_BUSY;
         else
 #endif
-        ret = usb_msc_svc_set_enabled(1u);
+        {
+            usb_device_msc_rearm();
+            ret = usb_msc_svc_set_enabled(1u);
+        }
     } else if (ret == ERR_NOT_READY &&
                (uint32_t)(os_svc_get_tick_ms() - s_usb_reader_since_ms) < APP_USB_READER_WAIT_MS) {
-        return;
+        return 0u;
     } else if (ret == ERR_NOT_READY) {
         ret = ERR_TIMEOUT;
     }
@@ -283,6 +309,7 @@ static void app_usb_reader_update(void)
         s_usb_reader_requested = 0u;
         LOG_W("[USB] reader enable failed: %d", ret);
     }
+    return 0u;
 }
 #endif
 
@@ -371,11 +398,8 @@ int app_usb_reader_set(uint8_t enabled)
         s_usb_retry_ms = 0u;
         ret = ERR_OK;
     } else {
-        ret = s_usb_msc_ready ? usb_msc_svc_set_enabled(0u) : ERR_OK;
-        /* MSC 关闭先撤销介质访问；即使本地卷恢复失败，也不能继续导出。 */
-        s_usb_reader_requested = 0u;
-        s_usb_reader_pending = 0u;
-        if (!app_usb_needed() && s_usb_started) {
+        ret = app_usb_reader_close();
+        if (!app_usb_needed() && s_usb_started && !s_usb_eject_stop_at_ms) {
             int stop_ret = app_usb_stop();
             if (ret == ERR_OK) ret = stop_ret;
         }
@@ -390,7 +414,7 @@ done:
 #endif
 }
 
-/* 菜单反映请求状态；后台开启失败或失去外供后自动取消勾选。 */
+/* 菜单反映请求状态；后台开启失败、失去外供或主机弹出时清零。 */
 int app_usb_reader_get(uint8_t *enabled)
 {
     if (!enabled) return ERR_PARAM;
@@ -407,14 +431,17 @@ int app_usb_reader_get(uint8_t *enabled)
 }
 
 /* UI 任务负责卷交接，避免既有卸载清理等待阻塞主任务的按键扫描。 */
-void app_usb_reader_poll(void)
+uint8_t app_usb_reader_poll(void)
 {
+    uint8_t ejected = 0u;
+
 #if APP_USB_MSC_EN
-    if (os_svc_in_isr() || !s_usb_lock) return;
-    if (os_svc_mutex_lock(s_usb_lock, 0u) != ERR_OK) return;
-    if (app_usb_external()) app_usb_reader_update();
+    if (os_svc_in_isr() || !s_usb_lock) return 0u;
+    if (os_svc_mutex_lock(s_usb_lock, 0u) != ERR_OK) return 0u;
+    if (app_usb_external()) ejected = app_usb_reader_update();
     os_svc_mutex_unlock(s_usb_lock);
 #endif
+    return ejected;
 }
 
 static void app_usb_gate_init(void)
@@ -454,10 +481,15 @@ static void app_usb_gate_update(void)
     if (!s_usb_lock) return;
     if (os_svc_mutex_lock(s_usb_lock, 0u) != ERR_OK) return;
     now = os_svc_get_tick_ms();
+#if APP_USB_MSC_EN
+    if (s_usb_eject_stop_at_ms && (int32_t)(now - s_usb_eject_stop_at_ms) >= 0)
+        s_usb_eject_stop_at_ms = 0u;
+#endif
     if (!app_usb_external()) {
 #if APP_USB_MSC_EN
         s_usb_reader_requested = 0u;
         s_usb_reader_pending = 0u;
+        s_usb_eject_stop_at_ms = 0u;
 #endif
         goto stop;
     }
@@ -490,12 +522,15 @@ static void app_usb_gate_update(void)
         }
     }
 #else
-    app_usb_reader_update();
+    (void)app_usb_reader_update();
 #endif
 #endif
     if (app_usb_needed()) goto done;
 
 stop:
+#if APP_USB_MSC_EN
+    if (s_usb_eject_stop_at_ms) goto done;
+#endif
     s_usb_retry_ms = 0u;
     if (s_usb_started) {
         ret = app_usb_stop();
@@ -527,8 +562,9 @@ int app_usb_reader_get(uint8_t *enabled)
 }
 
 /* 未编译 USB 时无介质交接需要处理。 */
-void app_usb_reader_poll(void)
+uint8_t app_usb_reader_poll(void)
 {
+    return 0u;
 }
 #endif /* APP_USB_EN */
 

@@ -30,6 +30,7 @@
 #include "app_ui_2048.h"
 #include "app_ui_ebook.h"
 #include "app_ui_system.h"
+#include "app_ui_storage.h"
 #if APP_PLAYER_EN
 #include "app_ui_player.h"
 #endif
@@ -95,8 +96,8 @@ void app_ui_draw_power(int16_t x, int16_t y, const app_power_status_t *status)
 
     lcd_set_driver_mode(write_1);
     if (status && status->supply == APP_POWER_SUPPLY_EXTERNAL) {
-        /* EXT 为 6×12 文本，向上对齐到页面文本基线 */
-        lcd_draw_utf8_string((int16_t)(x - 2), (int16_t)(y - 2), "EXT");
+        /* USB 为 6×12 文本，向上对齐到页面文本基线 */
+        lcd_draw_utf8_string((int16_t)(x - 2), (int16_t)(y - 2), "USB");
         return;
     }
 
@@ -234,7 +235,10 @@ static void ui_app_task(void *arg)
         app_clock_tools_tick(now_ms);
         wegui_loop_func();
 #if APP_USB_MSC_EN
-        app_usb_reader_poll();
+        if (app_usb_reader_poll()) {
+            g_app_storage_usb_on = 0u;
+            app_ui_screen_notify_usb_ejected();
+        }
 #endif
 #if APP_PLAYER_EN
         app_player_ui_effects_update();

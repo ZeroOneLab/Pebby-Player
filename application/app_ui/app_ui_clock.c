@@ -464,7 +464,7 @@ static void clock_draw_status(void)
     char percent[5] = "--%";
 
     if (power_rc == ERR_OK && power.supply == APP_POWER_SUPPLY_EXTERNAL) {
-        lcd_draw_utf8_string(APP_UI_POWER_X - 2, 0, "USB");
+        app_ui_draw_power(APP_UI_POWER_X, APP_UI_POWER_Y, &power);
         return;
     }
 

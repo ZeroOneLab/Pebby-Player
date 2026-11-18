@@ -1,29 +1,28 @@
 # ── 构建产物（保留目录，忽略内容） ──
 # Keil 生成的目标文件 / 映像 / 列表 / 映射等一律不入版本库
-build/output/*
-build/listing/*
-!build/output/.gitkeep
-!build/listing/.gitkeep
+build/*
+!build/app/
+!build/bootloader/
+build/app/*
+build/bootloader/*
+!build/*/output/
+!build/*/listing/
+build/*/output/*
+build/*/listing/*
+!build/*/output/.gitkeep
+!build/*/listing/.gitkeep
 
 # Local generated update image
 tools/UPDATE.BIN
+
+# Preview from the SD font tool
+SD卡根目录文件/PEBBY_SYSTEM/FONT/FONT12.NEW.BIN
+SD卡根目录文件/PEBBY_SYSTEM/FONT/FONT12.NEW.LICENSE.txt
 
 # Keil per-user debug/layout files
 board/MDK-ARM/*.uvguix.*
 bootloader/MDK-ARM/DebugConfig/
 bootloader/MDK-ARM/*.uvguix.*
-
-# Independent Bootloader build artifacts
-build/bootloader/
-
-# Local native compiler and cache for host regressions
-build/host-tools/
-# FLAC 主机侧回归（armcc + Unicorn + soundfile），依赖本机安装，不入库
-build/flac_test/
-
-# OLED pre-charge comparison firmware and local build logs
-build/oled_precharge_*/
-build/oled_precharge_*_build.log
 
 # Python bytecode from local regression scripts
 __pycache__/

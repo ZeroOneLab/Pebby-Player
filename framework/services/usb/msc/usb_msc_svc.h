@@ -84,7 +84,7 @@ int usb_msc_svc_get_enabled(uint8_t *enabled);
 /**
  * @brief   查询主机是否已弹出介质
  * @retval  非 0 已弹出；0 未弹出
- * @note    可在任务/中断上下文调用；弹出状态保持到手动关闭或重新打开。
+ * @note    可在任务/中断上下文调用；弹出状态保持到读卡器模式关闭。
  */
 int usb_msc_svc_is_ejected(void);
 

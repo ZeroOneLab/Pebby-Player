@@ -1,0 +1,1 @@
+需要将《PEBBY_SYSTEM》文件夹放在SD卡根目录

@@ -73,6 +73,11 @@ int usb_device_get_state(uint8_t *out_state);
  */
 int usb_device_host_on_bus(void);
 
+#if APP_USB_MSC_EN
+/** @brief 重新导出介质前清除 MSC 类的弹出状态，保留当前 USB 会话。 */
+void usb_device_msc_rearm(void);
+#endif
+
 /* ST 类和 HAL 回调共享的设备实例；业务通过上面的接口查询状态。 */
 extern USBD_HandleTypeDef g_usb_device;
 

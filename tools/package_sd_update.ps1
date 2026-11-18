@@ -1,26 +1,39 @@
 # Generate UPDATE.BIN = 16-byte header + input .bin
-# Usage:
-#   powershell -ExecutionPolicy Bypass -File tools\make_update_bin.ps1 C:\path\Project.bin
-#   powershell -ExecutionPolicy Bypass -File tools\make_update_bin.ps1 C:\path\Project.bin C:\path\UPDATE.BIN
-#
-# Default output: tools\UPDATE.BIN (the directory containing this script)
+# Default input: App binary at the output path configured in Keil
+# Default output: UPDATE.BIN in the directory containing this script
 param(
     [string]$InputPath,
     [string]$OutputPath
 )
 
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent $PSScriptRoot
-
-if (-not $InputPath) {
-    $InputPath = Read-Host 'Input Project.bin path'
+$root = $PSScriptRoot
+while ($root) {
+    $appConfig = Join-Path $root 'application\app_config.h'
+    $projectPath = Join-Path $root 'board\MDK-ARM\Project.uvprojx'
+    if ((Test-Path -LiteralPath $appConfig -PathType Leaf) -and
+        (Test-Path -LiteralPath $projectPath -PathType Leaf)) { break }
+    $root = Split-Path -Parent $root
 }
+if (-not $root) {
+    throw "Pebby-Player project root not found above: $PSScriptRoot"
+}
+
+[xml]$project = Get-Content -LiteralPath $projectPath -Raw -Encoding UTF8
+if (-not $InputPath) {
+    $target = $project.SelectSingleNode('//TargetOption/TargetCommonOption')
+    if (-not $target -or -not $target.OutputDirectory -or -not $target.OutputName) {
+        throw 'App output directory or name not found in Project.uvprojx.'
+    }
+    $InputPath = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine(
+        (Split-Path -Parent $projectPath), [string]$target.OutputDirectory, "$($target.OutputName).bin"))
+}
+$InputPath = $InputPath.Trim().Trim('"') -replace '[\\/]+$', ''
 if (-not $OutputPath) {
     $OutputPath = Join-Path $PSScriptRoot 'UPDATE.BIN'
 }
 
-$appConfig = Join-Path $root 'application\app_config.h'
-$text = Get-Content -Raw -Encoding UTF8 $appConfig
+$text = Get-Content -LiteralPath $appConfig -Raw -Encoding UTF8
 $m = [regex]::Match($text, '#define\s+APP_FIRMWARE_VERSION\s+"(\d+)\.(\d+)\.(\d+)"')
 if (-not $m.Success) { throw 'APP_FIRMWARE_VERSION not found in app_config.h' }
 
@@ -32,13 +45,16 @@ if ($major -gt 255 -or $minor -gt 255 -or $patch -gt 255) {
 }
 
 if (-not (Test-Path -LiteralPath $InputPath -PathType Leaf)) {
-    throw "input not found: $InputPath"
+    throw "App binary not found: $InputPath. Build the App in Keil or provide another App binary as InputPath."
 }
 $inputFull = (Resolve-Path -LiteralPath $InputPath).Path
+$outputFull = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath)
+if ($inputFull -eq $outputFull) {
+    throw 'Input and output must be different files.'
+}
 $payload = [System.IO.File]::ReadAllBytes($inputFull)
 
 # App 链接区域由 Keil 工程维护；分区变化时须同时更新独立 Boot 布局。
-[xml]$project = Get-Content -Raw -Encoding UTF8 (Join-Path $root 'board\MDK-ARM\Project.uvprojx')
 $region = $project.SelectSingleNode('//TargetArmAds/ArmAdsMisc/OnChipMemories/OCR_RVCT4')
 $ram = $project.SelectSingleNode('//TargetArmAds/ArmAdsMisc/OnChipMemories/IRAM')
 if (-not $region -or -not $ram) { throw 'App linker memory regions not found' }
@@ -84,14 +100,22 @@ $out = New-Object byte[] (16 + $payload.Length)
 [Array]::Copy($header, 0, $out, 0, 16)
 [Array]::Copy($payload, 0, $out, 16, $payload.Length)
 
-$dir = Split-Path -Parent $OutputPath
-if ($dir -and -not (Test-Path -LiteralPath $dir)) {
-    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+$dir = Split-Path -Parent $outputFull
+[System.IO.Directory]::CreateDirectory($dir) | Out-Null
+$tempPath = Join-Path $dir ([System.IO.Path]::GetRandomFileName())
+try {
+    [System.IO.File]::WriteAllBytes($tempPath, $out)
+    if ([System.IO.File]::Exists($outputFull)) {
+        [System.IO.File]::Replace($tempPath, $outputFull, [NullString]::Value)
+    } else {
+        [System.IO.File]::Move($tempPath, $outputFull)
+    }
+} finally {
+    [System.IO.File]::Delete($tempPath)
 }
-[System.IO.File]::WriteAllBytes($OutputPath, $out)
 
 Write-Host ("input   : {0}" -f $inputFull)
 Write-Host ("version : {0}.{1}.{2} (0x{3:X6})" -f $major, $minor, $patch, $version)
 Write-Host ("app     : {0} bytes" -f $payload.Length)
 Write-Host ("crc32   : 0x{0:X8}" -f $crc)
-Write-Host ("output  : {0} ({1} bytes)" -f (Resolve-Path -LiteralPath $OutputPath).Path, $out.Length)
+Write-Host ("output  : {0} ({1} bytes)" -f $outputFull, $out.Length)

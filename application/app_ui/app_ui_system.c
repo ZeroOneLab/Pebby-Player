@@ -289,7 +289,7 @@ static void app_sys_battery_update(void)
                      (status.supply == APP_POWER_SUPPLY_EXTERNAL ? "External SYS\n%s" : "SYS Voltage\n%s"),
                  g_app_sys_voltage);
         if (status.supply == APP_POWER_SUPPLY_EXTERNAL) {
-            snprintf(g_app_sys_battery, sizeof(g_app_sys_battery), "EXT");
+            snprintf(g_app_sys_battery, sizeof(g_app_sys_battery), "USB");
             message = wegui.setting.language == zh_CN ? "外部供电" : "External power";
         } else {
             snprintf(g_app_sys_battery, sizeof(g_app_sys_battery), "%u%%", (unsigned)status.percent);

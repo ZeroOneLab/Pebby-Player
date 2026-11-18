@@ -64,23 +64,18 @@ Boot 不引用 `board/bsp` 或 App 服务层。
 2. Target 的 IROM 应为 `0x08000000, 0x8000`；
 3. Debug 选 **ST-Link Debugger**（工程已配置 ST-Link，不要选 ULINK）；
 4. Flash Download 选 **Erase Sectors**，不要 Erase Full Chip；
-5. 编译，产物为 `build/bootloader/output/bootloader.hex/bin`，确认不超过 32KB；
+5. 编译，产物为 `build/bootloader/output/bootloader.hex` 和 `bootloader.bin`，链接映射在 `build/bootloader/listing/`，确认固件不超过 32KB；
 6. 先烧 Bootloader，再烧 App（App 在 `0x08010000`）。
 
 ## 生成 UPDATE.BIN
 
-```bat
-tools\make_update_bin.cmd C:\path\to\Project.bin
+构建 App 后，从仓库根目录运行 [打包脚本](../tools/package_sd_update.ps1)，自动读取 `build/app/output/Project.bin`。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\package_sd_update.ps1
 ```
 
-也可以直接把 `Project.bin` 拖到 `tools\make_update_bin.cmd` 上。
-输入任意 `Project.bin` 路径，输出固定为脚本所在目录：
-
-```text
-tools\UPDATE.BIN
-```
-
-把 `UPDATE.BIN` 放到 SD 卡根目录，重新上电即可自动检测。
+将生成的 `tools\UPDATE.BIN` 放到 SD 卡根目录，重新上电即可自动检测。
 
 每次检查升级文件最多等待约 1.5 秒，覆盖挂载、查找和读取文件头。挂载或读取提前失败时立即返回。普通开机失败、超时或拔卡后静默启动有效的 App，由 App 显示 SD 卡状态。无有效 App 时，坏卡会显示 `SD CARD ERROR`，并继续等待可用的升级卡。确认升级文件后，完整校验和 Flash 写入使用原有流程。
 

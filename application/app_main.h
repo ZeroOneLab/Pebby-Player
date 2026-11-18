@@ -25,7 +25,7 @@ void app_main(void);
 int app_usb_reader_set(uint8_t enabled);
 
 /**
- * @brief   查询读卡器请求开关（含等待枚举）；失败或失去外供后后台清零
+ * @brief   查询读卡器请求开关（含等待枚举）；失败、失去外供或主机弹出后清零
  * @param   [out] enabled: 0 关闭，1 请求开启或已开启
  * @retval  ERR_OK         成功
  * @retval  ERR_PARAM      输出指针为空
@@ -37,12 +37,12 @@ int app_usb_reader_set(uint8_t enabled);
 int app_usb_reader_get(uint8_t *enabled);
 
 /**
- * @brief   UI 任务周期推进读卡器枚举后的介质交接；无 UI 构建由主任务处理
+ * @brief   UI 任务周期处理读卡器枚举和主机弹出；无 UI 构建由主任务处理
  * @param   无
- * @retval  无
+ * @retval  1 本次轮询因主机弹出而关闭读卡器；0 无弹出处理
  * @note    无请求或未枚举时立即返回；交接时沿用卷卸载的清理等待。
  *          不在 ISR 中执行；未编译 USB/MSC 时不做操作。
  */
-void app_usb_reader_poll(void);
+uint8_t app_usb_reader_poll(void);
 
 #endif

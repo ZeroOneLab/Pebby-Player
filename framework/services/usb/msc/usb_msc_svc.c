@@ -29,7 +29,7 @@ static volatile uint8_t  s_initialized;
 static volatile uint8_t  s_enabled;     /**< 读卡器模式已打开（本地卷暂停） */
 static volatile uint8_t  s_ready;       /**< USB 可访问（介质已识别）       */
 static volatile uint8_t  s_present;     /**< 上次确认的卡在位状态           */
-static volatile uint8_t  s_ejected;     /**< 主机已弹出，保持到手动重开     */
+static volatile uint8_t  s_ejected;     /**< 主机已弹出，保持到模式关闭     */
 static volatile uint32_t s_blocks;      /**< 缓存的介质总块数               */
 static volatile uint16_t s_block_size;  /**< 缓存的介质块大小               */
 
@@ -260,8 +260,7 @@ void USBD_MSC_MediaEjectCallback(uint8_t lun);
 /* 主机弹出：只锁存状态，不在中断内操作 SD/卷/日志。 */
 void USBD_MSC_MediaEjectCallback(uint8_t lun)
 {
-    if (lun != 0u) return;
-    s_ejected = 1u;
+    if (lun == 0u && s_enabled) s_ejected = 1u;
 }
 
 #endif /* APP_USB_MSC_EN */

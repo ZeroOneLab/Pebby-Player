@@ -41,6 +41,7 @@
 #define SCREEN_EVENT_SD        0x04u
 #define SCREEN_EVENT_PLAYER    0x08u
 #define SCREEN_EVENT_COUNTDOWN 0x10u
+#define SCREEN_EVENT_USB_EJECT 0x20u
 #define SCREEN_WAKE_HOLD_MS     800u
 #define SCREEN_GUARD_PREVIEW_MS 4000u
 #define SCREEN_LIGHT_MS         60000u
@@ -302,6 +303,13 @@ void app_ui_screen_notify_countdown(uint32_t now_ms)
     screen_event_wake(now_ms);
 }
 
+#if APP_USB_MSC_EN
+void app_ui_screen_notify_usb_ejected(void)
+{
+    s_event_pending |= SCREEN_EVENT_USB_EJECT;
+}
+#endif
+
 #if APP_POWER_EN
 static uint8_t screen_power_events(void)
 {
@@ -449,6 +457,12 @@ void app_ui_screen_events_poll(uint32_t now_ms)
         if (app_player_get_failure(&failure) != ERR_OK) return;
         text = app_player_ui_error_text(failure.error, &failure.rejection);
         event = SCREEN_EVENT_PLAYER;
+    }
+#endif
+#if APP_USB_MSC_EN
+    if (!text && (s_event_pending & SCREEN_EVENT_USB_EJECT)) {
+        text = chinese ? "U盘已弹出" : "USB drive ejected";
+        event = SCREEN_EVENT_USB_EJECT;
     }
 #endif
 #if APP_SD0_DEV_EN

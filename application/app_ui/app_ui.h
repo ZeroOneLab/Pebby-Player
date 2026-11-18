@@ -47,13 +47,13 @@ void app_ui_game_clear_records(void);
 int app_ui_init(void);
 
 /**
- * @brief   绘制右上角电源状态（电池 / EXT / 问号）
+ * @brief   绘制右上角电源状态（电池 / USB / 问号）
  * @param   [in] x:       电池位图左上角 x
  * @param   [in] y:       电池位图左上角 y（与 12px 文本垂直居中时取 2）
  * @param   [in] status:  有效电源快照，NULL 表示查询失败或未知
  * @retval  无
- * @note    电池电量为 0~100，0% 不填充；外供仅显示 EXT，不使用 percent。
- *          电池位图为 16×8，EXT 文本按 6×12 字体对齐到页面文本基线。
+ * @note    电池电量为 0~100，0% 不填充；外供显示 USB。
+ *          电池位图为 16×8，USB 文本按 6×12 字体对齐到页面文本基线。
  */
 void app_ui_draw_power(int16_t x, int16_t y, const app_power_status_t *status);
 

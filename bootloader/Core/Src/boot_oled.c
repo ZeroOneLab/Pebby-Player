@@ -23,6 +23,11 @@
 #define OLED_RES_PORT   BOOT_OLED_PORT
 #define OLED_RES_PIN    BOOT_OLED_RES_PIN
 
+#define OLED_WIDTH              128u
+#define OLED_PROGRESS_UNDRAWN   0xFFu
+
+static uint8_t s_progress_percent = OLED_PROGRESS_UNDRAWN;
+
 /* 0=space,1='.',2=':',3='%',4='-',5='/',6~15='0'~'9',16~41='A'~'Z' */
 static const uint8_t s_font5x7[42][5] = {
     {0x00,0x00,0x00,0x00,0x00}, /* space */
@@ -149,10 +154,20 @@ static uint8_t font_index(char c)
     return 0;
 }
 
+static void oled_write_char(char c)
+{
+    uint8_t idx = font_index(c);
+
+    for (uint8_t i = 0; i < 5u; i++) {
+        oled_data(s_font5x7[idx][i]);
+    }
+    oled_data(0x00);
+}
+
 static void oled_clear_page(uint8_t page)
 {
     oled_set_pos(0, page);
-    for (uint16_t i = 0; i < 128u; i++) {
+    for (uint16_t i = 0; i < OLED_WIDTH; i++) {
         oled_data(0x00);
     }
 }
@@ -228,7 +243,7 @@ int boot_oled_init(void)
     oled_cmd(0xD3); oled_cmd(0x00);
     oled_cmd(0x40);
     oled_cmd(0x8D); oled_cmd(0x14);
-    oled_cmd(0x20); oled_cmd(0x00);
+    oled_cmd(0x20); oled_cmd(0x02); /* 页寻址：oled_set_pos 使用页和列地址命令。 */
     oled_cmd(0xA1);
     oled_cmd(0xC8);
     oled_cmd(0xDA); oled_cmd(0x12);
@@ -246,6 +261,7 @@ int boot_oled_init(void)
 
 void boot_oled_clear(void)
 {
+    s_progress_percent = OLED_PROGRESS_UNDRAWN;
     for (uint8_t page = 0; page < 8u; page++) {
         oled_clear_page(page);
     }
@@ -256,12 +272,8 @@ void boot_oled_str(uint8_t x, uint8_t page, const char *s)
     if (!s || page > 7u) return;
 
     while (*s && x <= 121u) {
-        uint8_t idx = font_index(*s++);
         oled_set_pos(x, page);
-        for (uint8_t i = 0; i < 5u; i++) {
-            oled_data(s_font5x7[idx][i]);
-        }
-        oled_data(0x00);
+        oled_write_char(*s++);
         x = (uint8_t)(x + 6u);
     }
 }
@@ -295,28 +307,44 @@ void boot_oled_versions(uint32_t current, uint32_t next)
     oled_center(2u, line);
 }
 
+/* 用 100% 的最大宽度覆盖数字区，保留原先的居中对齐。 */
+static void oled_progress_text(uint8_t percent)
+{
+    char digits[4];
+    uint8_t pad;
+
+    u32_to_str(percent, digits);
+    pad = (uint8_t)((3u - strlen(digits)) * 3u);
+    oled_set_pos((OLED_WIDTH - 24u) / 2u, 5u);
+    for (uint8_t i = 0; i < pad; i++) oled_data(0x00);
+    for (const char *p = digits; *p; p++) oled_write_char(*p);
+    oled_write_char('%');
+    for (uint8_t i = 0; i < pad; i++) oled_data(0x00);
+}
+
 void boot_oled_progress(uint8_t percent)
 {
-    char line[16];
-    char num[11];
+    uint8_t previous = s_progress_percent;
     uint8_t width;
+    uint8_t previous_width;
 
     if (percent > 100u) percent = 100u;
-
-    oled_clear_page(4u);
-    oled_clear_page(5u);
-    oled_clear_page(7u);
-
-    oled_center(4u, "UPGRADING");
-
-    u32_to_str(percent, num);
-    strcpy(line, num);
-    strncat(line, "%", sizeof(line) - strlen(line) - 1u);
-    oled_center(5u, line);
-
-    width = (uint8_t)((uint16_t)percent * 128u / 100u);
-    oled_set_pos(0, 7u);
-    for (uint16_t i = 0; i < 128u; i++) {
-        oled_data((i < width) ? 0xFFu : 0x00u);
+    if (percent == previous) return;
+    if (previous == OLED_PROGRESS_UNDRAWN) {
+        oled_center(4u, "UPGRADING");
+        previous = 0u;
     }
+
+    oled_progress_text(percent);
+    width = (uint8_t)((uint16_t)percent * OLED_WIDTH / 100u);
+    previous_width = (uint8_t)((uint16_t)previous * OLED_WIDTH / 100u);
+    if (width != previous_width) {
+        uint8_t first = width > previous_width ? previous_width : width;
+        uint8_t end = width > previous_width ? width : previous_width;
+        uint8_t pixel = width > previous_width ? 0xFFu : 0x00u;
+
+        oled_set_pos(first, 7u);
+        for (uint8_t x = first; x < end; x++) oled_data(pixel);
+    }
+    s_progress_percent = percent;
 }

@@ -20,7 +20,7 @@
 - [boot_board.h](<../../bootloader/Core/Inc/boot_board.h>)独立硬编码 Boot/KV/App 布局，不包含 App 配置。
 
 **修改分区时必须手工同步 App 配置、Boot 布局及擦除扇区、[App Keil 工程](<../../board/MDK-ARM/Project.uvprojx>)与[Boot Keil 工程](<../../bootloader/MDK-ARM/bootloader.uvprojx>)的链接区域。**
-[打包脚本](<../../tools/make_update_bin.ps1>)从 App Keil 工程读取载荷上限（当前 `0x6FFF0` = 458736 字节），而不是从文档推算；没有产品 Boot 开关。调试器直启与基址冷启动是开发配置问题。
+[打包脚本](../../tools/package_sd_update.ps1)从 App Keil 工程读取载荷上限（当前 `0x6FFF0` = 458736 字节），而不是从文档推算；没有产品 Boot 开关。调试器直启与基址冷启动是开发配置问题。
 当前 KV 必须使用完整且等大小的两个或更多擦除块；本布局为 Sector 2–3，不能将 16KiB 逻辑块原样搬到 64KiB/128KiB 扇区。
 布局检查脚本已移除；App/Boot/Keil 三处布局必须人工核对，打包脚本只校验载荷上限和向量表，不能替代分区决策。
 
@@ -58,14 +58,13 @@
 + app bin
 ```
 
-生成：
+在 Keil 构建 App 后，从仓库根目录运行 PowerShell 脚本，自动打包 `build\app\output\Project.bin`。要指定其他输入，可追加 `-InputPath "C:\path\Project.bin"`。
 
-```bat
-tools\make_update_bin.cmd C:\path\to\Project.bin
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\package_sd_update.ps1
 ```
 
-也可以直接把 `Project.bin` 拖到 `tools\make_update_bin.cmd` 上。
-输入任意 `Project.bin` 路径，输出固定为脚本所在目录：
+默认输出在脚本所在目录：
 
 ```text
 tools\UPDATE.BIN

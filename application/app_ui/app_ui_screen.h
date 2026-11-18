@@ -65,6 +65,9 @@ app_ui_sd_status_t app_ui_screen_sd_status(void);
 /* 倒计时到点时亮屏并排队显示提示。 */
 void app_ui_screen_notify_countdown(uint32_t now_ms);
 
+/* 主机弹出读卡器后排队提示，等待亮屏且消息区域空闲。 */
+void app_ui_screen_notify_usb_ejected(void);
+
 /**
  * @brief   初始化空闲计时，注册按键门禁和预提示绘制回调
  * @param   无
