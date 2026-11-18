@@ -274,6 +274,7 @@ enum {
     PLAYER_LEAVE_CLOSED = 0,
     PLAYER_LEAVE_LIST,
     PLAYER_LEAVE_STOP,
+    PLAYER_LEAVE_SCREEN_OFF,
     PLAYER_LEAVE_STOPPING
 };
 static uint8_t s_leave;
@@ -2003,16 +2004,19 @@ static void player_draw_leave(void)
     lcd_clear_gram();
     lcd_set_driver_mode(write_1);
     app_ui_draw_options_hint();
-    for (uint8_t row = 0u; row < 2u; row++) {
-        int16_t y = (int16_t)(26u + 13u * row);
-        char *label = row == 0u ? (chinese ? "返回列表" : "Back to list") :
-                                   (chinese ? "停止播放" : "Stop playback");
+    char *labels[] = {
+        chinese ? "返回列表" : "Back to list",
+        chinese ? "停止播放" : "Stop playback",
+        chinese ? "立即熄屏" : "Screen Off",
+    };
+    for (uint8_t row = 0u; row < 3u; row++) {
+        int16_t y = (int16_t)(17u + 15u * row);
 
-        if (s_leave == (row == 0u ? PLAYER_LEAVE_LIST : PLAYER_LEAVE_STOP)) {
+        if (s_leave == PLAYER_LEAVE_LIST + row) {
             lcd_fill_box(0, y, SCREEN_WIDTH - 1, y + 11);
             lcd_set_driver_mode(write_0);
         }
-        app_ui_draw_centered_text(y, label);
+        app_ui_draw_centered_text(y, labels[row]);
         lcd_set_driver_mode(write_1);
     }
 }
@@ -2028,7 +2032,7 @@ uint8_t app_player_ui_play_refresh(uint8_t frames, uint16_t time_count)
     UNUSED(frames);
     UNUSED(time_count);
     if (!app_ui_screen_is_on()) return 0u;
-    if (s_leave == PLAYER_LEAVE_LIST || s_leave == PLAYER_LEAVE_STOP) {
+    if (s_leave >= PLAYER_LEAVE_LIST && s_leave <= PLAYER_LEAVE_SCREEN_OFF) {
         player_draw_leave();
         return 1u;
     }
@@ -2153,8 +2157,8 @@ static void player_leave_key(uint8_t key, Key_return_t event)
     int rc;
 
     if (s_leave == PLAYER_LEAVE_STOPPING || event != start_short_press) return;
-    if (key == 1u) s_leave = PLAYER_LEAVE_LIST;
-    else if (key == 3u) s_leave = PLAYER_LEAVE_STOP;
+    if (key == 1u && s_leave > PLAYER_LEAVE_LIST) s_leave--;
+    else if (key == 3u && s_leave < PLAYER_LEAVE_SCREEN_OFF) s_leave++;
     else if (key == 2u) {
         s_leave = PLAYER_LEAVE_CLOSED;
         wegui_wait_key_release();
@@ -2172,6 +2176,9 @@ static void player_leave_key(uint8_t key, Key_return_t event)
                     player_playlist_tip(status);
                 } else player_playlist_return(s_view.playlist_id);
             } else wegui_enter_menu(s_view.favorites ? &m_music_favorites : &m_music_browse);
+        } else if (s_leave == PLAYER_LEAVE_SCREEN_OFF) {
+            s_leave = PLAYER_LEAVE_CLOSED;
+            app_ui_screen_off_now();
         } else {
             rc = player_request_stop();
             if (rc == ERR_OK || rc == ERR_NOT_READY) s_leave = PLAYER_LEAVE_STOPPING;

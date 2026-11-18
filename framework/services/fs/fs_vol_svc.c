@@ -27,7 +27,9 @@
 #define FS_VOL_DEBOUNCE         3u      /**< 消抖次数                        */
 #define FS_VOL_UNMOUNT_DELAY_MS 500u    /**< 拔卡后等待订阅者清理            */
 #define FS_VOL_FIXED_RETRY      5u      /**< 固定卷失败重试间隔（×轮询周期）  */
-#define FS_VOL_HOTPLUG_RETRY    5u      /**< 热插拔卷失败重试间隔 */
+#define FS_VOL_HOTPLUG_ATTEMPTS 3u      /**< 每轮含首次挂载在内的总尝试次数 */
+#define FS_VOL_HOTPLUG_RETRY_FIRST  (1000u / FS_VOL_POLL_MS)
+#define FS_VOL_HOTPLUG_RETRY_SECOND (3000u / FS_VOL_POLL_MS)
 
 /* ================================================================
  *  内部结构
@@ -39,7 +41,8 @@ typedef struct {
     fs_vol_t          *vol;       /**< 已挂载卷句柄（NULL=未挂载）           */
     uint8_t            present;   /**< 上次在位状态（热插拔卷）              */
     uint8_t            debounce;  /**< 消抖计数                              */
-    uint8_t            retry;     /**< 固定卷重试计数                        */
+    uint8_t            retry;     /**< 固定卷累加计数，热插拔卷剩余等待轮数   */
+    uint8_t            mount_attempts; /**< 当前热插拔挂载轮次已尝试次数 */
     uint8_t            suspended; /**< 1=已暂停（介质交给 USB 等外部使用者） */
     uint8_t            media_pending; /**< 初次检测或所有权切换后待通知介质状态 */
 } fs_vol_entry_t;
@@ -61,31 +64,58 @@ static fs_vol_entry_t *vol_find(const char *drive)
     return NULL;
 }
 
-/** @brief 挂载：介质初始化 + FS 挂载 */
-static int vol_mount(fs_vol_entry_t *e)
+/** @brief 发布卷状态事件（data = 盘符字符串，值拷贝） */
+static void vol_publish(event_type_t type, const fs_vol_entry_t *e)
 {
-    int rc = e->vdev->init();
-    if (rc != ERR_OK) {
-        LOG_E("%s init failed: %d", e->vdev->drive, rc);
-        return rc;
+    event_svc_publish(type, e->vdev->drive,
+                      (uint32_t)strlen(e->vdev->drive) + 1u);
+}
+
+/** @brief 挂载：介质初始化 + FS 挂载，并决定下一次自动重试 */
+static void vol_try_mount(fs_vol_entry_t *e)
+{
+    const char *drive = e->vdev->drive;
+    const char *stage = "init";
+    uint32_t total_kb = 0;
+    int rc;
+
+    if (e->vdev->hotplug) {
+        ++e->mount_attempts;
+        LOG_I("%s mount attempt %u/%u", drive, (unsigned)e->mount_attempts,
+              FS_VOL_HOTPLUG_ATTEMPTS);
     }
 
-    e->vol = fs_svc_mount(e->vdev->drive);
-    if (!e->vol) {
-        LOG_E("%s mount failed", e->vdev->drive);
-        e->vdev->deinit();
-        return ERR_HW;
+    rc = e->vdev->init();
+    if (rc == ERR_OK) {
+        stage = "mount";
+        rc = fs_svc_mount_ex(drive, &e->vol);
+        if (rc != ERR_OK) e->vdev->deinit();
+    }
+    if (rc != ERR_OK) {
+        const char *reason = rc == ERR_FS_CORRUPT ? "no valid filesystem" : err_code_name(rc);
+
+        if (!e->vdev->hotplug) {
+            LOG_E("%s %s failed: %s (%d)", drive, stage, reason, rc);
+        } else if (rc == ERR_FS_CORRUPT || e->mount_attempts >= FS_VOL_HOTPLUG_ATTEMPTS) {
+            e->retry = 0u;
+            LOG_E("%s %s failed: %s (%d); auto retry stopped after %u attempt(s)",
+                  drive, stage, reason, rc, (unsigned)e->mount_attempts);
+        } else {
+            e->retry = e->mount_attempts == 1u ?
+                       FS_VOL_HOTPLUG_RETRY_FIRST : FS_VOL_HOTPLUG_RETRY_SECOND;
+            LOG_W("%s %s failed: %s (%d); retry in %u ms", drive, stage, reason, rc,
+                  (unsigned)(e->retry * FS_VOL_POLL_MS));
+        }
+        return;
     }
 
     /* 挂载后从文件系统侧读取卷总容量（KB → MB）；读失败不显示误导的 0 */
-    uint32_t total_kb = 0;
     if (fs_svc_disk_free(e->vol, &total_kb, NULL) == ERR_OK) {
-        LOG_I("%s mounted, size=%lu MB", e->vdev->drive, (unsigned long)(total_kb / 1024u));
+        LOG_I("%s mounted, size=%lu MB", drive, (unsigned long)(total_kb / 1024u));
     } else {
-        LOG_I("%s mounted, size=N/A", e->vdev->drive);
+        LOG_I("%s mounted, size=N/A", drive);
     }
-
-    return ERR_OK;
+    vol_publish(EVENT_VOL_INSERTED, e);
 }
 
 /** @brief 卸载：等订阅者清理 → 卸载 FS → 介质去初始化 */
@@ -103,13 +133,6 @@ static int vol_unmount(fs_vol_entry_t *e)
 
     LOG_I("%s unmounted", e->vdev->drive);
     return rc;
-}
-
-/** @brief 发布卷状态事件（data = 盘符字符串，值拷贝） */
-static void vol_publish(event_type_t type, const fs_vol_entry_t *e)
-{
-    event_svc_publish(type, e->vdev->drive,
-                      (uint32_t)strlen(e->vdev->drive) + 1u);
 }
 
 /* 介质在位通知与卷挂载事件独立，回调始终在卷监测任务中执行。 */
@@ -135,11 +158,11 @@ static void fs_vol_svc_task(void *arg)
         fs_vol_entry_t *e = &s_vols[i];
 
         e->present = (e->vdev->is_available() == ERR_OK) ? 1u : 0u;
+        if (e->vdev->hotplug)
+            LOG_I("%s media %s at startup", e->vdev->drive, e->present ? "present" : "absent");
         vol_media_changed(e);
-        if (!e->suspended && (!e->vdev->hotplug || e->present) &&
-            vol_mount(e) == ERR_OK) {
-            vol_publish(EVENT_VOL_INSERTED, e);
-        }
+        if (!e->suspended && (!e->vdev->hotplug || e->present))
+            vol_try_mount(e);
     }
 
     os_svc_mutex_unlock_recursive(s_mutex);
@@ -159,9 +182,7 @@ static void fs_vol_svc_task(void *arg)
                 }
                 if (!e->suspended && !e->vol && (++e->retry >= FS_VOL_FIXED_RETRY)) {
                     e->retry = 0;
-                    if (vol_mount(e) == ERR_OK) {
-                        vol_publish(EVENT_VOL_INSERTED, e);
-                    }
+                    vol_try_mount(e);
                 }
                 continue;
             }
@@ -171,14 +192,10 @@ static void fs_vol_svc_task(void *arg)
             if (present == e->present) {
                 e->debounce = 0;
                 if (e->media_pending) vol_media_changed(e);
-                /* 在位但未挂载（插卡后挂载失败）→ 周期重试，避免单次失败锁死 */
+                /* 首次尝试立即执行；已尝试且等待轮数为零表示自动重试停止。 */
                 if (!e->suspended && present && !e->vol &&
-                    (++e->retry >= FS_VOL_HOTPLUG_RETRY)) {
-                    e->retry = 0;
-                    if (vol_mount(e) == ERR_OK) {
-                        vol_publish(EVENT_VOL_INSERTED, e);
-                    }
-                }
+                    (!e->mount_attempts || (e->retry && --e->retry == 0u)))
+                    vol_try_mount(e);
                 continue;
             }
             if (++e->debounce < FS_VOL_DEBOUNCE) continue;
@@ -186,19 +203,19 @@ static void fs_vol_svc_task(void *arg)
             e->debounce = 0;
             e->present  = present;
             e->retry    = 0;
+            e->mount_attempts = 0u;
 
+            LOG_I("%s media %s", e->vdev->drive, present ? "inserted" : "removed");
             vol_media_changed(e);
             if (e->suspended) continue;
 
             if (present) {
-                /* 插卡 → 挂载 + 发布事件 */
-                if (vol_mount(e) == ERR_OK) {
-                    vol_publish(EVENT_VOL_INSERTED, e);
-                }
+                vol_try_mount(e);
             } else {
                 /* 拔卡 → 先发事件让订阅者清理 → 再卸载 */
                 vol_publish(EVENT_VOL_REMOVED, e);
-                vol_unmount(e);
+                if (e->vol) vol_unmount(e);
+                else e->vdev->deinit();
             }
         }
         os_svc_mutex_unlock_recursive(s_mutex);
@@ -251,6 +268,7 @@ int fs_vol_svc_register(const fs_vol_dev_t *vdev)
         e->present  = 0;
         e->debounce = 0;
         e->retry    = 0;
+        e->mount_attempts = 0u;
         e->suspended = 0;
         e->media_pending = 1u;
     }
@@ -316,9 +334,8 @@ int fs_vol_svc_suspend(const char *drive)
         if (rc == ERR_OK) {
             e->suspended = 1u;
             e->media_pending = 1u;
-            e->present   = 0u;
-            e->debounce  = 0u;
             e->retry     = 0u;
+            e->mount_attempts = 0u;
             LOG_I("%s suspended", drive);
         }
     }
@@ -344,9 +361,9 @@ int fs_vol_svc_resume(const char *drive)
         e->vdev->deinit();
         e->suspended = 0u;
         e->media_pending = 1u;
-        e->present   = 0u;   /* 复位状态：监测任务下轮按在位重新挂载 */
-        e->debounce  = 0u;
+        /* 保留物理在位状态，只重开本地挂载轮次。 */
         e->retry     = 0u;
+        e->mount_attempts = 0u;
         LOG_I("%s resumed", drive);
     }
 

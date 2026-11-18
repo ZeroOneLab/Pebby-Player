@@ -117,12 +117,16 @@ void wegui_set_program_key_callback(wegui_program_key_cb_t callback);
  */
 void wegui_wait_key_release(void);
 
+enum {
+    WEGUI_INPUT_DIRECTION = 0x01u,
+    WEGUI_INPUT_CENTER = 0x02u,
+};
 /**
- * @brief 按键输入门禁：在原有五键状态机之前调用
- * @param [in] any_pressed: 当前是否有任意键按下
+ * @brief 按键输入门禁，在五键状态机之前调用
+ * @param [in] pressed: WEGUI_INPUT_* 按键位掩码
  * @return 非 0 表示消费本轮按键并等待全部松开；0 表示继续正常处理
  */
-typedef uint8_t (*wegui_input_gate_t)(uint8_t any_pressed);
+typedef uint8_t (*wegui_input_gate_t)(uint8_t pressed);
 
 /** @brief 注册按键输入门禁；传 NULL 取消。 */
 void wegui_set_input_gate(wegui_input_gate_t gate);

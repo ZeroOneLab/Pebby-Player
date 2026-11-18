@@ -30,6 +30,7 @@ menu_t m_main = {
             .str_en_US = "",
         },
     .menuType = mList,
+    .menuPar.mList_Par = { .back_fun = app_clock_main_back },
 };
 
 menu_t m_ebook = {
@@ -401,6 +402,7 @@ menu_t m_clock_show = {
 
 menu_t m_clock_time_settings = {
     .fatherMenu = &m_clock,                 // 父菜单
+    .nextMenu = &m_clock_stopwatch,
     .subMenu = &m_clock_time_settings_year, //(首个)子菜单
     .titel =
         {
@@ -413,6 +415,27 @@ menu_t m_clock_time_settings = {
             .str_en_US = "2.Set Time",
         },
     .menuType = mList, // 菜单类型
+};
+
+menu_t m_clock_stopwatch = {
+    .fatherMenu = &m_clock,
+    .nextMenu = &m_clock_countdown,
+    .discribe = { .str_zh_CN = "3.秒表", .str_en_US = "3.Stopwatch" },
+    .menuType = mPorgram,
+    .menuPar.mPorgram_Par = {
+        .begin_fun = app_clock_tools_begin,
+        .refresh_fun = app_clock_tools_refresh,
+    },
+};
+
+menu_t m_clock_countdown = {
+    .fatherMenu = &m_clock,
+    .discribe = { .str_zh_CN = "4.倒计时", .str_en_US = "4.Countdown" },
+    .menuType = mPorgram,
+    .menuPar.mPorgram_Par = {
+        .begin_fun = app_clock_tools_begin,
+        .refresh_fun = app_clock_tools_refresh,
+    },
 };
 
 menu_t m_clock_time_settings_year = {
@@ -1420,12 +1443,39 @@ menu_t m_sys_screen_off = {
     .menuPar.wMessage_Par = { .Press_func = app_ui_screen_off_now },
 };
 
+static menu_t m_sys_manual_guard;
+
 menu_t m_sys_wake = {
     .fatherMenu = &m_sys_display,
     .subMenu = &m_sys_wake_low,
+    .nextMenu = &m_sys_manual_guard,
     .titel = { .str_zh_CN = "事件亮屏", .str_en_US = "Event Wake" },
     .discribe = { .str_zh_CN = "7.事件亮屏", .str_en_US = "7.Event Wake" },
     .menuType = mList,
+};
+
+static menu_t m_sys_manual_guard = {
+    .fatherMenu = &m_sys_display,
+    .nextMenu = &m_sys_screen_light,
+    .titel = { .str_zh_CN = "长按中键唤醒", .str_en_US = "Hold to Wake" },
+    .discribe = { .str_zh_CN = "8.长按中键唤醒", .str_en_US = "8.Hold to Wake" },
+    .menuType = wCheckBox,
+    .menuPar.wCheckBox_Par = {
+        .pstr = &g_app_screen_manual_guard,
+        .Change_Value = app_ui_screen_save_manual_guard,
+    },
+};
+
+menu_t m_sys_screen_light = {
+    .fatherMenu = &m_sys_display,
+    .discribe = { .str_zh_CN = "9.屏幕照明", .str_en_US = "9.Screen Light" },
+    .menuType = mPorgram,
+    .menuPar.mPorgram_Par = {
+        .begin_fun = app_ui_screen_light_begin,
+        .loop_fun = app_ui_screen_light_loop,
+        .quit_fun = app_ui_screen_light_quit,
+        .refresh_fun = app_ui_screen_light_refresh,
+    },
 };
 
 menu_t m_sys_wake_low = {
@@ -1475,25 +1525,33 @@ menu_t m_sys_wake_sd = {
     },
 };
 
-/* 存储 */
+/* SD 卡 */
+
+#if WEGUI_FB_EN
+static menu_t m_storage_browse;
+#endif
 
 menu_t m_storage = {
     .fatherMenu = &m_main,
+#if WEGUI_FB_EN
+    .subMenu = &m_storage_browse,
+#else
     .subMenu = &m_storage_sd_stat,
+#endif
     .nextMenu = &m_usb,
     .titel =
         {
-            .str_zh_CN = "存储",
-            .str_en_US = "Storage",
+            .str_zh_CN = "SD卡",
+            .str_en_US = "SD Card",
         },
     .discribe =
         {
 #if APP_PLAYER_EN
-            .str_zh_CN = "6.存储",
-            .str_en_US = "6.Storage",
+            .str_zh_CN = "6.SD卡",
+            .str_en_US = "6.SD Card",
 #else
-            .str_zh_CN = "5.存储",
-            .str_en_US = "5.Storage",
+            .str_zh_CN = "5.SD卡",
+            .str_en_US = "5.SD Card",
 #endif
         },
     .menuType = mList, // 菜单类型
@@ -1504,18 +1562,38 @@ menu_t m_storage = {
         },
 };
 
+#if WEGUI_FB_EN
+static menu_t m_storage_browse = {
+    .fatherMenu = &m_storage,
+    .subMenu = APP_STORAGE_FB_ROOT,
+    .nextMenu = &m_storage_sd_stat,
+    .titel = { .str_zh_CN = "文件浏览", .str_en_US = "Browse Files" },
+    .discribe = { .str_zh_CN = "1.文件浏览", .str_en_US = "1.Browse Files" },
+    .menuType = mList,
+    .menuPar.mList_Par = {
+        .loop_fun = app_storage_browse_loop,
+        .quit_fun = app_storage_browse_quit,
+    },
+};
+#endif
+
 menu_t m_storage_sd_stat = {
     .fatherMenu = &m_storage,
     .nextMenu = &m_storage_sd_capacity,
     .titel =
         {
-            .str_zh_CN = "SD状态",
+            .str_zh_CN = "卡状态",
             .str_en_US = "SD Status",
         },
     .discribe =
         {
-            .str_zh_CN = "1.SD状态",
-            .str_en_US = "1.SD",
+#if WEGUI_FB_EN
+            .str_zh_CN = "2.卡状态",
+            .str_en_US = "2.Status",
+#else
+            .str_zh_CN = "1.卡状态",
+            .str_en_US = "1.Status",
+#endif
         },
     .menuType = wMessage, // 菜单类型
     .menuPar.wMessage_Par =
@@ -1534,7 +1612,11 @@ menu_t m_storage_sd_capacity = {
     .fatherMenu = &m_storage,
     .nextMenu = &m_storage_sd_free,
     .titel = { .str_zh_CN = "总容量", .str_en_US = "Total Capacity" },
+#if WEGUI_FB_EN
+    .discribe = { .str_zh_CN = "3.总容量", .str_en_US = "3.Total" },
+#else
     .discribe = { .str_zh_CN = "2.总容量", .str_en_US = "2.Total" },
+#endif
     .menuType = wMessage,
     .menuPar.wMessage_Par = {
         .Press_func = app_storage_show_capacity,
@@ -1545,7 +1627,11 @@ menu_t m_storage_sd_capacity = {
 menu_t m_storage_sd_free = {
     .fatherMenu = &m_storage,
     .titel = { .str_zh_CN = "可用空间", .str_en_US = "Free Space" },
+#if WEGUI_FB_EN
+    .discribe = { .str_zh_CN = "4.可用空间", .str_en_US = "4.Free Space" },
+#else
     .discribe = { .str_zh_CN = "3.可用空间", .str_en_US = "3.Free Space" },
+#endif
     .menuType = wMessage,
     .menuPar.wMessage_Par = {
         .Press_func = app_storage_show_capacity,

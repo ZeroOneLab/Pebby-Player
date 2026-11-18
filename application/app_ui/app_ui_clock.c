@@ -8,6 +8,7 @@
 #include "app_ui.h"
 #include "app_ui_menu.h"
 #include "app_ui_clock.h"
+#include "app_ui_screen.h"
 
 #if APP_POWER_EN
 #include "app_power.h"
@@ -224,35 +225,281 @@ void app_clock_user_key(uint8_t key, Key_return_t key_value)
     wegui_wait_key_release();
 }
 
-/* 按时间、弹窗或背景重绘请求绘制时钟页面。 */
+void app_clock_main_back(void)
+{
+    if (wegui_mlist_get_cursor_id()) {
+        wegui_mlist_set_cursor_id(0u);
+    } else {
+        wegui.menuHistoryRing.Lenght = 0u;
+        wegui_enter_menu(&m_clock_show);
+    }
+    wegui_wait_key_release();
+}
+
+#define STOPWATCH_MAX_MS (100u * 60000u - 10u)
+#define COUNTDOWN_MAX_MINUTES 99u
+
+enum { CLOCK_TIMER_IDLE, CLOCK_TIMER_RUNNING, CLOCK_TIMER_PAUSED, CLOCK_TIMER_DONE };
+
+typedef struct {
+    uint32_t started_ms;
+    uint32_t value_ms; /**< 秒表已累计时间，或倒计时开始本段时的剩余时间。 */
+    uint8_t state;
+} clock_timer_t;
+
+static clock_timer_t s_stopwatch;
+static clock_timer_t s_countdown;
+static const uint8_t s_countdown_presets[] = {1u, 5u, 10u, 25u};
+static uint8_t s_countdown_preset;
+static uint8_t s_countdown_minutes = 1u;
+static uint8_t s_edit_minutes; /**< 为零表示未编辑。 */
+static uint32_t s_tools_drawn_value;
+
+static uint32_t stopwatch_elapsed(uint32_t now_ms)
+{
+    uint32_t value = s_stopwatch.value_ms;
+    if (s_stopwatch.state != CLOCK_TIMER_RUNNING) return value;
+
+    uint32_t elapsed = now_ms - s_stopwatch.started_ms;
+    return elapsed >= STOPWATCH_MAX_MS - value ? STOPWATCH_MAX_MS : value + elapsed;
+}
+
+static uint32_t countdown_remaining(uint32_t now_ms)
+{
+    uint32_t elapsed = now_ms - s_countdown.started_ms;
+    if (s_countdown.state != CLOCK_TIMER_RUNNING) return s_countdown.value_ms;
+    return elapsed < s_countdown.value_ms ? s_countdown.value_ms - elapsed : 0u;
+}
+
+/* 按 OS tick 推进计时，页面退出或 OLED 熄灭后继续运行。 */
+void app_clock_tools_tick(uint32_t now_ms)
+{
+    if (s_stopwatch.state == CLOCK_TIMER_RUNNING && stopwatch_elapsed(now_ms) == STOPWATCH_MAX_MS) {
+        s_stopwatch.value_ms = STOPWATCH_MAX_MS;
+        s_stopwatch.state = CLOCK_TIMER_DONE;
+        wegui.redraw = 1u;
+    }
+    if (s_countdown.state == CLOCK_TIMER_RUNNING && !countdown_remaining(now_ms)) {
+        s_countdown.value_ms = 0u;
+        s_countdown.state = CLOCK_TIMER_DONE;
+        wegui.redraw = 1u;
+        app_ui_screen_notify_countdown(now_ms);
+    }
+}
+
+static void stopwatch_key(uint8_t key, uint32_t now_ms)
+{
+    if (key == 4u) {
+        s_stopwatch.value_ms = 0u;
+        s_stopwatch.state = CLOCK_TIMER_IDLE;
+    } else if (key == 5u && s_stopwatch.state == CLOCK_TIMER_RUNNING) {
+        s_stopwatch.value_ms = stopwatch_elapsed(now_ms);
+        s_stopwatch.state = CLOCK_TIMER_PAUSED;
+    } else if (key == 5u && s_stopwatch.state != CLOCK_TIMER_DONE) {
+        s_stopwatch.started_ms = now_ms;
+        s_stopwatch.state = CLOCK_TIMER_RUNNING;
+    }
+}
+
+static void countdown_start(uint32_t now_ms)
+{
+    s_countdown.value_ms = (uint32_t)s_countdown_minutes * 60000u;
+    s_countdown.started_ms = now_ms;
+    s_countdown.state = CLOCK_TIMER_RUNNING;
+}
+
+static void countdown_key(uint8_t key, uint32_t now_ms)
+{
+    if (s_edit_minutes) {
+        if (key == 1u && s_edit_minutes < COUNTDOWN_MAX_MINUTES) s_edit_minutes++;
+        else if (key == 3u && s_edit_minutes > 1u) s_edit_minutes--;
+        else if (key == 2u) s_edit_minutes = 0u;
+        else if (key == 5u) {
+            s_countdown_minutes = s_edit_minutes;
+            s_edit_minutes = 0u;
+            countdown_start(now_ms);
+        }
+        return;
+    }
+    if (s_countdown.state == CLOCK_TIMER_IDLE) {
+        if (key == 1u || key == 3u) {
+            uint8_t count = (uint8_t)sizeof(s_countdown_presets);
+            s_countdown_preset = (uint8_t)((s_countdown_preset + (key == 3u ? 1u : count - 1u)) % count);
+            s_countdown_minutes = s_countdown_presets[s_countdown_preset];
+        } else if (key == 4u) s_edit_minutes = s_countdown_minutes;
+        else if (key == 5u) countdown_start(now_ms);
+    } else if (key == 4u) {
+        s_countdown.state = CLOCK_TIMER_IDLE;
+    } else if (key == 5u && s_countdown.state == CLOCK_TIMER_RUNNING) {
+        s_countdown.value_ms = countdown_remaining(now_ms);
+        s_countdown.state = CLOCK_TIMER_PAUSED;
+    } else if (key == 5u && s_countdown.state == CLOCK_TIMER_PAUSED) {
+        s_countdown.started_ms = now_ms;
+        s_countdown.state = CLOCK_TIMER_RUNNING;
+    } else if (key == 5u) {
+        countdown_start(now_ms);
+    }
+}
+
+void app_clock_tools_key(uint8_t key, Key_return_t event)
+{
+    uint8_t stopwatch = wegui.menu == &m_clock_stopwatch;
+    uint32_t now_ms = os_svc_get_tick_ms();
+
+    if (event != start_short_press &&
+        (stopwatch || !s_edit_minutes || (key != 1u && key != 3u) ||
+         (event != long_press_trig && event != long_long_press_trig))) return;
+
+    if (!stopwatch && s_countdown.state == CLOCK_TIMER_RUNNING && !countdown_remaining(now_ms)) {
+        app_clock_tools_tick(now_ms);
+        return;
+    }
+    if (key == 2u && (stopwatch || !s_edit_minutes)) {
+        (void)wegui_mlist_Back_menu();
+        wegui_wait_key_release();
+        return;
+    }
+    if (stopwatch) stopwatch_key(key, now_ms);
+    else countdown_key(key, now_ms);
+    wegui.redraw = 1u;
+}
+
+void app_clock_tools_begin(void)
+{
+    wegui.redraw = 1u;
+}
+
+/* 共用时钟数字位图，时间上下各保留一行操作提示。 */
+uint8_t app_clock_tools_refresh(uint8_t frames, uint16_t time_count)
+{
+    uint8_t stopwatch = wegui.menu == &m_clock_stopwatch;
+    uint8_t chinese = wegui.setting.language == zh_CN;
+    uint32_t now_ms = os_svc_get_tick_ms();
+    uint32_t value, seconds;
+    char digits[6];
+    char *title;
+    char *hint;
+
+    (void)frames;
+    (void)time_count;
+    if (!app_ui_screen_is_on()) return 0u;
+
+    if (stopwatch) {
+        value = stopwatch_elapsed(now_ms) / 10u;
+        seconds = value / 100u;
+        title = chinese ? "秒表" : "Stopwatch";
+        if (s_stopwatch.state == CLOCK_TIMER_RUNNING)
+            hint = chinese ? "中暂停 右清零" : "Center pause >Reset";
+        else if (s_stopwatch.state == CLOCK_TIMER_PAUSED)
+            hint = chinese ? "中继续 右清零" : "Center resume >Reset";
+        else if (s_stopwatch.state == CLOCK_TIMER_DONE)
+            hint = chinese ? "右清零 左返回" : "<Back      Reset>";
+        else
+            hint = chinese ? "中开始 左返回" : "<Back  Center start";
+    } else if (s_edit_minutes || s_countdown.state == CLOCK_TIMER_IDLE) {
+        seconds = (uint32_t)(s_edit_minutes ? s_edit_minutes : s_countdown_minutes) * 60u;
+        value = seconds;
+        title = s_edit_minutes ? (chinese ? "上下调分钟" : "Up/Down: minutes") :
+                               (chinese ? "上下预设 右自定义" : "Up/Down  Custom>");
+        hint = chinese ? "中开始 左返回" : "<Back  Center start";
+    } else {
+        seconds = (countdown_remaining(now_ms) + 999u) / 1000u;
+        value = seconds;
+        title = chinese ? "倒计时" : "Countdown";
+        if (s_countdown.state == CLOCK_TIMER_RUNNING)
+            hint = chinese ? "中暂停 右取消" : "Center pause >Reset";
+        else if (s_countdown.state == CLOCK_TIMER_PAUSED)
+            hint = chinese ? "中继续 右取消" : "Center resume >Reset";
+        else {
+            title = chinese ? "倒计时结束" : "Timer done";
+            hint = chinese ? "中重开 右返回" : "Center again >Reset";
+        }
+    }
+    if (!wegui.redraw && wegui.tip.state == FREE && value == s_tools_drawn_value) return 0u;
+    s_tools_drawn_value = value;
+
+    lcd_clear_gram();
+    lcd_set_driver_mode(write_1);
+    app_ui_draw_centered_text(0, title);
+    snprintf(digits, sizeof(digits), "%02u:%02u", (unsigned)(seconds / 60u), (unsigned)(seconds % 60u));
+    for (uint8_t i = 0u; i < 5u; i++) {
+        uint8_t glyph = i == 2u ? 10u : (uint8_t)(digits[i] - '0');
+        lcd_draw_bitmap((int16_t)((stopwatch ? 5u : 14u) + 20u * i), 12, 20, 40, image_clock_time[glyph]);
+    }
+    if (stopwatch) {
+        snprintf(digits, sizeof(digits), ".%02u", (unsigned)(value % 100u));
+        lcd_draw_utf8_string(105, 39, digits);
+    }
+    app_ui_draw_centered_text(52, hint);
+    return 1u;
+}
+
+/* 顶栏分配固定位置，电池百分比留出 100% 的宽度。 */
+static void clock_draw_status(void)
+{
+    snprintf(rtc_time_str, sizeof(rtc_time_str), "%04u-%02u-%02u",
+             (unsigned)sYear, (unsigned)sMonth, (unsigned)sDay);
+    lcd_draw_utf8_string(0, 0, rtc_time_str);
+
+#if APP_SD0_DEV_EN
+    static const uint8_t sd_icons[][11] = {
+        [APP_UI_SD_ABSENT] = {
+            0x00, 0xFF, 0xC1, 0xA1, 0x91, 0x89, 0x85, 0x83, 0x82, 0xFC, 0x00,
+        },
+        [APP_UI_SD_READY] = {
+            0x00, 0xFF, 0x81, 0x8D, 0x81, 0x8D, 0x81, 0x8D, 0x82, 0xFC, 0x00,
+        },
+        [APP_UI_SD_UNAVAILABLE] = {
+            0x00, 0xFF, 0x81, 0x81, 0x81, 0xDD, 0x81, 0x81, 0x82, 0xFC, 0x00,
+        },
+    };
+
+    lcd_draw_bitmap(66, APP_UI_POWER_Y, sizeof(sd_icons[0]), 8,
+                    sd_icons[app_ui_screen_sd_status()]);
+#endif
+
+#if APP_POWER_EN
+    app_power_status_t power;
+    int power_rc = app_power_get_status(&power);
+    char percent[5] = "--%";
+
+    if (power_rc == ERR_OK && power.supply == APP_POWER_SUPPLY_EXTERNAL) {
+        lcd_draw_utf8_string(APP_UI_POWER_X - 2, 0, "USB");
+        return;
+    }
+
+    app_ui_draw_power(87, APP_UI_POWER_Y, power_rc == ERR_OK ? &power : NULL);
+    if (power_rc == ERR_OK && power.supply == APP_POWER_SUPPLY_BATTERY && power.percent <= 100u)
+        snprintf(percent, sizeof(percent), "%u%%", (unsigned)power.percent);
+    lcd_draw_utf8_string(104, 0, percent);
+#endif
+}
+
 uint8_t app_clock_refresh(uint8_t ui_farmes, uint16_t time_count)
 {
+    const int16_t x_offset = -1;
+    const int16_t digit_y = 11;
+    const int16_t colon_y = 7; /* 按字形可见像素与大数字垂直居中。 */
+
     if (!s_clock_dirty && wegui.tip.state == FREE && !wegui.redraw) return 0;
-    s_clock_dirty = 0u;
+    /* 弹窗结束后再刷一帧，立即清除退出动画留在顶部的像素。 */
+    s_clock_dirty = wegui.tip.state != FREE;
 
     lcd_clear_gram();
 
     lcd_set_driver_mode(write_1);
 
-    lcd_draw_bitmap(40 - 8, 10, 20, 40, image_clock_time[10]); // 显示冒号
-    lcd_draw_bitmap(84 - 8, 10, 20, 40, image_clock_time[10]);
+    lcd_draw_bitmap(32 + x_offset, colon_y, 20, 40, image_clock_time[10]);
+    lcd_draw_bitmap(76 + x_offset, colon_y, 20, 40, image_clock_time[10]);
 
-    lcd_draw_bitmap(0, 12, 20, 40, image_clock_time[(uint8_t)(sHour / 10)]); // 时
-    lcd_draw_bitmap(20, 12, 20, 40, image_clock_time[(uint8_t)(sHour % 10)]);
-    lcd_draw_bitmap(44, 12, 20, 40, image_clock_time[(uint8_t)(sMinute / 10)]); // 分
-    lcd_draw_bitmap(64, 12, 20, 40, image_clock_time[(uint8_t)(sMinute % 10)]);
-    lcd_draw_bitmap(88, 12, 20, 40, image_clock_time[(uint8_t)(sSecond / 10)]); // 秒
-    lcd_draw_bitmap(108, 12, 20, 40, image_clock_time[(uint8_t)(sSecond % 10)]);
+    lcd_draw_bitmap(x_offset, digit_y, 20, 40, image_clock_time[(uint8_t)(sHour / 10)]);
+    lcd_draw_bitmap(20 + x_offset, digit_y, 20, 40, image_clock_time[(uint8_t)(sHour % 10)]);
+    lcd_draw_bitmap(44 + x_offset, digit_y, 20, 40, image_clock_time[(uint8_t)(sMinute / 10)]);
+    lcd_draw_bitmap(64 + x_offset, digit_y, 20, 40, image_clock_time[(uint8_t)(sMinute % 10)]);
+    lcd_draw_bitmap(88 + x_offset, digit_y, 20, 40, image_clock_time[(uint8_t)(sSecond / 10)]);
+    lcd_draw_bitmap(108 + x_offset, digit_y, 20, 40, image_clock_time[(uint8_t)(sSecond % 10)]);
 
-    snprintf(rtc_time_str, sizeof(rtc_time_str), "%04u-%02u-%02u",
-             (unsigned)sYear, (unsigned)sMonth, (unsigned)sDay);
-    lcd_draw_utf8_string(0, 0, rtc_time_str);
-#if APP_POWER_EN
-    app_power_status_t power;
-    int power_rc = app_power_get_status(&power);
-
-    app_ui_draw_power(APP_UI_POWER_X, APP_UI_POWER_Y, power_rc == ERR_OK ? &power : NULL);
-#endif
+    clock_draw_status();
 
     {
         static const char *const weekdays[] = {
@@ -275,10 +522,7 @@ uint8_t app_clock_refresh(uint8_t ui_farmes, uint16_t time_count)
         int16_t right_x = (int16_t)(SCREEN_WIDTH - 4 - lcd_get_utf8_string_xlen(right));
 
         lcd_draw_utf8_string(2, SCREEN_HIGH - 12, left);
-        lcd_fill_box(right_x - 2, SCREEN_HIGH - 12, SCREEN_WIDTH - 3, SCREEN_HIGH - 1);
-        lcd_set_driver_mode(write_0);
         lcd_draw_utf8_string(right_x, SCREEN_HIGH - 12, right);
-        lcd_set_driver_mode(write_1);
     }
 
     return 1;

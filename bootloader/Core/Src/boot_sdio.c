@@ -15,6 +15,9 @@
 static SD_HandleTypeDef s_hsd;
 static HAL_SD_CardInfoTypeDef s_card;
 static uint8_t s_ready;
+enum { BOOT_SD_SCAN_IDLE, BOOT_SD_SCAN_ACTIVE, BOOT_SD_SCAN_ABORTED };
+static uint8_t s_scan_state;
+static uint32_t s_scan_start_ms;
 
 int boot_sd_card_present(void)
 {
@@ -30,10 +33,34 @@ int boot_sd_card_present(void)
     return (HAL_GPIO_ReadPin(BOOT_SD_CD_PORT, BOOT_SD_CD_PIN) == GPIO_PIN_RESET) ? 1 : 0;
 }
 
+void boot_sdio_scan_begin(void)
+{
+    s_scan_start_ms = HAL_GetTick();
+    s_scan_state = BOOT_SD_SCAN_ACTIVE;
+}
+
+int boot_sdio_scan_aborted(void)
+{
+    if (s_scan_state == BOOT_SD_SCAN_ACTIVE &&
+        (HAL_GPIO_ReadPin(BOOT_SD_CD_PORT, BOOT_SD_CD_PIN) != GPIO_PIN_RESET ||
+         HAL_GetTick() - s_scan_start_ms >= BOOT_SD_SCAN_TIMEOUT_MS)) {
+        s_scan_state = BOOT_SD_SCAN_ABORTED;
+    }
+    return s_scan_state == BOOT_SD_SCAN_ABORTED;
+}
+
+int boot_sdio_scan_end(void)
+{
+    int aborted = boot_sdio_scan_aborted();
+    s_scan_state = BOOT_SD_SCAN_IDLE;
+    return aborted;
+}
+
 int boot_sdio_init(void)
 {
     GPIO_InitTypeDef gpio = {0};
 
+    if (boot_sdio_scan_aborted()) return -1;
     if (s_ready) return 0;
 
     /* 上一次初始化失败可能留下半初始化句柄，先复位再重来 */
@@ -69,16 +96,17 @@ int boot_sdio_init(void)
     s_hsd.Init.HardwareFlowControl = SDIO_HARDWARE_FLOW_CONTROL_DISABLE;
     s_hsd.Init.ClockDiv            = BOOT_SDIO_CLK_DIV;
 
-    if (HAL_SD_Init(&s_hsd) != HAL_OK) return -1;
+    if (HAL_SD_Init(&s_hsd) != HAL_OK || boot_sdio_scan_aborted()) return -1;
 
     /* 优先 4-bit，失败回退 1-bit */
     if (HAL_SD_ConfigWideBusOperation(&s_hsd, SDIO_BUS_WIDE_4B) != HAL_OK) {
-        if (HAL_SD_ConfigWideBusOperation(&s_hsd, SDIO_BUS_WIDE_1B) != HAL_OK) {
+        if (boot_sdio_scan_aborted() ||
+            HAL_SD_ConfigWideBusOperation(&s_hsd, SDIO_BUS_WIDE_1B) != HAL_OK) {
             return -1;
         }
     }
 
-    if (HAL_SD_GetCardInfo(&s_hsd, &s_card) != HAL_OK) return -1;
+    if (boot_sdio_scan_aborted() || HAL_SD_GetCardInfo(&s_hsd, &s_card) != HAL_OK) return -1;
 
     s_ready = 1u;
     return 0;
@@ -109,7 +137,7 @@ uint32_t boot_sdio_get_block_count(void)
 
 int boot_sdio_read_blocks(uint8_t *buf, uint32_t block_addr, uint32_t count)
 {
-    if (!s_ready || !buf || count == 0u) return -1;
+    if (!s_ready || !buf || count == 0u || boot_sdio_scan_aborted()) return -1;
     if (HAL_SD_ReadBlocks(&s_hsd, buf, block_addr, count, 1000u) != HAL_OK) return -1;
-    return 0;
+    return boot_sdio_scan_aborted() ? -1 : 0;
 }

@@ -101,18 +101,23 @@ int boot_fw_probe_app(boot_app_info_t *info)
  *  SD / FatFs
  * ================================================================ */
 
+static void boot_fw_release_sd(void)
+{
+    if (s_mounted) {
+        (void)f_mount(NULL, "0:", 0);
+        s_mounted = 0u;
+    }
+    s_card_was_present = 0u;
+    boot_sdio_deinit();
+}
+
 static int boot_fw_mount(void)
 {
     FRESULT fr;
     int present = boot_sd_card_present();
 
     if (!present) {
-        if (s_mounted) {
-            (void)f_mount(NULL, "0:", 0);
-            s_mounted = 0u;
-        }
-        s_card_was_present = 0u;
-        boot_sdio_deinit();
+        boot_fw_release_sd();
         s_mount_result = FR_NOT_READY;
         return BOOT_UPDATE_NO_CARD;
     }
@@ -183,31 +188,34 @@ int boot_fw_check_update(const boot_app_info_t *current, int force,
 {
     FIL fp;
     fw_meta_t meta;
-    int need;
+    int status;
 
     if (!file_meta) return BOOT_UPDATE_BAD_FILE;
 
-    {
-        int mount_rc = boot_fw_mount();
-        if (mount_rc != BOOT_UPDATE_NONE) return mount_rc;
-    }
-
-    {
+    boot_sdio_scan_begin();
+    status = boot_fw_mount();
+    if (status == BOOT_UPDATE_NONE) {
         int open_rc = boot_fw_open_update(&fp, &meta);
-        if (open_rc == 1) return BOOT_UPDATE_NO_FILE;
-        if (open_rc != 0) {
-            /* 普通启动时坏文件静默跳过；强制/App 无效时让上层提示 */
-            return (force || !current || !current->valid) ?
-                   BOOT_UPDATE_BAD_FILE : BOOT_UPDATE_NONE;
+        if (open_rc == 0) {
+            (void)f_close(&fp);
+            if (force || !current || !current->valid || meta.version > current->version)
+                status = BOOT_UPDATE_READY;
+        } else if (open_rc == 1) {
+            status = BOOT_UPDATE_NO_FILE;
+        } else if (force || !current || !current->valid) {
+            status = BOOT_UPDATE_BAD_FILE;
         }
     }
-    (void)f_close(&fp);
 
-    need = force || !current || !current->valid ||
-           (meta.version > current->version);
+    if (boot_sdio_scan_end() && status != BOOT_UPDATE_NO_CARD) {
+        int present = boot_sd_card_present();
+        boot_fw_release_sd();
+        s_mount_result = present ? FR_TIMEOUT : FR_NOT_READY;
+        return present ? BOOT_UPDATE_MOUNT_FAIL : BOOT_UPDATE_NO_CARD;
+    }
 
-    if (need) *file_meta = meta;
-    return need ? BOOT_UPDATE_READY : BOOT_UPDATE_NONE;
+    if (status == BOOT_UPDATE_READY) *file_meta = meta;
+    return status;
 }
 
 /* ================================================================

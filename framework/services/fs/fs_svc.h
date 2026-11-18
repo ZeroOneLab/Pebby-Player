@@ -61,6 +61,16 @@ typedef struct fs_vol fs_vol_t;
 fs_vol_t *fs_svc_mount(const char *drive);
 
 /**
+ * @brief   挂载指定盘符并返回具体失败原因
+ * @param   [in]  drive: 盘符字符串（如 "0:"）
+ * @param   [out] out: 成功时为卷句柄，失败时为 NULL
+ * @retval  ERR_OK         已挂载并可访问
+ * @retval  ERR_FS_CORRUPT 未找到可识别的文件系统
+ * @retval  其他 ERR_*    参数、驱动、I/O 或内存错误
+ */
+int fs_svc_mount_ex(const char *drive, fs_vol_t **out);
+
+/**
  * @brief   卸载卷
  * @param   [in] vol: 卷句柄
  * @retval  ERR_OK 句柄关闭并卸载；其他错误码为关闭/卸载失败

@@ -113,6 +113,7 @@ typedef struct mList_Propertys
 	void (*loop_fun)(); //菜单功能 持续执行
 	void (*quit_fun)(); //菜单退出 执行一次
 	void (*pstr_control_func)(uint16_t value);
+	void (*back_fun)(void); //可选：接管列表的返回键
 }mList_Par_t;
 
 //-----mPorgram参数-----

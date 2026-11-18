@@ -64,6 +64,7 @@
 /* ---- SDIO ---- */
 #define BOOT_SDIO_INSTANCE              SDIO
 #define BOOT_SDIO_CLK_DIV               6u
+#define BOOT_SD_SCAN_TIMEOUT_MS         1500u  /**< 单次升级文件检查的读卡预算 */
 #define BOOT_SDIO_GPIO_AF               GPIO_AF12_SDIO
 #define BOOT_SDIO_DATA_PORT             GPIOC
 #define BOOT_SDIO_DATA_PINS             (GPIO_PIN_8 | GPIO_PIN_9 | GPIO_PIN_10 | \

@@ -73,6 +73,12 @@ void app_storage_loop(void);
  */
 void app_storage_begin(void);
 
+#if WEGUI_FB_EN
+/* SD 卡只读浏览，共用文件浏览器的目录窗口。 */
+void app_storage_browse_loop(void);
+void app_storage_browse_quit(void);
+#endif
+
 /**
  * @brief   用只读弹窗显示 SD 总容量和剩余容量
  * @param   无

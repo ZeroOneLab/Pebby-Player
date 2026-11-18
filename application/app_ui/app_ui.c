@@ -120,16 +120,17 @@ void app_ui_draw_power(int16_t x, int16_t y, const app_power_status_t *status)
 #endif
 }
 
-/* 菜单状态区随标题滚动，清除长标题和反色光标后绘制时间、电量。 */
+/* 菜单状态区随标题滚动，清除长标题和反色光标时保留右侧滚动条。 */
 static void app_ui_draw_menu_status(int16_t y)
 {
+    const int16_t right_margin = 4; /* 滚动条最宽 3 像素，另留 1 像素。 */
     char text[6];
     uint8_t hour, minute, second;
     int16_t bottom = (int16_t)(y + 11);
 
     if (y >= SCREEN_HIGH || bottom < 0) return;
     lcd_set_driver_mode(write_0);
-    lcd_fill_box(76, y < 0 ? 0 : y, SCREEN_WIDTH - 1,
+    lcd_fill_box(76 - right_margin, y < 0 ? 0 : y, SCREEN_WIDTH - 1 - right_margin,
                  bottom >= SCREEN_HIGH ? SCREEN_HIGH - 1 : bottom);
     lcd_set_driver_mode(write_1);
 
@@ -137,12 +138,12 @@ static void app_ui_draw_menu_status(int16_t y)
         snprintf(text, sizeof(text), "%02u:%02u", (unsigned)hour, (unsigned)minute);
     else
         snprintf(text, sizeof(text), "--:--");
-    lcd_draw_utf8_string(78, y, text);
+    lcd_draw_utf8_string(78 - right_margin, y, text);
 #if APP_POWER_EN
     app_power_status_t power;
     int rc = app_power_get_status(&power);
 
-    app_ui_draw_power(APP_UI_POWER_X, (int16_t)(y + APP_UI_POWER_Y),
+    app_ui_draw_power(APP_UI_POWER_X - right_margin, (int16_t)(y + APP_UI_POWER_Y),
                       rc == ERR_OK ? &power : NULL);
 #endif
 }
@@ -230,6 +231,7 @@ static void ui_app_task(void *arg)
         now_ms = os_svc_get_tick_ms();
         app_sys_status_tick(now_ms);
         app_ui_update_load(now_ms);
+        app_clock_tools_tick(now_ms);
         wegui_loop_func();
 #if APP_USB_MSC_EN
         app_usb_reader_poll();
@@ -421,7 +423,12 @@ static void app_ui_program_key(uint8_t key, Key_return_t ev)
 {
     if (wegui.menu == &m_clock_show)
         app_clock_user_key(key, ev);
-    else if (wegui.menu == &m_ebook_read)
+    else if (wegui.menu == &m_clock_stopwatch || wegui.menu == &m_clock_countdown)
+        app_clock_tools_key(key, ev);
+    else if (wegui.menu == &m_sys_screen_light && ev == start_short_press) {
+        (void)wegui_mlist_Back_menu();
+        wegui_wait_key_release();
+    } else if (wegui.menu == &m_ebook_read)
         app_ebook_ui_key(key, ev);
     else if (s_active_game_records && wegui.menu == s_active_game_records->scores_menu)
         game_records_key(key, ev);

@@ -612,6 +612,11 @@ uint8_t wegui_mlist_Back_menu()
 {
 	menu_t *p;
 	menu_history_t* i;
+	if (wegui.menu->menuType == mList && wegui.menu->menuPar.mList_Par.back_fun)
+	{
+		wegui.menu->menuPar.mList_Par.back_fun();
+		return 1;
+	}
 	//--------------返回父菜单----------------
 	//检测是否存在该父菜单
 	p=wegui.menu->fatherMenu;

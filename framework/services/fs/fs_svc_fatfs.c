@@ -155,36 +155,38 @@ static BYTE mode_to_fatfs(uint8_t mode)
  *  卷生命周期
  * ================================================================ */
 
-fs_vol_t *fs_svc_mount(const char *drive)
+int fs_svc_mount_ex(const char *drive, fs_vol_t **out)
 {
     fs_vol_t *existing;
     fs_vol_t *vol;
     FRESULT fr;
+    int rc;
 
-    if (!drive) {
-        return NULL;
-    }
+    if (!out) return ERR_PARAM;
+    *out = NULL;
+    if (!drive) return ERR_PARAM;
 
     if (!s_file_mutex) s_file_mutex = os_svc_mutex_create();
-    if (!s_file_mutex) return NULL;
+    if (!s_file_mutex) return ERR_NO_MEM;
 
     /* 幂等：已挂载则直接返回已有句柄 */
-    if (os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER) != ERR_OK) return NULL;
+    rc = os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER);
+    if (rc != ERR_OK) return rc;
     for (existing = s_vol_list; existing; existing = existing->next) {
         if (strcmp(existing->drive, drive) == 0) break;
     }
     if (existing && existing->mounted) {
         LOG_W("fs_svc_mount: %s already mounted", drive);
+        *out = existing;
         os_svc_mutex_unlock(s_file_mutex);
-        return existing;
+        return ERR_OK;
     }
 
     /* 分配卷实例 */
     vol = (fs_vol_t *)os_svc_malloc(sizeof(*vol));
     if (!vol) {
-        LOG_E("fs_svc_mount: malloc failed");
         os_svc_mutex_unlock(s_file_mutex);
-        return NULL;
+        return ERR_NO_MEM;
     }
     memset(vol, 0, sizeof(*vol));
 
@@ -194,11 +196,11 @@ fs_vol_t *fs_svc_mount(const char *drive)
     /* 介质已初始化，挂载并确认文件系统可访问 */
     fr = f_mount(&vol->fs, vol->drive, 1);
     if (fr != FR_OK) {
-        LOG_E("fs_svc_mount: %s failed (%d)", drive, (int)fr);
+        LOG_D("fs_svc_mount: %s FatFs result=%d", drive, (int)fr);
         f_mount(NULL, vol->drive, 0);
         os_svc_free(vol);
         os_svc_mutex_unlock(s_file_mutex);
-        return NULL;
+        return fr_to_err(fr);
     }
 
     vol->mounted = 1;
@@ -215,8 +217,19 @@ fs_vol_t *fs_svc_mount(const char *drive)
         s_default_vol = vol;
     }
 
+    *out = vol;
     os_svc_mutex_unlock(s_file_mutex);
     LOG_I("fs_svc_mount: %s ready", drive);
+    return ERR_OK;
+}
+
+fs_vol_t *fs_svc_mount(const char *drive)
+{
+    fs_vol_t *vol;
+    int rc = fs_svc_mount_ex(drive, &vol);
+
+    if (drive && rc != ERR_OK)
+        LOG_E("fs_svc_mount: %s failed: %s (%d)", drive, err_code_name(rc), rc);
     return vol;
 }
 

@@ -6,6 +6,7 @@
  *  - 管理"存储介质 → 可读写卷"的生命周期，与文件系统后端无关（FATFS/LittleFS 均适用）
  *  - 固定卷（内部 Flash / SPI NOR）：服务启动时自动挂载，失败退避重试
  *  - 可热插拔卷（SD 卡 / USB 存储）：监测任务轮询 is_available()，插拔时自动挂载/卸载
+ *  - 热插拔卷挂载失败后有限重试，确认插拔或交还本地时重新开始
  *  - 挂载/卸载通过 fs_svc_mount / fs_svc_unmount 抽象接口完成
  *  - 卷状态变化发布 EVENT_VOL_INSERTED / EVENT_VOL_REMOVED（data = 盘符字符串）
  *  - 可选 media_changed 回调通知介质在位状态；暂停本地挂载期间仍检测插拔

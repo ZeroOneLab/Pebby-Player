@@ -665,7 +665,7 @@ HAL_StatusTypeDef HAL_SD_ReadBlocks(SD_HandleTypeDef *hsd, uint8_t *pData, uint3
         }
       }
 
-      if(((HAL_GetTick()-tickstart) >=  Timeout) || (Timeout == 0U))
+      if(SDMMC_POLL_ABORTED() || ((HAL_GetTick()-tickstart) >= Timeout) || (Timeout == 0U))
       {
         /* Clear all the static flags */
         __HAL_SD_CLEAR_FLAG(hsd, SDIO_STATIC_FLAGS);
@@ -2811,6 +2811,11 @@ static uint32_t SD_PowerON(SD_HandleTypeDef *hsd)
   /* Send ACMD41 SD_APP_OP_COND with Argument 0x80100000 */
   while((count < SDMMC_MAX_VOLT_TRIAL) && (validvoltage == 0U))
   {
+    if(SDMMC_POLL_ABORTED())
+    {
+      return HAL_SD_ERROR_TIMEOUT;
+    }
+
     /* SEND CMD55 APP_CMD with RCA as 0 */
     errorstate = SDMMC_CmdAppCommand(hsd->Instance, 0);
     if(errorstate != HAL_SD_ERROR_NONE)
@@ -3153,7 +3158,7 @@ static uint32_t SD_FindSCR(SD_HandleTypeDef *hsd, uint32_t *pSCR)
       break;
     }
 
-    if((HAL_GetTick() - tickstart) >=  SDMMC_SWDATATIMEOUT)
+    if(SDMMC_POLL_ABORTED() || (HAL_GetTick() - tickstart) >= SDMMC_SWDATATIMEOUT)
     {
       return HAL_SD_ERROR_TIMEOUT;
     }

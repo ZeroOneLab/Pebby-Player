@@ -1199,7 +1199,7 @@ uint32_t SDMMC_GetCmdResp1(SDIO_TypeDef *SDIOx, uint8_t SD_CMD, uint32_t Timeout
   
   do
   {
-    if (count-- == 0U)
+    if (SDMMC_POLL_ABORTED() || count-- == 0U)
     {
       return SDMMC_ERROR_TIMEOUT;
     }
@@ -1332,7 +1332,7 @@ uint32_t SDMMC_GetCmdResp2(SDIO_TypeDef *SDIOx)
   
   do
   {
-    if (count-- == 0U)
+    if (SDMMC_POLL_ABORTED() || count-- == 0U)
     {
       return SDMMC_ERROR_TIMEOUT;
     }
@@ -1376,7 +1376,7 @@ uint32_t SDMMC_GetCmdResp3(SDIO_TypeDef *SDIOx)
   
   do
   {
-    if (count-- == 0U)
+    if (SDMMC_POLL_ABORTED() || count-- == 0U)
     {
       return SDMMC_ERROR_TIMEOUT;
     }
@@ -1418,7 +1418,7 @@ uint32_t SDMMC_GetCmdResp6(SDIO_TypeDef *SDIOx, uint8_t SD_CMD, uint16_t *pRCA)
   
   do
   {
-    if (count-- == 0U)
+    if (SDMMC_POLL_ABORTED() || count-- == 0U)
     {
       return SDMMC_ERROR_TIMEOUT;
     }
@@ -1489,7 +1489,7 @@ uint32_t SDMMC_GetCmdResp7(SDIO_TypeDef *SDIOx)
   
   do
   {
-    if (count-- == 0U)
+    if (SDMMC_POLL_ABORTED() || count-- == 0U)
     {
       return SDMMC_ERROR_TIMEOUT;
     }
@@ -1548,7 +1548,7 @@ static uint32_t SDMMC_GetCmdError(SDIO_TypeDef *SDIOx)
   
   do
   {
-    if (count-- == 0U)
+    if (SDMMC_POLL_ABORTED() || count-- == 0U)
     {
       return SDMMC_ERROR_TIMEOUT;
     }

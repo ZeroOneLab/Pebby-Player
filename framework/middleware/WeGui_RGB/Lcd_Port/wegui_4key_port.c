@@ -48,10 +48,13 @@ static uint8_t key_left_is_pressed(void)  { return s_key_left ? key_is_pressed(s
 
 static uint8_t key_center_is_pressed(void) { return s_key_center ? key_is_pressed(s_key_center) : 0; }
 
-static uint8_t key_any_pressed(void)
+static uint8_t key_pressed_mask(void)
 {
-    return key_up_is_pressed() || key_down_is_pressed() || key_left_is_pressed() ||
-           key_right_is_pressed() || key_center_is_pressed();
+    uint8_t pressed = key_center_is_pressed() ? WEGUI_INPUT_CENTER : 0u;
+
+    if (key_up_is_pressed() || key_down_is_pressed() || key_left_is_pressed() ||
+        key_right_is_pressed()) pressed |= WEGUI_INPUT_DIRECTION;
+    return pressed;
 }
 
 static wegui_program_key_cb_t s_program_key;
@@ -837,7 +840,7 @@ void wegui_4key_port_task(uint16_t ms)
 	uint8_t i;
 
 	if (!wegui.menu) return;
-	if (s_input_gate && s_input_gate(key_any_pressed()))
+	if (s_input_gate && s_input_gate(key_pressed_mask()))
 	{
 		wegui_wait_key_release();
 		return;

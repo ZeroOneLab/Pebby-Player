@@ -15,7 +15,7 @@ typedef enum {
     BOOT_UPDATE_NONE       = 0,   /* 不需要升级 */
     BOOT_UPDATE_READY      = 1,   /* 找到可升级文件 */
     BOOT_UPDATE_NO_CARD    = -2,  /* 未检测到 SD 卡 */
-    BOOT_UPDATE_MOUNT_FAIL = -3,  /* SD 卡检测到但 FatFs 挂载失败 */
+    BOOT_UPDATE_MOUNT_FAIL = -3,  /* SD 卡已插入，挂载失败或检查超时 */
     BOOT_UPDATE_NO_FILE    = -4,  /* 挂载成功但根目录没有 UPDATE.BIN */
     BOOT_UPDATE_BAD_FILE   = -5,  /* 文件存在但头/大小不合法 */
 } boot_update_status_t;
@@ -24,14 +24,14 @@ typedef enum {
 int boot_fw_probe_app(boot_app_info_t *info);
 
 /*
- * 检查 SD 根目录 UPDATE.BIN：
+ * 在单次读卡预算内检查 SD 根目录 UPDATE.BIN：
  *   返回 boot_update_status_t
  *   BOOT_UPDATE_READY 时 file_meta 有效
  */
 int boot_fw_check_update(const boot_app_info_t *current, int force,
                          fw_meta_t *file_meta);
 
-/* 最近一次 f_mount() 的 FRESULT，供状态日志使用 */
+/* 最近一次挂载结果或读卡超时状态，供恢复界面日志使用 */
 int boot_fw_get_mount_result(void);
 
 /*

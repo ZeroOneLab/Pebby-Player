@@ -41,6 +41,8 @@ extern menu_t m_game_2048_clear;
 /* ── 时钟 ── */
 extern menu_t m_clock;
 extern menu_t m_clock_show;
+extern menu_t m_clock_stopwatch;
+extern menu_t m_clock_countdown;
 extern menu_t m_clock_time_settings;
 extern menu_t m_clock_time_settings_year;
 extern menu_t m_clock_time_settings_month;
@@ -109,6 +111,7 @@ extern menu_t m_sys_off_time;
 extern menu_t m_sys_screen_fps;
 extern menu_t m_sys_ui_fps;
 extern menu_t m_sys_screen_off;
+extern menu_t m_sys_screen_light;
 extern menu_t m_sys_wake;
 extern menu_t m_sys_wake_low;
 extern menu_t m_sys_wake_external;

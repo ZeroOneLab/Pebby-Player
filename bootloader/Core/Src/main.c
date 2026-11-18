@@ -74,8 +74,8 @@ static void boot_update_show(int status, int force)
         break;
     case BOOT_UPDATE_MOUNT_FAIL:
         line1 = force ? "FORCE UPDATE" : "APP LOST";
-        line2 = "SD MOUNT FAIL";
-        boot_puts("[BOOT] SD mount failed\r\n");
+        line2 = "SD CARD ERROR";
+        boot_puts("[BOOT] SD check failed\r\n");
         break;
     case BOOT_UPDATE_NO_FILE:
         line1 = force ? "FORCE UPDATE" : "APP LOST";
@@ -222,11 +222,9 @@ int main(void)
         boot_force_update(&app);
     }
 
-    /* 自动检测：只有确认有更新时才初始化 OLED */
+    /* 普通启动只在发现可升级文件时亮屏。 */
     if (boot_sd_card_present()) {
-        int r = boot_fw_check_update(&app, 0, &meta);
-
-        if (r == BOOT_UPDATE_READY) {
+        if (boot_fw_check_update(&app, 0, &meta) == BOOT_UPDATE_READY) {
             boot_oled_init();
             if (boot_fw_perform_update(&app, &meta) == 1) {
                 boot_jump_to_app();
@@ -241,6 +239,8 @@ int main(void)
                 }
             }
             boot_wait_for_update();
+        } else {
+            boot_sdio_deinit();
         }
     }
 

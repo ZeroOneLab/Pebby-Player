@@ -11,6 +11,7 @@
  *   - sys.menu_loop   -> 普通菜单与文件浏览共用的运行期循环开关
  *   - game.tetris.dir -> 俄罗斯方块竖握方向，默认屏幕在左
  *   - sys.wake_low / sys.wake_ext / sys.wake_play / sys.wake_sd -> 事件亮屏开关
+ *   - sys.manual_guard -> 手动熄屏防误触开关
  */
 
 #include "app_settings_ui.h"
@@ -79,6 +80,7 @@ static const param_item_t s_ui_settings[] = {
     PARAM_U8 ("sys.wake_ext", g_app_screen_wake_external, APP_UI_WAKE_EXTERNAL_DEFAULT, 0, 1, NULL),
     PARAM_U8 ("sys.wake_play", g_app_screen_wake_player, APP_UI_WAKE_PLAYER_DEFAULT, 0, 1, NULL),
     PARAM_U8 ("sys.wake_sd", g_app_screen_wake_sd, APP_UI_WAKE_SD_DEFAULT, 0, 1, NULL),
+    PARAM_U8 ("sys.manual_guard", g_app_screen_manual_guard, 0, 0, 1, NULL),
 };
 
 /* ================================================================
@@ -101,6 +103,7 @@ static int ui_value_of(app_setting_id_t id)
     case APP_SETTING_WAKE_EXTERNAL: return (int)g_app_screen_wake_external;
     case APP_SETTING_WAKE_PLAYER: return (int)g_app_screen_wake_player;
     case APP_SETTING_WAKE_SD: return (int)g_app_screen_wake_sd;
+    case APP_SETTING_MANUAL_GUARD: return (int)g_app_screen_manual_guard;
     default:                     return 0;
     }
 }

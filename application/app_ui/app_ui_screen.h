@@ -14,6 +14,7 @@ extern uint8_t g_app_screen_wake_low;       /**< 固定 20% 低电提醒开关 *
 extern uint8_t g_app_screen_wake_external;  /**< 外部供电接入亮屏 */
 extern uint8_t g_app_screen_wake_player;    /**< 最终播放失败亮屏 */
 extern uint8_t g_app_screen_wake_sd;        /**< SD 卡插拔亮屏 */
+extern uint8_t g_app_screen_manual_guard;   /**< 手动熄屏后长按中键唤醒 */
 
 /**
  * @brief   保存低电提醒开关
@@ -42,6 +43,7 @@ void app_ui_screen_save_wake_player(void);
  * @retval  无
  */
 void app_ui_screen_save_wake_sd(void);
+void app_ui_screen_save_manual_guard(void);
 
 /**
  * @brief   处理事件唤醒与提醒
@@ -50,6 +52,18 @@ void app_ui_screen_save_wake_sd(void);
  * @note    UI 循环处理本轮按键和页面后调用；不模拟按键，不改变业务状态。
  */
 void app_ui_screen_events_poll(uint32_t now_ms);
+
+typedef enum {
+    APP_UI_SD_ABSENT,
+    APP_UI_SD_READY,
+    APP_UI_SD_UNAVAILABLE,
+} app_ui_sd_status_t;
+
+/* 读取 UI 事件轮询缓存的 SD 状态，仅在 UI 任务调用。 */
+app_ui_sd_status_t app_ui_screen_sd_status(void);
+
+/* 倒计时到点时亮屏并排队显示提示。 */
+void app_ui_screen_notify_countdown(uint32_t now_ms);
 
 /**
  * @brief   初始化空闲计时，注册按键门禁和预提示绘制回调
@@ -66,6 +80,12 @@ void app_ui_screen_init(void);
  * @note    跳过预提示；触发按键全部松开后，下次按键只唤醒，不传给当前页面。
  */
 void app_ui_screen_off_now(void);
+
+/* 屏幕照明页面：临时使用全屏白色和最高对比度。 */
+void app_ui_screen_light_begin(void);
+void app_ui_screen_light_loop(void);
+void app_ui_screen_light_quit(void);
+uint8_t app_ui_screen_light_refresh(uint8_t frames, uint16_t time_count);
 
 /**
  * @brief   按最近一次按键或事件唤醒时间推进降亮、预提示和熄屏状态

@@ -7,7 +7,7 @@
  *
  * 存储键：sys.language / sys.brightness / sys.screen_fps / sys.ui_fps /
  *         sys.dim_min / sys.off_min / sys.menu_loop / game.tetris.dir /
- *         sys.wake_low / sys.wake_ext / sys.wake_play / sys.wake_sd
+ *         sys.wake_low / sys.wake_ext / sys.wake_play / sys.wake_sd / sys.manual_guard
  */
 
 #ifndef APP_SETTINGS_UI_H
@@ -32,6 +32,7 @@ typedef enum {
     APP_SETTING_WAKE_EXTERNAL,     /**< 外部供电接入亮屏 */
     APP_SETTING_WAKE_PLAYER,       /**< 最终播放失败亮屏 */
     APP_SETTING_WAKE_SD,           /**< SD 卡插拔亮屏 */
+    APP_SETTING_MANUAL_GUARD,      /**< 手动熄屏后长按中键唤醒 */
     APP_SETTING_COUNT,             /**< 参数项数量（哨兵，勿作为 ID 使用） */
 } app_setting_id_t;
 

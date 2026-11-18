@@ -26,6 +26,14 @@
 
 #if defined(SDIO)
 
+/* Optional cancellation callback for targets that bound a synchronous scan. */
+#if defined(SDMMC_POLL_ABORT_CALLBACK)
+int SDMMC_POLL_ABORT_CALLBACK(void);
+#define SDMMC_POLL_ABORTED() (SDMMC_POLL_ABORT_CALLBACK() != 0)
+#else
+#define SDMMC_POLL_ABORTED() 0
+#endif
+
 /* Includes ------------------------------------------------------------------*/
 #include "stm32f4xx_hal_def.h"
 

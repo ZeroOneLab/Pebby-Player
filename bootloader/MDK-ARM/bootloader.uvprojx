@@ -367,7 +367,7 @@
             <v6LangP>1</v6LangP>
             <VariousControls>
               <MiscControls>--no-multibyte-chars --split_sections -Ospace</MiscControls>
-              <Define>USE_HAL_DRIVER,STM32F401xE</Define>
+              <Define>USE_HAL_DRIVER,STM32F401xE,SDMMC_POLL_ABORT_CALLBACK=boot_sdio_scan_aborted</Define>
               <Undefine></Undefine>
               <IncludePath>..\Core\Inc;..\..\board\stm32f4xx_hal\CMSIS\Include;..\..\board\stm32f4xx_hal\CMSIS\Device\ST\STM32F4xx\Include;..\..\board\stm32f4xx_hal\STM32F4xx_HAL_Driver\Inc;..\FatFs;..\..\board</IncludePath>
             </VariousControls>

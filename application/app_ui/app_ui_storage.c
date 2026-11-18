@@ -8,6 +8,7 @@
 #include "app_config.h"
 #include "app_main.h"
 #include "app_settings_usb.h"
+#include "app_ui_menu.h"
 #if APP_UI_EN && APP_PLAYER_EN
 #include "app_ui_player.h"
 #endif
@@ -191,6 +192,57 @@ void app_storage_begin(void)
     s_tick_ms = os_svc_get_tick_ms() - 2000u;
     app_storage_loop();
 }
+
+#if WEGUI_FB_EN
+static uint32_t s_browse_generation;
+static uint8_t s_browsing;
+
+/* 只读浏览中，确认文件行无需执行操作。 */
+static void storage_file_selected(const char *path)
+{
+    (void)path;
+}
+
+/* 检查本地卷归属和代次，避免拔卡或交接后继续沿用旧目录。 */
+void app_storage_browse_loop(void)
+{
+    uint32_t generation;
+    uint8_t usb_on = 0u;
+    uint8_t chinese = wegui.setting.language == zh_CN;
+    char *tip = NULL;
+
+#if APP_USB_MSC_EN
+    (void)app_usb_reader_get(&usb_on);
+#endif
+    if (usb_on) {
+        tip = chinese ? "关USB读卡器" : "Turn off\nUSB reader";
+    } else {
+        int rc = fs_svc_get_generation(APP_SD0_DRIVE, &generation);
+
+        if (rc == ERR_OK && (!s_browsing || s_browse_generation == generation)) {
+            if (!s_browsing) {
+                fb_set_path(APP_SD0_DRIVE);
+                fb_set_callback(storage_file_selected);
+                fb_begin();
+                s_browse_generation = generation;
+                s_browsing = 1u;
+            }
+            return;
+        }
+        tip = chinese ? "SD卡未就绪" : "SD not ready";
+    }
+
+    (void)wegui_mlist_Back_menu();
+    wegui_wait_key_release();
+    wegui_push_message_tip(0, tip, 2000);
+}
+
+void app_storage_browse_quit(void)
+{
+    if (s_browsing) fb_quit();
+    s_browsing = 0u;
+}
+#endif
 
 /* 循环回调：闪存容量首刷 + SD 信息 2s 节流刷新 */
 void app_storage_loop(void)
