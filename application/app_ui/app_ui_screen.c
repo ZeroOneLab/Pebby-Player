@@ -4,8 +4,11 @@
  */
 
 #include "app_ui_screen.h"
+#include "app_ui_clock.h"
+#include "time_svc.h"
 
 #include "app_config.h"
+#include "app_main.h"
 #include "app_ui_system.h"
 #include "app_ui_menu.h"
 #include "app_settings_ui.h"
@@ -42,6 +45,7 @@
 #define SCREEN_EVENT_PLAYER    0x08u
 #define SCREEN_EVENT_COUNTDOWN 0x10u
 #define SCREEN_EVENT_USB_EJECT 0x20u
+#define SCREEN_EVENT_ALARM     0x40u
 #define SCREEN_WAKE_HOLD_MS     800u
 #define SCREEN_GUARD_PREVIEW_MS 4000u
 #define SCREEN_LIGHT_MS         60000u
@@ -51,6 +55,8 @@ uint8_t g_app_screen_wake_external = APP_UI_WAKE_EXTERNAL_DEFAULT;
 uint8_t g_app_screen_wake_player = APP_UI_WAKE_PLAYER_DEFAULT;
 uint8_t g_app_screen_wake_sd = APP_UI_WAKE_SD_DEFAULT;
 uint8_t g_app_screen_manual_guard;
+int16_t g_app_screen_sleep_minutes;
+uint8_t g_app_screen_timer_sleep;
 
 typedef enum {
     SCREEN_ACTIVE = 0,
@@ -59,7 +65,7 @@ typedef enum {
     SCREEN_OFF,
 } screen_state_t;
 
-static screen_state_t s_state;
+static volatile screen_state_t s_state;
 static uint32_t s_last_input_ms;
 /* 保留按住边沿，防止触发手动熄屏的同一次按住再次唤醒。 */
 static uint8_t s_prev_any;
@@ -74,6 +80,7 @@ static uint8_t s_guard_holding;
 static uint32_t s_guard_hold_start;
 static uint8_t s_light_active;
 static uint32_t s_light_start;
+static int16_t s_sleep_edit_initial;
 #if APP_POWER_EN
 static uint32_t s_power_sequence;
 static uint8_t s_supply_known, s_external;
@@ -85,6 +92,7 @@ static uint32_t s_sd_candidate_ms;
 #endif
 #if APP_PLAYER_EN
 static uint32_t s_failure_sequence;
+static uint8_t s_timer_sleep_due;
 #endif
 
 /* 保存低电提醒开关。 */
@@ -98,6 +106,31 @@ void app_ui_screen_save_wake_player(void) { app_settings_ui_save(APP_SETTING_WAK
 
 /* 保存 SD 卡插拔亮屏开关。 */
 void app_ui_screen_save_wake_sd(void) { app_settings_ui_save(APP_SETTING_WAKE_SD); }
+
+void app_ui_screen_edit_sleep(void)
+{
+    s_sleep_edit_initial = g_app_screen_sleep_minutes;
+    wegui.tip.change_way = VALUE_DONE_AND_UPDATE;
+}
+
+void app_ui_screen_save_sleep(void)
+{
+    if (app_settings_ui_save(APP_SETTING_AUTO_SLEEP) != ERR_OK) {
+        g_app_screen_sleep_minutes = s_sleep_edit_initial;
+        wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
+                              "保存失败" : "Save failed", SCREEN_EVENT_TIP_MS);
+    }
+    s_last_input_ms = os_svc_get_tick_ms();
+}
+
+void app_ui_screen_save_timer_sleep(void)
+{
+    if (app_settings_ui_save(APP_SETTING_TIMER_SLEEP) != ERR_OK) {
+        g_app_screen_timer_sleep ^= 1u;
+        wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
+                              "保存失败" : "Save failed", SCREEN_EVENT_TIP_MS);
+    }
+}
 
 void app_ui_screen_save_manual_guard(void)
 {
@@ -292,14 +325,86 @@ void app_ui_screen_off_now(void)
 /* 事件只重置一次空闲起点；与按键恢复共用显示状态，不合成按键事件。 */
 static void screen_event_wake(uint32_t now_ms)
 {
+#if APP_PLAYER_EN
+    s_timer_sleep_due = 0u;
+#endif
     if (s_state != SCREEN_ACTIVE) wegui_wait_key_release();
     s_last_input_ms = now_ms;
     screen_restore();
 }
 
+/* 每段 Stop 小于 IWDG 喂狗间隔，回到正常调度后才进入下一段。 */
+void app_ui_screen_idle(void)
+{
+#if APP_POWER_EN && APP_IDLE_LOW_POWER_EN
+    app_power_status_t status;
+    uint32_t now = os_svc_get_tick_ms();
+    uint32_t budget;
+    uint8_t key_wake = 0u;
+    uint8_t due = g_app_screen_sleep_minutes > 0 &&
+        now - s_last_input_ms >= (uint32_t)g_app_screen_sleep_minutes * 60000u;
+    int rc;
+#if APP_PLAYER_EN
+    if (app_player_take_timed_stop()) s_timer_sleep_due = g_app_screen_timer_sleep;
+    if (s_prev_any || !g_app_screen_timer_sleep || s_event_pending) s_timer_sleep_due = 0u;
+    due |= s_timer_sleep_due;
+#endif
+    if (!due || s_prev_any || s_manual_guard || s_light_active ||
+        wegui.tip.state != FREE || s_event_pending) return;
+    if (app_power_get_status(&status) != ERR_OK || status.supply != APP_POWER_SUPPLY_BATTERY) {
+#if APP_PLAYER_EN
+        s_timer_sleep_due = 0u;
+#endif
+        return;
+    }
+#if APP_USB_EN
+    if (app_usb_is_active()) return;
+#endif
+#if APP_USB_MSC_EN
+    {
+        uint8_t usb;
+        if (app_usb_reader_get(&usb) != ERR_OK || usb) return;
+    }
+#endif
+    budget = app_clock_countdown_sleep_budget(now, 2000u);
+    if (budget < 20u) return;
+#if APP_PLAYER_EN
+    if (app_player_hold_idle() != ERR_OK) return;
+#endif
+#if APP_SD0_DEV_EN
+    rc = fs_vol_svc_hold_idle();
+    if (rc == ERR_OK) {
+#endif
+        if (s_state != SCREEN_OFF) screen_off();
+        rc = time_svc_stop((uint16_t)budget, &key_wake);
+#if APP_SD0_DEV_EN
+        fs_vol_svc_release_idle();
+    }
+#endif
+#if APP_PLAYER_EN
+    app_player_release_idle();
+#endif
+    if (key_wake) {
+        screen_event_wake(os_svc_get_tick_ms());
+    } else if (rc != ERR_OK && rc != ERR_BUSY && rc != ERR_TIMEOUT && rc != ERR_AGAIN) {
+#if APP_PLAYER_EN
+        s_timer_sleep_due = 0u;
+#endif
+        s_last_input_ms = os_svc_get_tick_ms();
+        LOG_W("Stop unavailable: %d", rc);
+    }
+#endif
+}
+
 void app_ui_screen_notify_countdown(uint32_t now_ms)
 {
     s_event_pending |= SCREEN_EVENT_COUNTDOWN;
+    screen_event_wake(now_ms);
+}
+
+void app_ui_screen_notify_alarm(uint32_t now_ms)
+{
+    s_event_pending |= SCREEN_EVENT_ALARM;
     screen_event_wake(now_ms);
 }
 
@@ -446,7 +551,10 @@ void app_ui_screen_events_poll(uint32_t now_ms)
         return;
     if (wegui.menu == &m_sys_factory_reset || wegui.menu == &m_sys_reboot ||
         wegui.menu == &m_game_sokoban_clear) return;
-    if (s_event_pending & SCREEN_EVENT_COUNTDOWN) {
+    if (s_event_pending & SCREEN_EVENT_ALARM) {
+        text = chinese ? "闹钟到点" : "Alarm";
+        event = SCREEN_EVENT_ALARM;
+    } else if (s_event_pending & SCREEN_EVENT_COUNTDOWN) {
         text = chinese ? "倒计时结束" : "Timer done";
         event = SCREEN_EVENT_COUNTDOWN;
     }

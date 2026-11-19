@@ -28,6 +28,7 @@
 #include "app_ui_tetris.h"
 #include "app_ui_sokoban.h"
 #include "app_ui_2048.h"
+#include "app_ui_breakout.h"
 #include "app_ui_ebook.h"
 #include "app_ui_system.h"
 #include "app_ui_storage.h"
@@ -46,10 +47,56 @@ void app_ui_draw_options_hint(void)
     char *back = wegui.setting.language == zh_CN ? "<返回" : "<Back";
     char *confirm = wegui.setting.language == zh_CN ? "确定>" : "OK>";
 
-    lcd_set_driver_mode(write_1);
-    lcd_draw_utf8_string(1, 0, back);
-    lcd_draw_utf8_string((int16_t)(SCREEN_WIDTH - 1 - lcd_get_utf8_string_xlen(confirm)), 0, confirm);
+    app_ui_draw_text_row(0, back, NULL, confirm);
     lcd_draw_line(0, 12, SCREEN_WIDTH - 1, 12);
+}
+
+void app_ui_draw_text_row(int16_t y, char *left, char *center, char *right)
+{
+    lcd_set_driver_mode(write_1);
+    if (left) lcd_draw_utf8_string(2, y, left);
+    if (center) app_ui_draw_centered_text(y, center);
+    if (right)
+        lcd_draw_utf8_string((int16_t)(SCREEN_WIDTH - 2 - lcd_get_utf8_string_xlen(right)), y, right);
+}
+
+void app_ui_draw_option_row(uint8_t row, char *label, char *value, uint8_t selected)
+{
+    int16_t y = (int16_t)((row + 1u) * 13u);
+
+    if (selected) {
+        lcd_fill_box(1, y, SCREEN_WIDTH - 5, y + 11);
+        lcd_set_driver_mode(write_0);
+    }
+    lcd_draw_utf8_string(4, y, label);
+    if (value)
+        lcd_draw_utf8_string((int16_t)(SCREEN_WIDTH - 7 - lcd_get_utf8_string_xlen(value)), y, value);
+    lcd_set_driver_mode(write_1);
+}
+
+void app_ui_draw_game_panel(char *title, char *const *choices, uint8_t count, uint8_t focus)
+{
+    const int16_t left = 9, right = 118;
+    uint8_t width = (uint8_t)((right - left - 3) / count);
+
+    lcd_set_driver_mode(write_0);
+    lcd_fill_box(left, 14, right, 60);
+    lcd_set_driver_mode(write_1);
+    lcd_draw_box(left, 14, right, 60);
+    lcd_draw_line(left + 2, 30, right - 2, 30);
+    app_ui_draw_centered_text(17, title);
+    for (uint8_t i = 0u; i < count; i++) {
+        int16_t x = (int16_t)(left + 2 + i * width);
+        int16_t label_width = (int16_t)lcd_get_utf8_string_xlen(choices[i]);
+
+        if (i == focus) {
+            lcd_fill_box(x, 32, x + width - 1, 45);
+            lcd_set_driver_mode(write_0);
+        }
+        lcd_draw_utf8_string(x + (width - label_width) / 2, 33, choices[i]);
+        lcd_set_driver_mode(write_1);
+    }
+    app_ui_draw_centered_text(47, wegui.setting.language == zh_CN ? "确认" : "Confirm");
 }
 
 void app_ui_draw_centered_text(int16_t y, char *text)
@@ -222,11 +269,12 @@ static void ui_app_task(void *arg)
     wegui_enter_menu(&m_clock_show);
 
     prev_ms = os_svc_get_tick_ms();
+    uint32_t period = 10u;
 
     while (1) {
         uint32_t now_ms;
 
-        for (uint8_t i = 0; i < 10; i++)
+        for (uint32_t i = 0u; i < period; i++)
             wegui_1ms_stick();
 
         now_ms = os_svc_get_tick_ms();
@@ -245,7 +293,9 @@ static void ui_app_task(void *arg)
 #endif
         app_ui_screen_events_poll(os_svc_get_tick_ms());
 
-        os_svc_task_delay_until(&prev_ms, 10);
+        app_ui_screen_idle();
+        period = app_ui_screen_is_on() ? 10u : 20u;
+        os_svc_task_delay_until(&prev_ms, period);
     }
 }
 
@@ -429,6 +479,8 @@ static void app_ui_program_key(uint8_t key, Key_return_t ev)
         app_clock_user_key(key, ev);
     else if (wegui.menu == &m_clock_stopwatch || wegui.menu == &m_clock_countdown)
         app_clock_tools_key(key, ev);
+    else if (wegui.menu == &m_clock_alarm)
+        app_clock_alarm_key(key, ev);
     else if (wegui.menu == &m_sys_screen_light && ev == start_short_press) {
         (void)wegui_mlist_Back_menu();
         wegui_wait_key_release();
@@ -444,6 +496,8 @@ static void app_ui_program_key(uint8_t key, Key_return_t ev)
         app_sokoban_ui_key(key, ev);
     else if (wegui.menu == &m_game_2048_play)
         app_2048_ui_key(key, ev);
+    else if (wegui.menu == &m_game_breakout)
+        app_breakout_ui_key(key, ev);
 #if APP_PLAYER_EN
     else if (wegui.menu == &m_music_play || wegui.menu == &m_music_favorites ||
              wegui.menu == &m_music_playlist_tracks || wegui.menu == &m_music_playlist_remove_confirm)

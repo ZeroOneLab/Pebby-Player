@@ -21,6 +21,7 @@
 #include "app_ui_system.h"
 #include "app_ui_tetris.h"
 #include "app_ui_screen.h"
+#include "app_ui_clock.h"
 
 #include "settings_svc.h"
 #include "nvs_svc.h"
@@ -62,6 +63,12 @@ static void tetris_direction_apply(const param_item_t *item)
     app_tetris_ui_direction_begin();
 }
 
+static void alarm_apply(const param_item_t *item)
+{
+    (void)item;
+    app_clock_alarm_apply();
+}
+
 /* ================================================================
  *  参数表（新增设置项 = 表里加一行；顺序与 app_setting_id_t 一致）
  * ================================================================ */
@@ -81,6 +88,9 @@ static const param_item_t s_ui_settings[] = {
     PARAM_U8 ("sys.wake_play", g_app_screen_wake_player, APP_UI_WAKE_PLAYER_DEFAULT, 0, 1, NULL),
     PARAM_U8 ("sys.wake_sd", g_app_screen_wake_sd, APP_UI_WAKE_SD_DEFAULT, 0, 1, NULL),
     PARAM_U8 ("sys.manual_guard", g_app_screen_manual_guard, 0, 0, 1, NULL),
+    PARAM_I16("sys.alarm", g_app_clock_alarm, 7 * 60 * 2, 0, 2879, alarm_apply),
+    PARAM_I16("sys.sleep_min", g_app_screen_sleep_minutes, 0, 0, APP_UI_SCREEN_OFF_MAX_MINUTES, NULL),
+    PARAM_U8 ("sys.timer_sleep", g_app_screen_timer_sleep, 0, 0, 1, NULL),
 };
 
 /* ================================================================
@@ -104,6 +114,9 @@ static int ui_value_of(app_setting_id_t id)
     case APP_SETTING_WAKE_PLAYER: return (int)g_app_screen_wake_player;
     case APP_SETTING_WAKE_SD: return (int)g_app_screen_wake_sd;
     case APP_SETTING_MANUAL_GUARD: return (int)g_app_screen_manual_guard;
+    case APP_SETTING_ALARM: return (int)g_app_clock_alarm;
+    case APP_SETTING_AUTO_SLEEP: return (int)g_app_screen_sleep_minutes;
+    case APP_SETTING_TIMER_SLEEP: return (int)g_app_screen_timer_sleep;
     default:                     return 0;
     }
 }

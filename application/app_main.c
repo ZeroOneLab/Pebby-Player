@@ -21,6 +21,7 @@
 #endif
 #if APP_UI_EN
 #include "app_ui.h"
+#include "app_ui_screen.h"
 #endif
 #if APP_POWER_EN
 #include "app_power.h"
@@ -203,7 +204,12 @@ static const fs_vol_dev_t s_sd0_vol = {
 #endif
 
 #if APP_USB_EN
-static uint8_t s_usb_started;
+static volatile uint8_t s_usb_started;
+
+uint8_t app_usb_is_active(void)
+{
+    return s_usb_started;
+}
 static uint32_t s_usb_retry_ms;
 static os_mutex_handle_t s_usb_lock;
 static uint8_t s_usb_stop_warned;
@@ -765,15 +771,22 @@ static void app_main_task(void *arg)
 #endif
     LOG_I("[BOOT] service initialization finished");
 
-    uint32_t tick = 0u;
     uint32_t prev = os_svc_get_tick_ms();
+    uint32_t last_poll = prev - 100u;
+#if APP_POWER_EN
+    uint32_t last_sample = prev - APP_SENSOR_VBAT_PERIOD_MS;
+    uint32_t last_power_log = prev - 10000u;
+#endif
     while (1) {
+        uint32_t now = os_svc_get_tick_ms();
+        uint8_t poll = now - last_poll >= 100u;
+        if (poll) last_poll = now;
 #if APP_KEY_EN
         if(keys_ret == ERR_OK)
         {
             for (uint8_t i = 0u; i < ARRAY_SIZE(s_keys); i++)
-                key_scan(&s_keys[i].base, tick);
-            if ((tick % 100u) == 0u) {
+                key_scan(&s_keys[i].base, now);
+            if (poll) {
                 for (uint8_t i = 0u; i < ARRAY_SIZE(s_keys); i++) {
                     key_event_t ev = key_get_event(&s_keys[i].base);
                     if (ev != KEY_EVENT_NONE)
@@ -783,12 +796,14 @@ static void app_main_task(void *arg)
         }
 #endif
 #if APP_POWER_EN
-        if ((tick % APP_SENSOR_VBAT_PERIOD_MS) == 0u) {
+        if (now - last_sample >= APP_SENSOR_VBAT_PERIOD_MS) {
+            last_sample = now;
             app_power_update();
         }
-        if ((tick % 10000u) == 0u) {
+        if (now - last_power_log >= 10000u) {
             app_power_status_t power;
             int ret = app_power_get_status(&power);
+            last_power_log = now;
             if (ret != ERR_OK)
                 LOG_W("[POWER] voltage unavailable: %d", ret);
             else if (power.supply == APP_POWER_SUPPLY_EXTERNAL)
@@ -799,13 +814,16 @@ static void app_main_task(void *arg)
         }
 #endif
 #if APP_USB_EN
-        if ((tick % 100u) == 0u) app_usb_gate_update();
+        if (poll) app_usb_gate_update();
 #endif
 #if APP_PLAYER_EN
-        if ((tick % 100u) == 0u) app_player_update();
+        if (poll) app_player_update();
 #endif
-        tick += 10u;
+#if APP_UI_EN
+        os_svc_task_delay_until(&prev, app_ui_screen_is_on() ? 10u : 20u);
+#else
         os_svc_task_delay_until(&prev, 10u);
+#endif
     }
 }
 

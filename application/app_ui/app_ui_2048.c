@@ -449,11 +449,12 @@ uint8_t app_2048_ui_refresh(uint8_t frames, uint16_t time_count)
         game_2048_center(25, chinese ? "已暂停" : "Paused");
         game_2048_center(38, chinese ? "短按继续 长按选择" : "OK:Go Hold:Menu");
         break;
-    case GAME_2048_ACTIONS:
-        game_2048_center(6, chinese ? "游戏暂停" : "Game paused");
-        game_2048_choices(25, chinese ? "重开" : "Restart", chinese ? "退出" : "Exit");
-        game_2048_center(50, chinese ? "中键确认/长按返回" : "OK / hold: back");
+    case GAME_2048_ACTIONS: {
+        char *choices[] = {chinese ? "重开" : "Restart", chinese ? "退出" : "Exit"};
+        game_2048_board();
+        app_ui_draw_game_panel(chinese ? "已暂停" : "Paused", choices, 2u, s_2048->focus);
         break;
+    }
     case GAME_2048_WIN:
         game_2048_center(0, chinese ? "达到2048! 长按返回" : "2048 / Hold:Back");
         snprintf(text, sizeof(text), chinese ? "得分 %lu" : "Score: %lu", (unsigned long)s_2048->score);

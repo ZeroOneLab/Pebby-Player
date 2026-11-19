@@ -58,6 +58,25 @@ int bsp_clock_init(void)
     return ERR_OK;
 }
 
+/* Stop 保留 PLL 和分频配置，唤醒时 HSI 上运行，SysTick 尚未恢复。 */
+int bsp_clock_resume_from_stop(void)
+{
+    uint32_t started = DWT->CYCCNT;
+    const uint32_t limit = HSI_VALUE / 10u;
+
+    if (__HAL_RCC_GET_SYSCLK_SOURCE() == RCC_CFGR_SWS_PLL) return ERR_OK;
+    __HAL_RCC_HSE_CONFIG(RCC_HSE_ON);
+    while (!__HAL_RCC_GET_FLAG(RCC_FLAG_HSERDY))
+        if (DWT->CYCCNT - started >= limit) return ERR_TIMEOUT;
+    __HAL_RCC_PLL_ENABLE();
+    while (!__HAL_RCC_GET_FLAG(RCC_FLAG_PLLRDY))
+        if (DWT->CYCCNT - started >= limit) return ERR_TIMEOUT;
+    __HAL_RCC_SYSCLK_CONFIG(RCC_SYSCLKSOURCE_PLLCLK);
+    while (__HAL_RCC_GET_SYSCLK_SOURCE() != RCC_CFGR_SWS_PLL)
+        if (DWT->CYCCNT - started >= limit) return ERR_TIMEOUT;
+    return ERR_OK;
+}
+
 bsp_clock_freq_t bsp_clock_get_freq(void)
 {
     bsp_clock_freq_t freq;

@@ -23,7 +23,7 @@
 #define LOG_TAG "app_sokoban"
 #include "log_svc.h"
 
-#define SOKOBAN_COLS          10u
+#define SOKOBAN_COLS          8u
 #define SOKOBAN_ROWS          8u
 #define SOKOBAN_CELLS         (SOKOBAN_COLS * SOKOBAN_ROWS)
 #define SOKOBAN_UNDO          32u
@@ -31,174 +31,78 @@
 #define SOKOBAN_GOAL          2u
 #define SOKOBAN_BOX           4u
 #define SOKOBAN_PUSH          4u
-#define SOKOBAN_RECORD_KEY    "game.sokoban.progress"
+#define SOKOBAN_RECORD_KEY    "game.sokoban.square.v1"
 #define SOKOBAN_RECORD_BYTES  (12u + APP_SOKOBAN_LEVELS * 4u)
 
 enum { SOKOBAN_PLAY, SOKOBAN_ACTIONS, SOKOBAN_WIN, SOKOBAN_LEVEL_SELECT,
        SOKOBAN_REVIEW, SOKOBAN_MENU_LEVEL_SELECT };
 
-/* 固定十列八行；# 墙、_ 外围空白、. 目标、$ 箱、@ 人，* 与 + 为目标上的箱与人。 */
+/* 固定八列八行。# 墙、. 目标、$ 箱、@ 人，* 与 + 为目标上的箱与人。 */
 static const char s_levels[APP_SOKOBAN_LEVELS][SOKOBAN_CELLS + 1u] = {
-    "__________"
-    "__######__"
-    "__#   .#__"
-    "__# $  #__"
-    "__#@   #__"
-    "__#    #__"
-    "__######__"
-    "__________",
-    "_########_"
-    "_#      #_"
-    "_#  # $.#_"
-    "_#   @# #_"
-    "_# #    #_"
-    "_# $  . #_"
-    "_########_"
-    "__________",
-    "_########_"
-    "_#      #_"
-    "_#@#  $$#_"
-    "_#   # .#_"
-    "_#      #_"
-    "_#  # . #_"
-    "_########_"
-    "__________",
-    "__________"
-    "_#######__"
-    "_#.$  @#__"
-    "_#.# $ #__"
-    "_# $ # #__"
-    "_#  .  #__"
-    "_#######__"
-    "__________",
-    "__________"
-    "_########_"
-    "_#     .#_"
-    "_# ## $ #_"
-    "_#  * #@#_"
-    "_#      #_"
-    "_########_"
-    "__________",
-    "__________"
-    "__######__"
-    "__#   .#__"
-    "__#@ $ #__"
-    "__# $$ #__"
-    "__#  ..#__"
-    "__######__"
-    "__________",
-    "__________"
-    "_#######__"
-    "_#     #__"
-    "_# # $ #__"
-    "_#   # #__"
-    "_#@  . #__"
-    "_#######__"
-    "__________",
-    "__________"
-    "__######__"
-    "__#.   #__"
-    "__# $. #__"
-    "__# *$@#__"
-    "__#    #__"
-    "__######__"
-    "__________",
-    "_#######__"
-    "_#.    #__"
-    "_# *#$ #__"
-    "_#   . #__"
-    "_#$#   #__"
-    "_#   @ #__"
-    "_#######__"
-    "__________",
-    "_#######__"
-    "_#.    #__"
-    "_# $#  #__"
-    "_#   @.#__"
-    "_# # $ #__"
-    "_#     #__"
-    "_#######__"
-    "__________",
-    "__________"
-    "_########_"
-    "_#  . $@#_"
-    "_# ## $ #_"
-    "_#    # #_"
-    "_#  ..$ #_"
-    "_########_"
-    "__________",
-    "_#######__"
-    "_#.    #__"
-    "_#$ #$@#__"
-    "_#   ..#__"
-    "_# # $ #__"
-    "_#     #__"
-    "_#######__"
-    "__________",
-    "_########_"
-    "_#      #_"
-    "_# #    #_"
-    "_#   # .#_"
-    "_#. $ $$#_"
-    "_#  #.@ #_"
-    "_########_"
-    "__________",
-    "_########_"
-    "_#.    .#_"
-    "_# #@   #_"
-    "_#   #  #_"
-    "_# $ $  #_"
-    "_#  #   #_"
-    "_########_"
-    "__________",
-    "__________"
-    "_########_"
-    "_# $+$ .#_"
-    "_# ##  .#_"
-    "_#    #$#_"
-    "_#      #_"
-    "_########_"
-    "__________",
-    "_########_"
-    "_#      #_"
-    "_# $# $ #_"
-    "_# .  #.#_"
-    "_#@#    #_"
-    "_# $   .#_"
-    "_########_"
-    "__________",
-    "__________"
-    "_#######__"
-    "_#     #__"
-    "_# #.$ #__"
-    "_# $ # #__"
-    "_#@   .#__"
-    "_#######__"
-    "__________",
-    "_#######__"
-    "_#     #__"
-    "_# $#  #__"
-    "_#  @$ #__"
-    "_# #.  #__"
-    "_#.    #__"
-    "_#######__"
-    "__________",
-    "_########_"
-    "_#   .  #_"
-    "_# # $* #_"
-    "_#   #. #_"
-    "_# $    #_"
-    "_#@ #   #_"
-    "_########_"
-    "__________",
-    "_########_"
-    "_#     @#_"
-    "_#.#. $ #_"
-    "_#   #  #_"
-    "_# $ $  #_"
-    "_#  #.  #_"
-    "_########_"
-    "__________",
+    "########"
+    "#      #"
+    "#  .   #"
+    "#      #"
+    "#  $   #"
+    "#  @   #"
+    "#      #"
+    "########",
+    "########"
+    "#      #"
+    "# .#   #"
+    "# $    #"
+    "#  ##  #"
+    "#    @ #"
+    "#      #"
+    "########",
+    "########"
+    "#@  # .#"
+    "# #    #"
+    "# #$ # #"
+    "#   #  #"
+    "###   $#"
+    "#  .#  #"
+    "########",
+    "########"
+    "#  #   #"
+    "#  #.  #"
+    "# $    #"
+    "# @##  #"
+    "#   $  #"
+    "# .    #"
+    "########",
+    "########"
+    "# $   .#"
+    "# ## # #"
+    "#      #"
+    "#  ##  #"
+    "# $    #"
+    "#    @.#"
+    "########",
+    "########"
+    "#  #   #"
+    "#@ #$  #"
+    "#    # #"
+    "# #  $.#"
+    "#  . # #"
+    "# ##   #"
+    "########",
+    "########"
+    "#      #"
+    "#.###  #"
+    "#  $ #$#"
+    "#  $  .#"
+    "## #   #"
+    "#@  .  #"
+    "########",
+    "########"
+    "#  @#  #"
+    "# #    #"
+    "#   # .#"
+    "# $$  ##"
+    "# #    #"
+    "# $ .. #"
+    "########",
 };
 
 /* 仅 UI 任务持有；棋盘位标志与撤销环独立，撤销不会丢失目标格。 */
@@ -478,7 +382,7 @@ static void sokoban_stat(int16_t y, char prefix, uint32_t value)
 
     if (value > 99999u) snprintf(text, sizeof(text), "%c:99999+", prefix);
     else snprintf(text, sizeof(text), "%c:%lu", prefix, (unsigned long)value);
-    lcd_draw_utf8_string(80, y, text);
+    lcd_draw_utf8_string(71, y, text);
 }
 
 static void sokoban_draw_board(void)
@@ -499,8 +403,8 @@ static void sokoban_draw_board(void)
             if (cell & SOKOBAN_GOAL)
                 lcd_fill_box((int16_t)(x + 2), (int16_t)(y + 2), (int16_t)(x + 5), (int16_t)(y + 5));
             else {
-                lcd_draw_pixl((int16_t)(x + 2), (int16_t)(y + 2));
-                lcd_draw_pixl((int16_t)(x + 5), (int16_t)(y + 5));
+                lcd_draw_line(x + 2, y + 2, x + 5, y + 5);
+                lcd_draw_line(x + 2, y + 5, x + 5, y + 2);
             }
         } else if (cell & SOKOBAN_GOAL) {
             lcd_draw_box((int16_t)(x + 3), (int16_t)(y + 3), (int16_t)(x + 4), (int16_t)(y + 4));
@@ -512,14 +416,15 @@ static void sokoban_draw_board(void)
             lcd_draw_pixl((int16_t)(x + 5), (int16_t)(y + 6));
         }
     }
-    snprintf(text, sizeof(text), "L%02u/20", (unsigned)(s_sokoban->level + 1u));
-    lcd_draw_utf8_string(82, 0, text);
+    lcd_draw_line(67, 0, 67, SCREEN_HIGH - 1);
+    snprintf(text, sizeof(text), "L%02u/%02u", (unsigned)(s_sokoban->level + 1u), (unsigned)APP_SOKOBAN_LEVELS);
+    lcd_draw_utf8_string(71, 0, text);
     sokoban_stat(13, 'M', s_sokoban->moves);
     sokoban_stat(26, 'B', s_sokoban->best[s_sokoban->level]);
     if (s_sokoban->state == SOKOBAN_REVIEW)
-        lcd_draw_utf8_string(82, 39, wegui.setting.language == zh_CN ? "完成" : "WIN");
+        lcd_draw_utf8_string(71, 39, wegui.setting.language == zh_CN ? "完成" : "WIN");
     else sokoban_stat(39, 'U', s_sokoban->undo_count);
-    lcd_draw_utf8_string(82, 52, s_sokoban->state == SOKOBAN_REVIEW ?
+    lcd_draw_utf8_string(71, 52, s_sokoban->state == SOKOBAN_REVIEW ?
                          (wegui.setting.language == zh_CN ? "中键" : "OK:Menu") :
                          (wegui.setting.language == zh_CN ? "中撤销" : "OK:Undo"));
 }
@@ -554,9 +459,9 @@ uint8_t app_sokoban_ui_refresh(uint8_t frames, uint16_t time_count)
         uint8_t completed = 0u;
 
         for (uint8_t i = 0u; i < APP_SOKOBAN_LEVELS; i++) if (s_sokoban->best[i]) completed++;
-        snprintf(text, sizeof(text), chinese ? "关卡 %02u/20" : "Level %02u/20", (unsigned)(s_sokoban->level + 1u));
+        snprintf(text, sizeof(text), chinese ? "关卡 %02u/%02u" : "Level %02u/%02u", (unsigned)(s_sokoban->level + 1u), (unsigned)APP_SOKOBAN_LEVELS);
         sokoban_center(0, text);
-        snprintf(text, sizeof(text), chinese ? "完成 %u/20" : "Solved %u/20", (unsigned)completed);
+        snprintf(text, sizeof(text), chinese ? "完成 %u/%u" : "Solved %u/%u", (unsigned)completed, (unsigned)APP_SOKOBAN_LEVELS);
         sokoban_center(14, text);
         if (s_sokoban->record_error != ERR_OK) sokoban_center(28, chinese ? "记录不可用" : "Record unavailable");
         else if (!s_sokoban->best[s_sokoban->level]) sokoban_center(28, chinese ? "尚未完成" : "Not solved");
@@ -586,11 +491,12 @@ uint8_t app_sokoban_ui_refresh(uint8_t frames, uint16_t time_count)
         sokoban_choices(chinese ? "重开" : "Retry", s_sokoban->level + 1u < APP_SOKOBAN_LEVELS ?
                         (chinese ? "下关" : "Next") : (chinese ? "选关" : "Levels"), chinese ? "退出" : "Exit");
         break;
-    default:
-        sokoban_center(4, chinese ? "游戏菜单" : "Game menu");
-        sokoban_center(22, chinese ? "长按返回游戏" : "Hold: back to game");
-        sokoban_choices(chinese ? "重开" : "Retry", chinese ? "选关" : "Levels", chinese ? "退出" : "Exit");
+    case SOKOBAN_ACTIONS: {
+        char *choices[] = {chinese ? "重开" : "Retry", chinese ? "选关" : "Level", chinese ? "退出" : "Exit"};
+        sokoban_draw_board();
+        app_ui_draw_game_panel(chinese ? "已暂停" : "Paused", choices, 3u, s_sokoban->focus);
         break;
+    }
     }
     return 1u;
 }

@@ -607,10 +607,14 @@ static void tetris_draw_frame(void)
         tetris_board();
         break;
     case TETRIS_ACTIONS:
-        tetris_center(12, chinese ? "游戏暂停" : "Paused");
-        tetris_choices(60, chinese ? "重开" : "New", chinese ? "退出" : "Exit");
-        tetris_center(94, chinese ? "中键确认" : "OK:Select");
-        tetris_center(110, chinese ? "长按返回" : "Hold:Back");
+        tetris_board();
+        lcd_set_driver_mode(write_0);
+        tetris_fill(1, 37, 62, 94);
+        lcd_set_driver_mode(write_1);
+        tetris_box(1, 37, 62, 94);
+        tetris_center(40, chinese ? "已暂停" : "Paused");
+        tetris_choices(54, chinese ? "重开" : "New", chinese ? "退出" : "Exit");
+        tetris_center(78, chinese ? "确认" : "Confirm");
         break;
     case TETRIS_RESULT:
         tetris_center(6, s_tetris->new_record ? (chinese ? "新纪录!" : "New best!") :

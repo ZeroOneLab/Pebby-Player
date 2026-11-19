@@ -9,7 +9,7 @@
 
 #include "wegui_4key_port.h"
 
-#define APP_SOKOBAN_LEVELS 20u
+#define APP_SOKOBAN_LEVELS 8u
 
 /**
  * @brief   读取进度并开始上次选择的关卡，不控制音频

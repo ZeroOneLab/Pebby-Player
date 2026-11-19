@@ -11,6 +11,11 @@
 
 #include <stdint.h>
 
+/** @brief Stop 模式下临时启用现有五个按键的 EXTI 唤醒。 */
+uint32_t bsp_gpio_key_wake_begin(void);
+uint8_t bsp_gpio_keys_pressed(void);
+uint8_t bsp_gpio_key_wake_end(uint32_t lines);
+
 /**
  * @brief   按逻辑序号初始化 GPIO（时钟 + 模式，按配置表）
  * @param   [in] idx: 逻辑引脚序号（board_config.h 的 BOARD_xxx_GPIO_IDX）

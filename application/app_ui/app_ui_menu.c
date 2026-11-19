@@ -7,6 +7,7 @@
 #include "app_ui_tetris.h"
 #include "app_ui_sokoban.h"
 #include "app_ui_2048.h"
+#include "app_ui_breakout.h"
 #include "app_ui_ebook.h"
 #include "app_ui_storage.h"
 #include "app_ui_system.h"
@@ -36,7 +37,7 @@ menu_t m_main = {
 menu_t m_ebook = {
     .fatherMenu = &m_main,
     .subMenu = &m_ebook_browse,
-    .nextMenu = &m_sys_display,
+    .nextMenu = &m_storage,
     .titel = { .str_zh_CN = "电子书", .str_en_US = "E-books" },
     .discribe = {
 #if APP_PLAYER_EN
@@ -313,9 +314,23 @@ menu_t m_game_sokoban_clear = {
 menu_t m_game_2048 = {
     .fatherMenu = &m_games,
     .subMenu = &m_game_2048_play,
+    .nextMenu = &m_game_breakout,
     .titel = { .str_zh_CN = "2048", .str_en_US = "2048" },
     .discribe = { .str_zh_CN = "4.2048", .str_en_US = "4.2048" },
     .menuType = mList,
+};
+
+menu_t m_game_breakout = {
+    .fatherMenu = &m_games,
+    .titel = { .str_zh_CN = "打砖块", .str_en_US = "Breakout" },
+    .discribe = { .str_zh_CN = "5.打砖块", .str_en_US = "5.Breakout" },
+    .menuType = mPorgram,
+    .menuPar.mPorgram_Par = {
+        .begin_fun = app_breakout_ui_begin,
+        .loop_fun = app_breakout_ui_loop,
+        .quit_fun = app_breakout_ui_quit,
+        .refresh_fun = app_breakout_ui_refresh,
+    },
 };
 
 menu_t m_game_2048_play = {
@@ -430,11 +445,23 @@ menu_t m_clock_stopwatch = {
 
 menu_t m_clock_countdown = {
     .fatherMenu = &m_clock,
+    .nextMenu = &m_clock_alarm,
     .discribe = { .str_zh_CN = "4.倒计时", .str_en_US = "4.Countdown" },
     .menuType = mPorgram,
     .menuPar.mPorgram_Par = {
         .begin_fun = app_clock_tools_begin,
         .refresh_fun = app_clock_tools_refresh,
+    },
+};
+
+menu_t m_clock_alarm = {
+    .fatherMenu = &m_clock,
+    .titel = { .str_zh_CN = "闹钟", .str_en_US = "Alarm" },
+    .discribe = { .str_zh_CN = "5.闹钟", .str_en_US = "5.Alarm" },
+    .menuType = mPorgram,
+    .menuPar.mPorgram_Par = {
+        .begin_fun = app_clock_alarm_begin,
+        .refresh_fun = app_clock_alarm_refresh,
     },
 };
 
@@ -941,6 +968,9 @@ struct menu_t m_music_timer_remaining = {
 
 menu_t m_music_timer_finish = {
     .fatherMenu = &m_music_timer,
+#if APP_POWER_EN && APP_IDLE_LOW_POWER_EN
+    .nextMenu = &m_music_timer_sleep,
+#endif
     .titel =
         {
             .str_zh_CN = "到时播完本曲",
@@ -958,6 +988,19 @@ menu_t m_music_timer_finish = {
             .Change_Value = app_player_ui_finish_track_change,
         },
 };
+
+#if APP_POWER_EN && APP_IDLE_LOW_POWER_EN
+menu_t m_music_timer_sleep = {
+    .fatherMenu = &m_music_timer,
+    .titel = { .str_zh_CN = "到时后休眠", .str_en_US = "Sleep After" },
+    .discribe = { .str_zh_CN = "3.到时后休眠", .str_en_US = "3.Sleep After" },
+    .menuType = wCheckBox,
+    .menuPar.wCheckBox_Par = {
+        .pstr = &g_app_screen_timer_sleep,
+        .Change_Value = app_ui_screen_save_timer_sleep,
+    },
+};
+#endif
 
 menu_t m_music_volume = {
     .fatherMenu = &m_music_settings,
@@ -1268,9 +1311,9 @@ struct menu_t m_music_play = {
 /* 显示 */
 
 menu_t m_sys_display = {
-    .fatherMenu = &m_main,
+    .fatherMenu = &m_system,
     .subMenu = &m_sys_brightness,
-    .nextMenu = &m_storage,
+    .nextMenu = &m_sys_language,
     .titel =
         {
             .str_zh_CN = "显示",
@@ -1278,13 +1321,8 @@ menu_t m_sys_display = {
         },
     .discribe =
         {
-#if APP_PLAYER_EN
-            .str_zh_CN = "5.显示",
-            .str_en_US = "5.Display",
-#else
-            .str_zh_CN = "4.显示",
-            .str_en_US = "4.Display",
-#endif
+            .str_zh_CN = "显示",
+            .str_en_US = "Display",
         },
     .menuType = mList, // 菜单类型
 };
@@ -1547,11 +1585,11 @@ menu_t m_storage = {
     .discribe =
         {
 #if APP_PLAYER_EN
-            .str_zh_CN = "6.SD卡",
-            .str_en_US = "6.SD Card",
-#else
             .str_zh_CN = "5.SD卡",
             .str_en_US = "5.SD Card",
+#else
+            .str_zh_CN = "4.SD卡",
+            .str_en_US = "4.SD Card",
 #endif
         },
     .menuType = mList, // 菜单类型
@@ -1644,13 +1682,13 @@ menu_t m_storage_sd_free = {
 menu_t m_usb = {
     .fatherMenu = &m_main,
     .subMenu = &m_storage_sd_reader,
-    .nextMenu = &m_sys_language,
+    .nextMenu = &m_system,
     .titel = { .str_zh_CN = "USB功能", .str_en_US = "USB" },
     .discribe = {
 #if APP_PLAYER_EN
-        .str_zh_CN = "7.USB功能", .str_en_US = "7.USB",
-#else
         .str_zh_CN = "6.USB功能", .str_en_US = "6.USB",
+#else
+        .str_zh_CN = "5.USB功能", .str_en_US = "5.USB",
 #endif
     },
     .menuType = mList,
@@ -1699,9 +1737,13 @@ menu_t m_usb_cdc = {
 /* 语言 */
 
 menu_t m_sys_language = {
-    .fatherMenu = &m_main,
+    .fatherMenu = &m_system,
     .subMenu = &m_sys_language_zh,
-    .nextMenu = &m_system,
+#if APP_POWER_EN && APP_IDLE_LOW_POWER_EN
+    .nextMenu = &m_sys_auto_sleep,
+#else
+    .nextMenu = &m_sys_menu_loop,
+#endif
     .titel =
         {
             .str_zh_CN = "语言/Language",
@@ -1709,17 +1751,31 @@ menu_t m_sys_language = {
         },
     .discribe =
         {
-#if APP_PLAYER_EN
-            .str_zh_CN = "8.语言/Language",
-            .str_en_US = "8.Language",
-#else
-            .str_zh_CN = "7.语言/Language",
-            .str_en_US = "7.Language",
-#endif
+            .str_zh_CN = "语言/Language",
+            .str_en_US = "Language",
         },
     .menuType = mList, // 菜单类型
     .menuPar.mList_Par = { .begin_fun = app_sys_language_begin },
 };
+
+#if APP_POWER_EN && APP_IDLE_LOW_POWER_EN
+menu_t m_sys_auto_sleep = {
+    .fatherMenu = &m_system,
+    .nextMenu = &m_sys_menu_loop,
+    .titel = { .str_zh_CN = "自动休眠", .str_en_US = "Auto Sleep" },
+    .discribe = { .str_zh_CN = "自动休眠", .str_en_US = "Auto Sleep" },
+    .menuType = wSlider,
+    .menuPar.wSliderTip_Par = {
+        .min = 0,
+        .max = APP_UI_SCREEN_OFF_MAX_MINUTES,
+        .step = 1,
+        .pvalue = &g_app_screen_sleep_minutes,
+        .Push_tip_func = app_ui_screen_edit_sleep,
+        .End_tip_func = app_ui_screen_save_sleep,
+        .tip_string = { .str_zh_CN = "分钟(0关闭)", .str_en_US = "Min (0=off)" },
+    },
+};
+#endif
 
 menu_t m_sys_language_zh = {
     .fatherMenu = &m_sys_language, // 父菜单
@@ -1753,25 +1809,25 @@ menu_t m_sys_language_en = {
     },
 };
 
-/* 其他 */
+/* 系统设置 */
 
 menu_t m_system = {
     .fatherMenu = &m_main,
-    .subMenu = &m_sys_about,
+    .subMenu = &m_sys_display,
     .nextMenu = &m_sys_reboot,
     .titel =
         {
-            .str_zh_CN = "其他",
-            .str_en_US = "Other",
+            .str_zh_CN = "系统设置",
+            .str_en_US = "System Settings",
         },
     .discribe =
         {
 #if APP_PLAYER_EN
-            .str_zh_CN = "9.其他",
-            .str_en_US = "9.Other",
+            .str_zh_CN = "7.系统设置",
+            .str_en_US = "7.Settings",
 #else
-            .str_zh_CN = "8.其他",
-            .str_en_US = "8.Other",
+            .str_zh_CN = "6.系统设置",
+            .str_en_US = "6.Settings",
 #endif
         },
     .menuType = mList, // 菜单类型
@@ -1780,16 +1836,16 @@ menu_t m_system = {
 menu_t m_sys_about = {
     .fatherMenu = &m_system,
     .subMenu = &m_sys_about_model,
-    .nextMenu = &m_sys_menu_loop,
+    .nextMenu = &m_sys_factory_reset,
     .titel =
         {
-            .str_zh_CN = "关于",
-            .str_en_US = "About",
+            .str_zh_CN = "设备信息",
+            .str_en_US = "Device Info",
         },
     .discribe =
         {
-            .str_zh_CN = "1.关于",
-            .str_en_US = "1.About",
+            .str_zh_CN = "设备信息",
+            .str_en_US = "Device Info",
         },
     .menuType = mList, // 菜单类型
 };
@@ -1859,6 +1915,7 @@ menu_t m_sys_about_author = {
 };
 
 menu_t m_sys_about_project = {
+    .nextMenu = &m_sys_about_temp,
     .fatherMenu = &m_sys_about,
     .titel = { .str_zh_CN = "项目地址", .str_en_US = "Project URL" },
     .discribe = { .str_zh_CN = "4.项目地址", .str_en_US = "4.Project URL" },
@@ -1868,9 +1925,9 @@ menu_t m_sys_about_project = {
 
 menu_t m_sys_menu_loop = {
     .fatherMenu = &m_system,
-    .nextMenu = &m_sys_about_temp,
+    .nextMenu = &m_sys_about,
     .titel = { .str_zh_CN = "菜单循环", .str_en_US = "Menu Loop" },
-    .discribe = { .str_zh_CN = "2.菜单循环", .str_en_US = "2.Menu Loop" },
+    .discribe = { .str_zh_CN = "菜单循环", .str_en_US = "Menu Loop" },
     .menuType = wCheckBox,
     .menuPar.wCheckBox_Par = {
         .pstr = &wegui.setting.menu_loop_en,
@@ -1879,7 +1936,7 @@ menu_t m_sys_menu_loop = {
 };
 
 menu_t m_sys_about_temp = {
-    .fatherMenu = &m_system,
+    .fatherMenu = &m_sys_about,
     .nextMenu = &m_sys_battery,
     .titel =
         {
@@ -1888,8 +1945,8 @@ menu_t m_sys_about_temp = {
         },
     .discribe =
         {
-            .str_zh_CN = "3.芯片温度",
-            .str_en_US = "3.Chip Temp",
+            .str_zh_CN = "5.芯片温度",
+            .str_en_US = "5.Chip Temp",
         },
     .menuType = wMessage, // 菜单类型
     .menuPar.wMessage_Par =
@@ -1905,10 +1962,10 @@ menu_t m_sys_about_temp = {
 };
 
 menu_t m_sys_battery = {
-    .fatherMenu = &m_system,
+    .fatherMenu = &m_sys_about,
     .nextMenu = &m_sys_voltage,
     .titel = { .str_zh_CN = "电池电量", .str_en_US = "Battery Level" },
-    .discribe = { .str_zh_CN = "4.电池电量", .str_en_US = "4.Battery Level" },
+    .discribe = { .str_zh_CN = "6.电池电量", .str_en_US = "6.Battery Level" },
     .menuType = wMessage,
     .menuPar.wMessage_Par = {
         .Press_func = app_sys_show_battery,
@@ -1917,10 +1974,10 @@ menu_t m_sys_battery = {
 };
 
 menu_t m_sys_voltage = {
-    .fatherMenu = &m_system,
+    .fatherMenu = &m_sys_about,
     .nextMenu = &m_sys_debug_win,
     .titel = { .str_zh_CN = "电池电压", .str_en_US = "Battery Voltage" },
-    .discribe = { .str_zh_CN = "5.电池电压", .str_en_US = "5.Voltage" },
+    .discribe = { .str_zh_CN = "7.电池电压", .str_en_US = "7.Voltage" },
     .menuType = wMessage,
     .menuPar.wMessage_Par = {
         .Press_func = app_sys_show_voltage,
@@ -1929,8 +1986,7 @@ menu_t m_sys_voltage = {
 };
 
 menu_t m_sys_debug_win = {
-    .fatherMenu = &m_system,
-    .nextMenu = &m_sys_factory_reset,
+    .fatherMenu = &m_sys_about,
     .titel =
         {
             .str_zh_CN = "性能显示",
@@ -1938,8 +1994,8 @@ menu_t m_sys_debug_win = {
         },
     .discribe =
         {
-            .str_zh_CN = "6.性能显示",
-            .str_en_US = "6.Performance",
+            .str_zh_CN = "8.性能显示",
+            .str_en_US = "8.Performance",
         },
     .menuType = wCheckBox, // 菜单类型
     .menuPar.wCheckBox_Par =
@@ -1959,8 +2015,8 @@ menu_t m_sys_factory_reset = {
         },
     .discribe =
         {
-            .str_zh_CN = "7.恢复出厂设置",
-            .str_en_US = "7.Factory Reset",
+            .str_zh_CN = "恢复出厂设置",
+            .str_en_US = "Factory Reset",
         },
     .menuType = mList,
 };
@@ -1997,11 +2053,11 @@ menu_t m_sys_reboot = {
     .discribe =
         {
 #if APP_PLAYER_EN
-            .str_zh_CN = "10.重启",
-            .str_en_US = "10.Reboot",
+            .str_zh_CN = "8.重启",
+            .str_en_US = "8.Reboot",
 #else
-            .str_zh_CN = "9.重启",
-            .str_en_US = "9.Reboot",
+            .str_zh_CN = "7.重启",
+            .str_en_US = "7.Reboot",
 #endif
         },
     .menuType = mList,

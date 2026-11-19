@@ -51,6 +51,24 @@ static fs_vol_entry_t s_vols[FS_VOL_MAX];
 static uint8_t        s_vol_cnt;
 static os_mutex_handle_t s_mutex;  /* 卷表互斥锁（递归）：保护注册/注销/任务遍历 */
 
+int fs_vol_svc_hold_idle(void)
+{
+    int rc;
+
+    if (!s_mutex) return ERR_NOT_READY;
+    rc = os_svc_mutex_lock_recursive(s_mutex, OS_NO_WAIT);
+    if (rc != ERR_OK) return rc;
+    rc = fs_svc_hold_idle();
+    if (rc != ERR_OK) (void)os_svc_mutex_unlock_recursive(s_mutex);
+    return rc;
+}
+
+void fs_vol_svc_release_idle(void)
+{
+    fs_svc_release_idle();
+    (void)os_svc_mutex_unlock_recursive(s_mutex);
+}
+
 /* ================================================================
  *  内部辅助
  * ================================================================ */

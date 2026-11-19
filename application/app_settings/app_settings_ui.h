@@ -33,6 +33,9 @@ typedef enum {
     APP_SETTING_WAKE_PLAYER,       /**< 最终播放失败亮屏 */
     APP_SETTING_WAKE_SD,           /**< SD 卡插拔亮屏 */
     APP_SETTING_MANUAL_GUARD,      /**< 手动熄屏后长按中键唤醒 */
+    APP_SETTING_ALARM,              /**< 每日闹钟时间与启用状态 */
+    APP_SETTING_AUTO_SLEEP,         /**< 电池空闲进入 Stop 的分钟数 */
+    APP_SETTING_TIMER_SLEEP,        /**< 定时停止后进入 Stop */
     APP_SETTING_COUNT,             /**< 参数项数量（哨兵，勿作为 ID 使用） */
 } app_setting_id_t;
 

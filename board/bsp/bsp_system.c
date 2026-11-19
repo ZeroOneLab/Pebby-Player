@@ -14,6 +14,9 @@
 #include "error_code.h"
 #include "stm32f4xx_hal.h"
 #include "bsp_uart.h"
+#include "bsp_clock.h"
+#include "bsp_gpio.h"
+#include "bsp_rtc.h"
 
 #include "FreeRTOS.h"
 #include "task.h"
@@ -146,6 +149,49 @@ static uint32_t s_boot_ms;
 static volatile uint8_t s_tick_ready;
 static volatile uint8_t s_os_tick_active;
 static volatile uint32_t s_os_tick_offset;
+
+int bsp_system_stop(uint16_t max_ms, uint8_t *key_wake)
+{
+    static uint8_t fraction;
+    uint32_t systick, lines, elapsed;
+    uint16_t before, after;
+    uint8_t pressed;
+    int rc;
+
+    if (!key_wake || max_ms < 20u || max_ms > 2000u) return ERR_PARAM;
+    if (!s_os_tick_active || __get_IPSR() || __get_PRIMASK() || __get_BASEPRI()) return ERR_NOT_READY;
+    rc = bsp_rtc_set_wake_timer(max_ms);
+    if (rc != ERR_OK) return rc;
+    __disable_irq();
+    /* 感测任务正在用 ADC，或者内核有未分派的调度/时基事件时稍后重试。 */
+    if ((ADC1->CR2 & ADC_CR2_ADON) || (FLASH->SR & FLASH_SR_BSY) ||
+        (SCB->ICSR & (SCB_ICSR_PENDSTSET_Msk | SCB_ICSR_PENDSVSET_Msk))) {
+        __enable_irq();
+        bsp_rtc_clear_wake_timer();
+        return ERR_BUSY;
+    }
+    lines = bsp_gpio_key_wake_begin();
+    systick = SysTick->CTRL;
+    SysTick->CTRL = systick & ~SysTick_CTRL_ENABLE_Msk;
+    before = bsp_rtc_cycle_stamp();
+    pressed = bsp_gpio_keys_pressed();
+    if (!pressed) {
+        __DSB();
+        HAL_PWR_EnterSTOPMode(PWR_LOWPOWERREGULATOR_ON, PWR_STOPENTRY_WFI);
+        if (bsp_clock_resume_from_stop() != ERR_OK) bsp_system_reset();
+    }
+    pressed |= bsp_gpio_key_wake_end(lines);
+    after = bsp_rtc_cycle_stamp();
+    elapsed = ((uint32_t)after + 15360u - before) % 15360u;
+    elapsed = elapsed * 1000u + fraction;
+    fraction = (uint8_t)(elapsed % 256u);
+    if (elapsed >= 256u) (void)xTaskCatchUpTicks((TickType_t)(elapsed / 256u));
+    SysTick->CTRL = systick;
+    __enable_irq();
+    bsp_rtc_clear_wake_timer();
+    *key_wake = pressed;
+    return ERR_OK;
+}
 
 /* 每次采样间隔必须小于 CYCCNT 一圈；84MHz 下约 51.13 秒。 */
 static uint64_t time_sample_cycles(void)

@@ -36,6 +36,9 @@ int app_usb_reader_set(uint8_t enabled);
  */
 int app_usb_reader_get(uint8_t *enabled);
 
+/** @brief USB 控制器仍在运行时返回非零，用于 Stop 门禁。 */
+uint8_t app_usb_is_active(void);
+
 /**
  * @brief   UI 任务周期处理读卡器枚举和主机弹出；无 UI 构建由主任务处理
  * @param   无

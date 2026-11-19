@@ -658,6 +658,11 @@
               <FilePath>..\..\application\app_ui\app_ui_sokoban.c</FilePath>
             </File>
             <File>
+              <FileName>app_ui_breakout.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\application\app_ui\app_ui_breakout.c</FilePath>
+            </File>
+            <File>
               <FileName>app_ui_2048.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\..\application\app_ui\app_ui_2048.c</FilePath>

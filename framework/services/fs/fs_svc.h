@@ -299,6 +299,10 @@ int fs_svc_sync(uint8_t fd);
  */
 int fs_svc_delete(const char *path);
 
+/* 卷服务进入 Stop 前独占 FatFs，持锁时不能调用文件接口。 */
+int fs_svc_hold_idle(void);
+void fs_svc_release_idle(void);
+
 /**
  * @brief   重命名/移动文件
  * @param   [in] old_path: 旧路径

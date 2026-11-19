@@ -275,9 +275,17 @@ enum {
     PLAYER_LEAVE_LIST,
     PLAYER_LEAVE_STOP,
     PLAYER_LEAVE_SCREEN_OFF,
+    PLAYER_LEAVE_MODE,
+    PLAYER_LEAVE_SCOPE,
+    PLAYER_LEAVE_TIMER,
+    PLAYER_LEAVE_LYRIC,
+    PLAYER_LEAVE_EDIT_MODE,
+    PLAYER_LEAVE_EDIT_SCOPE,
     PLAYER_LEAVE_STOPPING
 };
 static uint8_t s_leave;
+static uint8_t s_quick_choice;
+static uint32_t s_quick_timer_poll;
 
 #define PLAYER_UI_DOUBLE_CLICK_MS 300u
 
@@ -324,6 +332,7 @@ int16_t g_app_player_timer_minutes;
 uint8_t g_app_player_finish_track;
 static int16_t s_timer_edit_initial; /**< 打开滑条时的剩余时间 */
 static uint8_t s_timer_edit_changed; /**< 用户实际操作过滑条 */
+static uint8_t s_timer_expired;
 
 static void player_settings_error(const char *operation, int rc)
 {
@@ -657,6 +666,7 @@ void app_player_ui_timer_begin(void)
 
     g_app_player_timer_minutes = (int16_t)timer.minutes;
     g_app_player_finish_track = timer.finish_track;
+    s_timer_expired = timer.expired;
     m_music_timer_remaining.discribe.str_zh_CN = timer.expired ?
         (timer.finish_track ? "1.播完本曲" : "1.已到时") : "1.剩余分钟";
     m_music_timer_remaining.discribe.str_en_US = timer.expired ?
@@ -1655,6 +1665,7 @@ static void player_center_update(uint32_t now)
 void app_player_ui_play_loop(void)
 {
     app_player_media_t media;
+    uint32_t now = os_svc_get_tick_ms();
     uint32_t track_id = s_view.track_id;
     uint8_t display_flags = s_view.display_flags;
     uint8_t lyric_meta_ready = s_view.meta.title[0] && s_view.meta.artist[0];
@@ -1666,7 +1677,12 @@ void app_player_ui_play_loop(void)
     }
     app_player_get_snapshot(&s_view);
     if (s_view.track_id != track_id) s_center_pending = 0u;
-    player_center_update(os_svc_get_tick_ms());
+    player_center_update(now);
+    if (s_leave >= PLAYER_LEAVE_LIST && s_leave <= PLAYER_LEAVE_LYRIC &&
+        wegui.tip.state == FREE && now - s_quick_timer_poll >= 1000u) {
+        s_quick_timer_poll = now;
+        app_player_ui_timer_begin();
+    }
     if (s_favorite_track_id != s_view.track_id) {
         PLAYER_PERF_START();
         s_favorite_selected = 0u;
@@ -1997,28 +2013,64 @@ static void player_draw_mode_icon(int16_t x, int16_t y, app_player_mode_t mode,
         lcd_draw_bitmap((int16_t)(x + 10), (int16_t)(y + 9), 2, 2, s_scope_badge);
 }
 
-/* 使用片内字形绘制选择层，不依赖歌曲文本缓存或外置字库。 */
+static char *const s_quick_modes[2][APP_PLAYER_MODE_COUNT] = {
+    {"Loop dir", "Sequence", "Loop one", "Random"},
+    {"目录循环", "顺序播放", "单曲循环", "随机播放"},
+};
+static char *const s_quick_scopes[2][APP_PLAYER_SCOPE_COUNT] = {
+    {"Folder", "All files"}, {"当前目录", "全部歌曲"},
+};
+
 static void player_draw_leave(void)
 {
-    uint8_t chinese = wegui.setting.language == zh_CN;
-    lcd_clear_gram();
-    lcd_set_driver_mode(write_1);
-    app_ui_draw_options_hint();
-    char *labels[] = {
-        chinese ? "返回列表" : "Back to list",
-        chinese ? "停止播放" : "Stop playback",
-        chinese ? "立即熄屏" : "Screen Off",
+    static char *const labels[2][PLAYER_LEAVE_LYRIC] = {
+        {"Back to list", "Stop playback", "Screen Off", "Play mode", "Scope", "Stop timer", "Lyrics"},
+        {"返回列表", "停止播放", "立即熄屏", "播放模式", "播放范围", "定时停止", "歌词"},
     };
-    for (uint8_t row = 0u; row < 3u; row++) {
-        int16_t y = (int16_t)(17u + 15u * row);
+    uint8_t chinese = wegui.setting.language == zh_CN;
+    uint8_t first;
 
-        if (s_leave == PLAYER_LEAVE_LIST + row) {
-            lcd_fill_box(0, y, SCREEN_WIDTH - 1, y + 11);
-            lcd_set_driver_mode(write_0);
-        }
-        app_ui_draw_centered_text(y, labels[row]);
-        lcd_set_driver_mode(write_1);
+    lcd_clear_gram();
+    if (s_leave == PLAYER_LEAVE_EDIT_MODE || s_leave == PLAYER_LEAVE_EDIT_SCOPE) {
+        uint8_t mode = s_leave == PLAYER_LEAVE_EDIT_MODE;
+        char *const *choices = mode ? s_quick_modes[chinese] : s_quick_scopes[chinese];
+        uint8_t count = mode ? APP_PLAYER_MODE_COUNT : APP_PLAYER_SCOPE_COUNT;
+        char *title = labels[chinese][(mode ? PLAYER_LEAVE_MODE : PLAYER_LEAVE_SCOPE) - 1u];
+
+        app_ui_draw_text_row(0, chinese ? "<返回" : "<Back", title, chinese ? "确定>" : "OK>");
+        lcd_draw_line(0, 12, SCREEN_WIDTH - 1, 12);
+        for (uint8_t i = 0u; i < count; i++)
+            app_ui_draw_option_row(i, choices[i], NULL, s_quick_choice == i);
+        return;
     }
+
+    app_ui_draw_text_row(0, chinese ? "<返回" : "<Back", chinese ? "播放选项" : "Options",
+                         chinese ? "确定>" : "OK>");
+    lcd_draw_line(0, 12, SCREEN_WIDTH - 1, 12);
+    first = s_leave > 4u ? (uint8_t)(s_leave - 3u) : PLAYER_LEAVE_LIST;
+    for (uint8_t row = 0u; row < 4u && first + row <= PLAYER_LEAVE_LYRIC; row++) {
+        uint8_t item = first + row;
+        char timer_text[12];
+        char *value = NULL;
+
+        if (item == PLAYER_LEAVE_MODE && (unsigned)s_view.mode < APP_PLAYER_MODE_COUNT)
+            value = s_quick_modes[chinese][s_view.mode];
+        else if (item == PLAYER_LEAVE_SCOPE && (unsigned)s_view.scope < APP_PLAYER_SCOPE_COUNT)
+            value = s_quick_scopes[chinese][s_view.scope];
+        else if (item == PLAYER_LEAVE_TIMER) {
+            if (g_app_player_timer_minutes > 0) {
+                snprintf(timer_text, sizeof(timer_text), chinese ? "%d分" : "%d min", (int)g_app_player_timer_minutes);
+                value = timer_text;
+            } else if (s_timer_expired) {
+                value = g_app_player_finish_track ? (chinese ? "播完本曲" : "Finishing") :
+                                                    (chinese ? "已到时" : "Expired");
+            } else value = chinese ? "关" : "Off";
+        } else if (item == PLAYER_LEAVE_LYRIC)
+            value = s_view.display_flags & APP_PLAYER_DISPLAY_LYRIC ?
+                (chinese ? "开" : "On") : (chinese ? "关" : "Off");
+        app_ui_draw_option_row(row, labels[chinese][item - 1u], value, item == s_leave);
+    }
+    app_ui_draw_list_scrollbar(first - 1u, PLAYER_LEAVE_LYRIC, 4u);
 }
 
 /* 绘制只使用当前快照，不阻塞、不访问播放文件 */
@@ -2032,7 +2084,7 @@ uint8_t app_player_ui_play_refresh(uint8_t frames, uint16_t time_count)
     UNUSED(frames);
     UNUSED(time_count);
     if (!app_ui_screen_is_on()) return 0u;
-    if (s_leave >= PLAYER_LEAVE_LIST && s_leave <= PLAYER_LEAVE_SCREEN_OFF) {
+    if (s_leave >= PLAYER_LEAVE_LIST && s_leave < PLAYER_LEAVE_STOPPING) {
         player_draw_leave();
         return 1u;
     }
@@ -2157,8 +2209,29 @@ static void player_leave_key(uint8_t key, Key_return_t event)
     int rc;
 
     if (s_leave == PLAYER_LEAVE_STOPPING || event != start_short_press) return;
+    if (s_leave == PLAYER_LEAVE_EDIT_MODE || s_leave == PLAYER_LEAVE_EDIT_SCOPE) {
+        uint8_t mode = s_leave == PLAYER_LEAVE_EDIT_MODE;
+        uint8_t count = mode ? APP_PLAYER_MODE_COUNT : APP_PLAYER_SCOPE_COUNT;
+
+        if (key == 1u && s_quick_choice) s_quick_choice--;
+        else if (key == 3u && s_quick_choice + 1u < count) s_quick_choice++;
+        else if (key == 2u || key == 4u) {
+            if (key == 4u) {
+                if (mode) {
+                    player_mode_controls((app_player_mode_t)s_quick_choice);
+                    app_player_ui_mode_change();
+                } else {
+                    player_scope_controls((app_player_scope_t)s_quick_choice);
+                    app_player_ui_scope_change();
+                }
+            }
+            s_leave = mode ? PLAYER_LEAVE_MODE : PLAYER_LEAVE_SCOPE;
+            wegui_wait_key_release();
+        }
+        return;
+    }
     if (key == 1u && s_leave > PLAYER_LEAVE_LIST) s_leave--;
-    else if (key == 3u && s_leave < PLAYER_LEAVE_SCREEN_OFF) s_leave++;
+    else if (key == 3u && s_leave < PLAYER_LEAVE_LYRIC) s_leave++;
     else if (key == 2u) {
         s_leave = PLAYER_LEAVE_CLOSED;
         wegui_wait_key_release();
@@ -2179,9 +2252,21 @@ static void player_leave_key(uint8_t key, Key_return_t event)
         } else if (s_leave == PLAYER_LEAVE_SCREEN_OFF) {
             s_leave = PLAYER_LEAVE_CLOSED;
             app_ui_screen_off_now();
-        } else {
+        } else if (s_leave == PLAYER_LEAVE_STOP) {
             rc = player_request_stop();
             if (rc == ERR_OK || rc == ERR_NOT_READY) s_leave = PLAYER_LEAVE_STOPPING;
+        } else if (s_leave == PLAYER_LEAVE_MODE) {
+            s_quick_choice = (uint8_t)s_view.mode;
+            s_leave = PLAYER_LEAVE_EDIT_MODE;
+        } else if (s_leave == PLAYER_LEAVE_SCOPE) {
+            s_quick_choice = (uint8_t)s_view.scope;
+            s_leave = PLAYER_LEAVE_EDIT_SCOPE;
+        } else if (s_leave == PLAYER_LEAVE_TIMER) {
+            wegui_enter_menu(&m_music_timer_remaining);
+        } else if (s_leave == PLAYER_LEAVE_LYRIC) {
+            player_display_controls(s_view.display_flags);
+            g_app_player_lyric_selected ^= 1u;
+            app_player_ui_display_change();
         }
         wegui_wait_key_release();
     }
@@ -2266,6 +2351,8 @@ void app_player_ui_key(uint8_t key, Key_return_t event)
         s_center_second = 0u;
         memset(&s_seek, 0, sizeof(s_seek));
         s_leave = PLAYER_LEAVE_LIST;
+        s_quick_timer_poll = now;
+        app_player_ui_timer_begin();
         wegui_wait_key_release();
         return;
     }

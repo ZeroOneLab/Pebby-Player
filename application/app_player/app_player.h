@@ -239,6 +239,11 @@ int app_player_set_finish_track(uint8_t finish_track);
  */
 int app_player_get_stop_timer(app_player_timer_t *timer);
 
+/** @brief 提取真正结束的定时停止事件，并在 Stop 期间保持播放器空闲。 */
+uint8_t app_player_take_timed_stop(void);
+int app_player_hold_idle(void);
+void app_player_release_idle(void);
+
 /**
  * @brief   请求下一曲；随机模式重新随机，其他模式按当前范围顺序首尾回绕
  * @param   无

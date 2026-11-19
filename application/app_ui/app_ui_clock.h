@@ -45,5 +45,12 @@ void app_clock_tools_begin(void);
 void app_clock_tools_tick(uint32_t now_ms);
 void app_clock_tools_key(uint8_t key, Key_return_t event);
 uint8_t app_clock_tools_refresh(uint8_t frames, uint16_t time_count);
+uint32_t app_clock_countdown_sleep_budget(uint32_t now_ms, uint32_t max_ms);
+
+extern int16_t g_app_clock_alarm;
+void app_clock_alarm_apply(void);
+void app_clock_alarm_begin(void);
+void app_clock_alarm_key(uint8_t key, Key_return_t event);
+uint8_t app_clock_alarm_refresh(uint8_t frames, uint16_t time_count);
 
 #endif /* APP_UI_CLOCK_H */

@@ -3,7 +3,7 @@
  * @brief   BSP 层 RTC 实现（STM32F401RE / HAL）—— epoch 秒原语
  *
  * F401 的 RTC 是「日历型」外设（TR/DR 存 BCD 日期时间，无 32 位自由计数器），
- * 本层对外仍只暴露 epoch 秒，内部完成 epoch ↔ 日历的换算，Service 层无感知。
+ * 本层完成 epoch 与 RTC 日历换算，并管理闹钟 A 和 Stop 唤醒定时器。
  *
  * 时钟链路：LSE 32.768kHz → 异步分频 127 / 同步分频 255
  *           → (127+1) × (255+1) = 32768 → 1Hz 日历节拍
@@ -37,6 +37,7 @@
  * ================================================================ */
 
 static RTC_HandleTypeDef s_hrtc;    /**< HAL 句柄（芯片仅一路 RTC，无需配置表） */
+static volatile uint8_t s_alarm_pending;
 static uint8_t           s_ready;   /**< 已初始化标志                          */
 
 /* ================================================================
@@ -217,4 +218,95 @@ int bsp_rtc_set_epoch(uint32_t epoch)
     if (!s_ready) return ERR_NOT_READY;
 
     return rtc_write_epoch(epoch);
+}
+
+int bsp_rtc_set_daily_alarm(uint16_t minute, uint8_t enabled)
+{
+    RTC_AlarmTypeDef alarm = {0};
+
+    if (!s_ready) return ERR_NOT_READY;
+    if (minute >= 1440u) return ERR_PARAM;
+    HAL_NVIC_DisableIRQ(RTC_Alarm_IRQn);
+    if (HAL_RTC_DeactivateAlarm(&s_hrtc, RTC_ALARM_A) != HAL_OK) {
+        HAL_NVIC_EnableIRQ(RTC_Alarm_IRQn);
+        return ERR_HW;
+    }
+    __HAL_RTC_ALARM_CLEAR_FLAG(&s_hrtc, RTC_FLAG_ALRAF);
+    __HAL_RTC_ALARM_EXTI_CLEAR_FLAG();
+    HAL_NVIC_ClearPendingIRQ(RTC_Alarm_IRQn);
+    s_alarm_pending = 0u;
+    if (!enabled) return ERR_OK;
+
+    alarm.Alarm = RTC_ALARM_A;
+    alarm.AlarmTime.Hours = (uint8_t)(minute / 60u);
+    alarm.AlarmTime.Minutes = (uint8_t)(minute % 60u);
+    alarm.AlarmMask = RTC_ALARMMASK_DATEWEEKDAY;
+    alarm.AlarmSubSecondMask = RTC_ALARMSUBSECONDMASK_ALL;
+    alarm.AlarmDateWeekDaySel = RTC_ALARMDATEWEEKDAYSEL_DATE;
+    alarm.AlarmDateWeekDay = 1u;
+    if (HAL_RTC_SetAlarm_IT(&s_hrtc, &alarm, RTC_FORMAT_BIN) != HAL_OK) return ERR_HW;
+    HAL_NVIC_SetPriority(RTC_Alarm_IRQn, 6u, 0u);
+    HAL_NVIC_EnableIRQ(RTC_Alarm_IRQn);
+    return ERR_OK;
+}
+
+uint8_t bsp_rtc_take_alarm(void)
+{
+    uint32_t mask = __get_PRIMASK();
+    uint8_t pending;
+
+    __disable_irq();
+    pending = s_alarm_pending;
+    s_alarm_pending = 0u;
+    __set_PRIMASK(mask);
+    return pending;
+}
+
+void RTC_Alarm_IRQHandler(void)
+{
+    HAL_RTC_AlarmIRQHandler(&s_hrtc);
+}
+
+void HAL_RTC_AlarmAEventCallback(RTC_HandleTypeDef *hrtc)
+{
+    if (hrtc == &s_hrtc) s_alarm_pending = 1u;
+}
+
+int bsp_rtc_set_wake_timer(uint16_t ms)
+{
+    uint32_t ticks = ((uint32_t)ms * 2048u + 999u) / 1000u;
+
+    if (!s_ready) return ERR_NOT_READY;
+    if (!ticks || ticks > 65536u) return ERR_PARAM;
+    HAL_NVIC_SetPriority(RTC_WKUP_IRQn, 6u, 0u);
+    HAL_NVIC_ClearPendingIRQ(RTC_WKUP_IRQn);
+    HAL_NVIC_EnableIRQ(RTC_WKUP_IRQn);
+    if (HAL_RTCEx_SetWakeUpTimer_IT(&s_hrtc, ticks - 1u, RTC_WAKEUPCLOCK_RTCCLK_DIV16) == HAL_OK)
+        return ERR_OK;
+    bsp_rtc_clear_wake_timer();
+    return ERR_HW;
+}
+
+void bsp_rtc_clear_wake_timer(void)
+{
+    HAL_NVIC_DisableIRQ(RTC_WKUP_IRQn);
+    (void)HAL_RTCEx_DeactivateWakeUpTimer(&s_hrtc);
+    __HAL_RTC_WAKEUPTIMER_EXTI_CLEAR_FLAG();
+    HAL_NVIC_ClearPendingIRQ(RTC_WKUP_IRQn);
+}
+
+void RTC_WKUP_IRQHandler(void)
+{
+    HAL_RTCEx_WakeUpTimerIRQHandler(&s_hrtc);
+}
+
+/* RTC 以 256Hz 标记经过时间。读取日期释放 RTC 日历影子寄存器。 */
+uint16_t bsp_rtc_cycle_stamp(void)
+{
+    RTC_TimeTypeDef time;
+    RTC_DateTypeDef date;
+
+    HAL_RTC_GetTime(&s_hrtc, &time, RTC_FORMAT_BIN);
+    HAL_RTC_GetDate(&s_hrtc, &date, RTC_FORMAT_BIN);
+    return (uint16_t)((uint32_t)time.Seconds * 256u + RTC_SYNC_PREDIV - time.SubSeconds);
 }

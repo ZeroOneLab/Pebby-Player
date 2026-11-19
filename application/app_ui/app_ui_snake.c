@@ -496,11 +496,12 @@ uint8_t app_snake_ui_refresh(uint8_t frames, uint16_t time_count)
     case SNAKE_REVIEW:
         snake_draw_board();
         break;
-    case SNAKE_ACTIONS:
-        snake_center_text(6, chinese ? "游戏暂停" : "Game paused");
-        snake_choices(25, chinese ? "重开" : "Restart", chinese ? "退出" : "Exit");
-        snake_center_text(50, chinese ? "中键确认/长按返回" : "OK / hold: back");
+    case SNAKE_ACTIONS: {
+        char *choices[] = {chinese ? "重开" : "Restart", chinese ? "退出" : "Exit"};
+        snake_draw_board();
+        app_ui_draw_game_panel(chinese ? "已暂停" : "Paused", choices, 2u, s_snake->focus);
         break;
+    }
     case SNAKE_RESULT:
         snake_center_text(0, s_snake->won ? (chinese ? "完成 长按返回" : "Win / Hold:Back") :
                           s_snake->new_record ? (chinese ? "新纪录! 长按返回" : "New best / Hold:Back") :

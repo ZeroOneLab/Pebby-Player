@@ -60,6 +60,15 @@ void app_ui_draw_power(int16_t x, int16_t y, const app_power_status_t *status);
 /** @brief 在页面选项列表顶部绘制左右键提示和分隔线。 */
 void app_ui_draw_options_hint(void);
 
+/** @brief 绘制左右对齐、中央独立居中的一行文字。 */
+void app_ui_draw_text_row(int16_t y, char *left, char *center, char *right);
+
+/** @brief 绘制 13px 表头下的一行选项，右侧保留滚动条空间。 */
+void app_ui_draw_option_row(uint8_t row, char *label, char *value, uint8_t selected);
+
+/** @brief 在棋盘上绘制横向焦点的暂停面板。 */
+void app_ui_draw_game_panel(char *title, char *const *choices, uint8_t count, uint8_t focus);
+
 /** @brief 按文字的实际像素宽度水平居中。 */
 void app_ui_draw_centered_text(int16_t y, char *text);
 

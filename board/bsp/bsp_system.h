@@ -26,6 +26,9 @@ void bsp_system_boot_fail(const char *reason, int error);
 /** @brief 软件复位系统（直接 NVIC_SystemReset；日志由调用方负责） */
 void bsp_system_reset(void);
 
+/** @brief 在设备空闲且持有 RTC 日历锁时进入 Stop，返回按键唤醒标记。 */
+int bsp_system_stop(uint16_t max_ms, uint8_t *key_wake);
+
 /** @brief 复位原因枚举（跨芯片通用语义，BSP 内部映射具体寄存器） */
 typedef enum {
     RESET_REASON_UNKNOWN   = 0,

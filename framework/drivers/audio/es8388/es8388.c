@@ -180,14 +180,10 @@ static int es8388_init(audio_dev_base_t *base)
         }
     }
 
-    /* 参考电压稳定后再使能 DAC 与 OUT1；空闲期间只靠 0x19 静音，
-     * 时钟保持运行，输出级始终被驱动。 */
+    /* 保持参考电压，空闲时 DAC/OUT1 与 I2S 均保持关闭。 */
     os_svc_task_delay(ES8388_SETTLE_MS);
-    ret = es8388_reg_write(dev, 0x04, 0x30);
-    if (ret) {
-        LOG_E("%s output enable failed: %d", base->name, ret);
-        return ret;
-    }
+    ret = bsp_i2s_play_end(dev->i2s_ch);
+    if (ret != ERR_OK) return ret;
 
     dev->enabled = 0u;
     base->status = AUDIO_DEV_STAT_READY;
@@ -283,18 +279,27 @@ static int es8388_enable(audio_dev_base_t *base, uint8_t on)
         return ret;
     }
     if (!on) {
-        /* 时钟继续运行，但要先等最后一段 PCM 发完：上层随后会释放解码缓冲。 */
-        ret = bsp_i2s_play_wait(dev->i2s_ch, ES8388_DRAIN_MS);
-        /* 超时/错误时先停止 DMA，才能允许上层释放队列里的 PCM。 */
-        if (ret != ERR_OK) return bsp_i2s_play_end(dev->i2s_ch);
-        return ERR_OK;
+        /* 先交还 DMA 缓冲、关闭模拟输出，再停止 MCLK。 */
+        (void)bsp_i2s_play_wait(dev->i2s_ch, ES8388_DRAIN_MS);
+        int power_ret = es8388_reg_write(dev, 0x04, 0xC0);
+        int stop_ret = bsp_i2s_play_end(dev->i2s_ch);
+
+        return power_ret != ERR_OK ? power_ret : stop_ret;
     }
 
     if (!dev->sample_rate) return ERR_NOT_READY;
     ret = bsp_i2s_play_begin(dev->i2s_ch, dev->sample_rate, dev->bits);
     if (ret != ERR_OK) return ret;
-    ret = es8388_reg_write(dev, 0x19, dev->volume == 0u ? 0x26u : 0x22u);
-    if (ret != ERR_OK) return ret;
+    ret = es8388_reg_write(dev, 0x04, 0x30);
+    if (ret == ERR_OK) {
+        os_svc_task_delay(ES8388_SETTLE_MS);
+        ret = es8388_reg_write(dev, 0x19, dev->volume == 0u ? 0x26u : 0x22u);
+    }
+    if (ret != ERR_OK) {
+        (void)es8388_reg_write(dev, 0x04, 0xC0);
+        (void)bsp_i2s_play_end(dev->i2s_ch);
+        return ret;
+    }
     dev->enabled = 1u;
     return ERR_OK;
 }

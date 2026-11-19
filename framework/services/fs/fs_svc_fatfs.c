@@ -58,6 +58,17 @@ static fs_fd_entry_t      s_fds[FS_MAX_OPEN_FILES];  /**< 全局 fd 表    */
 static uint32_t s_generation;
 static uint32_t s_revision; /**< 在文件系统锁内更新，供只读缓存判定失效 */
 
+int fs_svc_hold_idle(void)
+{
+    /* 首次挂载前尚没有文件锁，卷服务仍保护设备探测。 */
+    return s_file_mutex ? os_svc_mutex_lock(s_file_mutex, OS_NO_WAIT) : ERR_OK;
+}
+
+void fs_svc_release_idle(void)
+{
+    if (s_file_mutex) (void)os_svc_mutex_unlock(s_file_mutex);
+}
+
 /* ================================================================
  *  FRESULT → err_code_t 翻译
  * ================================================================ */

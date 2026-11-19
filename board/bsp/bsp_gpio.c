@@ -100,6 +100,62 @@ static const gpio_ch_t s_ch[] = {
 
 #define GPIO_CH_MAX  (sizeof(s_ch) / sizeof(s_ch[0]))
 
+static const uint8_t s_wake_keys[] = {
+    BOARD_KEY_0_GPIO_IDX, BOARD_KEY_1_GPIO_IDX, BOARD_KEY_2_GPIO_IDX,
+    BOARD_KEY_3_GPIO_IDX, BOARD_KEY_4_GPIO_IDX,
+};
+
+static const IRQn_Type s_wake_irqs[] = { EXTI0_IRQn, EXTI4_IRQn, EXTI9_5_IRQn, EXTI15_10_IRQn };
+
+/* 调用期间 PRIMASK 已置位。WFI 可被这些 IRQ 唤醒，退出前清除并禁用 IRQ。 */
+uint32_t bsp_gpio_key_wake_begin(void)
+{
+    uint32_t lines = 0u;
+
+    for (unsigned i = 0u; i < ARRAY_SIZE(s_wake_keys); i++) {
+        const gpio_ch_t *key = &s_ch[s_wake_keys[i]];
+        GPIO_InitTypeDef init = {
+            .Pin = key->pin,
+            .Mode = key->active_level ? GPIO_MODE_IT_RISING : GPIO_MODE_IT_FALLING,
+            .Pull = key->pull,
+        };
+
+        HAL_GPIO_Init(key->port, &init);
+        lines |= key->pin;
+    }
+    __HAL_GPIO_EXTI_CLEAR_IT(lines);
+    for (unsigned i = 0u; i < ARRAY_SIZE(s_wake_irqs); i++) {
+        HAL_NVIC_ClearPendingIRQ(s_wake_irqs[i]);
+        HAL_NVIC_EnableIRQ(s_wake_irqs[i]);
+    }
+    return lines;
+}
+
+uint8_t bsp_gpio_keys_pressed(void)
+{
+    for (unsigned i = 0u; i < ARRAY_SIZE(s_wake_keys); i++) {
+        const gpio_ch_t *key = &s_ch[s_wake_keys[i]];
+
+        if ((uint8_t)HAL_GPIO_ReadPin(key->port, key->pin) == key->active_level) return 1u;
+    }
+    return 0u;
+}
+
+uint8_t bsp_gpio_key_wake_end(uint32_t lines)
+{
+    uint8_t woke = __HAL_GPIO_EXTI_GET_IT(lines) != 0u;
+
+    EXTI->IMR &= ~lines;
+    EXTI->FTSR &= ~lines;
+    EXTI->RTSR &= ~lines;
+    __HAL_GPIO_EXTI_CLEAR_IT(lines);
+    for (unsigned i = 0u; i < ARRAY_SIZE(s_wake_irqs); i++) {
+        HAL_NVIC_DisableIRQ(s_wake_irqs[i]);
+        HAL_NVIC_ClearPendingIRQ(s_wake_irqs[i]);
+    }
+    return woke;
+}
+
 /* ================================================================
  *  内部辅助
  * ================================================================ */

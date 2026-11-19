@@ -12,6 +12,7 @@
 
 #include "app_config.h"
 #include "bsp_rtc.h"
+#include "bsp_system.h"
 #include "os_svc.h"
 
 #if APP_TIME_EN && (APP_TIME_DEFAULT_EPOCH < BSP_RTC_EPOCH_MIN || APP_TIME_DEFAULT_EPOCH > BSP_RTC_EPOCH_MAX)
@@ -34,6 +35,35 @@
  * ================================================================ */
 
 static os_mutex_handle_t s_mutex;   /**< RTC 访问互斥锁 */
+
+int time_svc_set_daily_alarm(uint16_t minute, uint8_t enabled)
+{
+    int rc;
+
+    if (!s_mutex) return ERR_NOT_READY;
+    rc = os_svc_mutex_lock(s_mutex, TIME_MUTEX_TIMEOUT_MS);
+    if (rc != ERR_OK) return rc;
+    rc = bsp_rtc_set_daily_alarm(minute, enabled);
+    os_svc_mutex_unlock(s_mutex);
+    return rc;
+}
+
+uint8_t time_svc_take_alarm(void)
+{
+    return bsp_rtc_take_alarm();
+}
+
+int time_svc_stop(uint16_t max_ms, uint8_t *key_wake)
+{
+    int rc;
+
+    if (!s_mutex) return ERR_NOT_READY;
+    rc = os_svc_mutex_lock(s_mutex, OS_NO_WAIT);
+    if (rc != ERR_OK) return rc;
+    rc = bsp_system_stop(max_ms, key_wake);
+    os_svc_mutex_unlock(s_mutex);
+    return rc;
+}
 
 /* ================================================================
  *  内部辅助 —— epoch / 日期 互转

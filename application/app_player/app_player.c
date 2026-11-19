@@ -77,6 +77,32 @@ static struct {
     uint8_t running;
     uint8_t finish_track;
 } s_stop_timer;
+static uint8_t s_timed_stop;
+
+int app_player_hold_idle(void)
+{
+    if (!s_initialized) return ERR_NOT_READY;
+    if (os_svc_mutex_lock(s_snapshot_mutex, OS_NO_WAIT) != ERR_OK) return ERR_BUSY;
+    if (!s_busy) return ERR_OK;
+    (void)os_svc_mutex_unlock(s_snapshot_mutex);
+    return ERR_BUSY;
+}
+
+void app_player_release_idle(void)
+{
+    (void)os_svc_mutex_unlock(s_snapshot_mutex);
+}
+
+uint8_t app_player_take_timed_stop(void)
+{
+    uint8_t expired;
+
+    if (app_player_hold_idle() != ERR_OK) return 0u;
+    expired = s_timed_stop;
+    s_timed_stop = 0u;
+    app_player_release_idle();
+    return expired;
+}
 
 /* 累计已提交的音频进度；定位和新曲重建基线，不把跳转距离计入。 */
 static struct {
@@ -691,7 +717,10 @@ static void player_audio_event(audio_event_t event, int value)
         s_track_started = 1u;
         s_listening.position_ms = 0u;
         s_listening.tracking = 1u;
-        if (player_timer_expired()) player_stop_locked();
+        if (player_timer_expired()) {
+            s_timed_stop = 1u;
+            player_stop_locked();
+        }
         else if (s_stop_timer.minutes && !s_stop_timer.running && !s_cancel && !s_source.removed) {
             s_stop_timer.start_ms = os_svc_get_tick_ms();
             s_stop_timer.running = 1u;
@@ -709,6 +738,9 @@ static void player_audio_event(audio_event_t event, int value)
     scope = s_scope;
     history_revision = s_history_revision;
     timer_expired = player_timer_expired();
+    if (timer_expired && !s_cancel && !s_source.removed &&
+        (event == AUDIO_EVT_COMPLETED || event == AUDIO_EVT_STOPPED))
+        s_timed_stop = 1u;
     skip_failed = event == AUDIO_EVT_ERROR && s_auto_advance && player_track_error(value);
     history_request = mode == APP_PLAYER_MODE_RANDOM &&
                       (direction < 0 || (skip_failed && s_history_back));
@@ -925,6 +957,7 @@ static int player_play(const char *path, uint8_t playlist, uint32_t generation)
     s_playlist_record = record;
     s_playlist_failures = 0u;
     s_busy = 1u;
+    s_timed_stop = 0u;
     s_cancel = 0u;
     s_direction = 0;
     s_source.removed = 0u;
@@ -1069,8 +1102,10 @@ void app_player_update(void)
     player_listening_sync();
     if (s_busy && !s_cancel && player_timer_expired()) {
         audio_svc_get_state(&state);
-        if (!s_stop_timer.finish_track || state != AUDIO_STATE_PLAYING)
+        if (!s_stop_timer.finish_track || state != AUDIO_STATE_PLAYING) {
+            s_timed_stop = 1u;
             player_stop_locked();
+        }
     }
     /* 暂停后等待缓冲尾部消耗；连播切歌间隙不保存。 */
     audio_svc_get_state(&state);

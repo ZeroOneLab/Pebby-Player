@@ -113,4 +113,9 @@ int time_svc_get_epoch(uint32_t *out_epoch);
  */
 int time_svc_set_epoch(uint32_t epoch);
 
+/** @brief 设置每日闹钟并查询一次到点事件。 */
+int time_svc_set_daily_alarm(uint16_t minute, uint8_t enabled);
+uint8_t time_svc_take_alarm(void);
+int time_svc_stop(uint16_t max_ms, uint8_t *key_wake);
+
 #endif /* TIME_SVC_H */

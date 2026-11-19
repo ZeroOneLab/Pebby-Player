@@ -64,6 +64,14 @@ app_ui_sd_status_t app_ui_screen_sd_status(void);
 
 /* 倒计时到点时亮屏并排队显示提示。 */
 void app_ui_screen_notify_countdown(uint32_t now_ms);
+void app_ui_screen_notify_alarm(uint32_t now_ms);
+
+extern int16_t g_app_screen_sleep_minutes;
+extern uint8_t g_app_screen_timer_sleep;
+void app_ui_screen_edit_sleep(void);
+void app_ui_screen_save_sleep(void);
+void app_ui_screen_save_timer_sleep(void);
+void app_ui_screen_idle(void);
 
 /* 主机弹出读卡器后排队提示，等待亮屏且消息区域空闲。 */
 void app_ui_screen_notify_usb_ejected(void);

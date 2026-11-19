@@ -31,6 +31,7 @@ typedef struct {
  *          失败后不保证仍处于 HSI 或完整配置状态，调用方不得启动正常业务。
  */
 int bsp_clock_init(void);
+int bsp_clock_resume_from_stop(void);
 
 /**
  * @brief   查询系统时钟频率（读回 RCC 实际配置）

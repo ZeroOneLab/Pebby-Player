@@ -9,6 +9,7 @@
 #include "app_ui_menu.h"
 #include "app_ui_clock.h"
 #include "app_ui_screen.h"
+#include "app_settings_ui.h"
 
 #if APP_POWER_EN
 #include "app_power.h"
@@ -254,6 +255,9 @@ static uint8_t s_countdown_preset;
 static uint8_t s_countdown_minutes = 1u;
 static uint8_t s_edit_minutes; /**< 为零表示未编辑。 */
 static uint32_t s_tools_drawn_value;
+int16_t g_app_clock_alarm = 7 * 60 * 2; /**< 午夜起分钟数 × 2，最低位为启用。 */
+static uint16_t s_alarm_edit_time;
+static uint8_t s_alarm_field;
 
 static uint32_t stopwatch_elapsed(uint32_t now_ms)
 {
@@ -274,6 +278,7 @@ static uint32_t countdown_remaining(uint32_t now_ms)
 /* 按 OS tick 推进计时，页面退出或 OLED 熄灭后继续运行。 */
 void app_clock_tools_tick(uint32_t now_ms)
 {
+    if (time_svc_take_alarm()) app_ui_screen_notify_alarm(now_ms);
     if (s_stopwatch.state == CLOCK_TIMER_RUNNING && stopwatch_elapsed(now_ms) == STOPWATCH_MAX_MS) {
         s_stopwatch.value_ms = STOPWATCH_MAX_MS;
         s_stopwatch.state = CLOCK_TIMER_DONE;
@@ -285,6 +290,15 @@ void app_clock_tools_tick(uint32_t now_ms)
         wegui.redraw = 1u;
         app_ui_screen_notify_countdown(now_ms);
     }
+}
+
+uint32_t app_clock_countdown_sleep_budget(uint32_t now_ms, uint32_t max_ms)
+{
+    uint32_t remaining;
+
+    if (s_countdown.state != CLOCK_TIMER_RUNNING) return max_ms;
+    remaining = countdown_remaining(now_ms);
+    return remaining < max_ms ? remaining : max_ms;
 }
 
 static void stopwatch_key(uint8_t key, uint32_t now_ms)
@@ -369,16 +383,61 @@ void app_clock_tools_begin(void)
     wegui.redraw = 1u;
 }
 
-/* 共用时钟数字位图，时间上下各保留一行操作提示。 */
+/* 30px 数字为标题、进度和按键各保留独立区域。 */
+static void clock_draw_digits(int16_t x, uint32_t minutes, uint32_t seconds)
+{
+    static const uint8_t masks[] = {0x3Fu, 0x06u, 0x5Bu, 0x4Fu, 0x66u, 0x6Du, 0x7Du, 0x07u, 0x7Fu, 0x6Fu};
+    static const uint8_t segments[7][4] = {
+        {3, 0, 14, 2}, {15, 3, 17, 12}, {15, 17, 17, 26},
+        {3, 27, 14, 29}, {0, 17, 2, 26}, {0, 3, 2, 12}, {3, 13, 14, 16},
+    };
+    uint8_t digits[] = {(uint8_t)(minutes / 10u), (uint8_t)(minutes % 10u),
+                        (uint8_t)(seconds / 10u), (uint8_t)(seconds % 10u)};
+
+    for (uint8_t i = 0u; i < 4u; i++) {
+        if (i == 2u) {
+            lcd_fill_box(x + 2, 23, x + 4, 25);
+            lcd_fill_box(x + 2, 33, x + 4, 35);
+            x += 10;
+        }
+        for (uint8_t segment = 0u; segment < 7u; segment++) {
+            const uint8_t *box = segments[segment];
+            if (masks[digits[i]] & (1u << segment))
+                lcd_fill_box(x + box[0], 14 + box[1], x + box[2], 14 + box[3]);
+        }
+        x += 21;
+    }
+}
+
+static void clock_draw_presets(void)
+{
+    char text[3];
+
+    for (uint8_t i = 0u; i < sizeof(s_countdown_presets); i++) {
+        int16_t x = (int16_t)(56 + 17 * i);
+
+        if (s_countdown_minutes == s_countdown_presets[i]) {
+            lcd_fill_box(x - 1, 0, x + 14, 11);
+            lcd_set_driver_mode(write_0);
+        }
+        snprintf(text, sizeof(text), "%u", (unsigned)s_countdown_presets[i]);
+        lcd_draw_utf8_string(x, 0, text);
+        lcd_set_driver_mode(write_1);
+    }
+}
+
 uint8_t app_clock_tools_refresh(uint8_t frames, uint16_t time_count)
 {
     uint8_t stopwatch = wegui.menu == &m_clock_stopwatch;
     uint8_t chinese = wegui.setting.language == zh_CN;
     uint32_t now_ms = os_svc_get_tick_ms();
     uint32_t value, seconds;
-    char digits[6];
+    char fraction[4];
     char *title;
-    char *hint;
+    char *status = NULL;
+    char *action;
+    char *right;
+    uint8_t state = stopwatch ? s_stopwatch.state : s_countdown.state;
 
     (void)frames;
     (void)time_count;
@@ -388,49 +447,140 @@ uint8_t app_clock_tools_refresh(uint8_t frames, uint16_t time_count)
         value = stopwatch_elapsed(now_ms) / 10u;
         seconds = value / 100u;
         title = chinese ? "秒表" : "Stopwatch";
-        if (s_stopwatch.state == CLOCK_TIMER_RUNNING)
-            hint = chinese ? "中暂停 右清零" : "Center pause >Reset";
-        else if (s_stopwatch.state == CLOCK_TIMER_PAUSED)
-            hint = chinese ? "中继续 右清零" : "Center resume >Reset";
-        else if (s_stopwatch.state == CLOCK_TIMER_DONE)
-            hint = chinese ? "右清零 左返回" : "<Back      Reset>";
-        else
-            hint = chinese ? "中开始 左返回" : "<Back  Center start";
+        right = chinese ? "清零>" : "Reset>";
     } else if (s_edit_minutes || s_countdown.state == CLOCK_TIMER_IDLE) {
         seconds = (uint32_t)(s_edit_minutes ? s_edit_minutes : s_countdown_minutes) * 60u;
         value = seconds;
-        title = s_edit_minutes ? (chinese ? "上下调分钟" : "Up/Down: minutes") :
-                               (chinese ? "上下预设 右自定义" : "Up/Down  Custom>");
-        hint = chinese ? "中开始 左返回" : "<Back  Center start";
+        title = s_edit_minutes ? (chinese ? "自定义" : "Custom") : (chinese ? "倒计时" : "Countdown");
+        if (s_edit_minutes) status = chinese ? "上下调分钟" : "Up/Down";
+        right = s_edit_minutes ? NULL : (chinese ? "编辑>" : "Edit>");
     } else {
         seconds = (countdown_remaining(now_ms) + 999u) / 1000u;
         value = seconds;
         title = chinese ? "倒计时" : "Countdown";
-        if (s_countdown.state == CLOCK_TIMER_RUNNING)
-            hint = chinese ? "中暂停 右取消" : "Center pause >Reset";
-        else if (s_countdown.state == CLOCK_TIMER_PAUSED)
-            hint = chinese ? "中继续 右取消" : "Center resume >Reset";
-        else {
-            title = chinese ? "倒计时结束" : "Timer done";
-            hint = chinese ? "中重开 右返回" : "Center again >Reset";
-        }
+        right = state == CLOCK_TIMER_DONE ? (chinese ? "清零>" : "Reset>") :
+                                           (chinese ? "取消>" : "Cancel>");
+    }
+    if (state == CLOCK_TIMER_RUNNING) {
+        status = chinese ? "计时中" : "Running";
+        action = chinese ? "暂停" : "Pause";
+    } else if (state == CLOCK_TIMER_PAUSED) {
+        status = chinese ? "已暂停" : "Paused";
+        action = chinese ? "继续" : "Resume";
+    } else if (state == CLOCK_TIMER_DONE) {
+        status = chinese ? "已结束" : "Done";
+        action = stopwatch ? NULL : (chinese ? "重开" : "Restart");
+    } else {
+        action = chinese ? "开始" : "Start";
     }
     if (!wegui.redraw && wegui.tip.state == FREE && value == s_tools_drawn_value) return 0u;
     s_tools_drawn_value = value;
 
     lcd_clear_gram();
-    lcd_set_driver_mode(write_1);
-    app_ui_draw_centered_text(0, title);
-    snprintf(digits, sizeof(digits), "%02u:%02u", (unsigned)(seconds / 60u), (unsigned)(seconds % 60u));
-    for (uint8_t i = 0u; i < 5u; i++) {
-        uint8_t glyph = i == 2u ? 10u : (uint8_t)(digits[i] - '0');
-        lcd_draw_bitmap((int16_t)((stopwatch ? 5u : 14u) + 20u * i), 12, 20, 40, image_clock_time[glyph]);
-    }
+    app_ui_draw_text_row(0, title, NULL, status);
+    if (!stopwatch && state == CLOCK_TIMER_IDLE && !s_edit_minutes) clock_draw_presets();
+    lcd_draw_line(1, 12, SCREEN_WIDTH - 2, 12);
+    clock_draw_digits(stopwatch ? 8 : 18, seconds / 60u, seconds % 60u);
     if (stopwatch) {
-        snprintf(digits, sizeof(digits), ".%02u", (unsigned)(value % 100u));
-        lcd_draw_utf8_string(105, 39, digits);
+        snprintf(fraction, sizeof(fraction), ".%02u", (unsigned)(value % 100u));
+        lcd_draw_utf8_string(102, 32, fraction);
+    } else if (state != CLOCK_TIMER_IDLE) {
+        uint32_t total = (uint32_t)s_countdown_minutes * 60u;
+        uint32_t filled = (total - seconds) * 116u / total;
+
+        lcd_draw_box(4, 46, 123, 50);
+        if (filled) lcd_fill_box(6, 47, (int16_t)(5u + filled), 49);
     }
-    app_ui_draw_centered_text(52, hint);
+    app_ui_draw_text_row(52, s_edit_minutes && !stopwatch ? (chinese ? "<取消" : "<Cancel")
+                        : (chinese ? "<返回" : "<Back"), action, right);
+    return 1u;
+}
+
+void app_clock_alarm_apply(void)
+{
+    (void)time_svc_set_daily_alarm((uint16_t)g_app_clock_alarm / 2u,
+                                  (uint8_t)(g_app_clock_alarm & 1));
+}
+
+static uint8_t clock_alarm_save(int16_t value)
+{
+    int16_t previous = g_app_clock_alarm;
+
+    if (time_svc_set_daily_alarm((uint16_t)value / 2u, (uint8_t)(value & 1)) == ERR_OK) {
+        g_app_clock_alarm = value;
+        if (app_settings_ui_save(APP_SETTING_ALARM) == ERR_OK) return 1u;
+        g_app_clock_alarm = previous;
+    }
+    app_clock_alarm_apply();
+    wegui_push_message_tip(0, wegui.setting.language == zh_CN ? "保存失败" : "Save failed", 2500u);
+    return 0u;
+}
+
+void app_clock_alarm_begin(void)
+{
+    s_alarm_field = 0u;
+    wegui.redraw = 1u;
+}
+
+void app_clock_alarm_key(uint8_t key, Key_return_t event)
+{
+    if (event != start_short_press &&
+        (!s_alarm_field || (key != 1u && key != 3u) ||
+         (event != long_press_trig && event != long_long_press_trig))) return;
+
+    if (!s_alarm_field) {
+        if (key == 2u) {
+            (void)wegui_mlist_Back_menu();
+            wegui_wait_key_release();
+            return;
+        }
+        if (key == 4u) {
+            s_alarm_edit_time = (uint16_t)g_app_clock_alarm / 2u;
+            s_alarm_field = 1u;
+        } else if (key == 5u) (void)clock_alarm_save((int16_t)(g_app_clock_alarm ^ 1));
+    } else if (key == 2u) s_alarm_field = 0u;
+    else if (key == 4u) s_alarm_field = (uint8_t)(3u - s_alarm_field);
+    else if (key == 5u) {
+        int16_t value = (int16_t)(s_alarm_edit_time * 2u + (unsigned)(g_app_clock_alarm & 1));
+        if (clock_alarm_save(value)) s_alarm_field = 0u;
+    } else if (key == 1u || key == 3u) {
+        uint16_t hours = s_alarm_edit_time / 60u;
+        uint16_t minutes = s_alarm_edit_time % 60u;
+
+        if (s_alarm_field == 1u) hours = (uint16_t)((hours + (key == 1u ? 1u : 23u)) % 24u);
+        else minutes = (uint16_t)((minutes + (key == 1u ? 1u : 59u)) % 60u);
+        s_alarm_edit_time = (uint16_t)(hours * 60u + minutes);
+    }
+    wegui.redraw = 1u;
+}
+
+uint8_t app_clock_alarm_refresh(uint8_t frames, uint16_t time_count)
+{
+    uint8_t chinese = wegui.setting.language == zh_CN;
+    uint8_t enabled = (uint8_t)(g_app_clock_alarm & 1);
+    uint16_t minute = s_alarm_field ? s_alarm_edit_time : (uint16_t)g_app_clock_alarm / 2u;
+
+    (void)frames;
+    (void)time_count;
+    if (!app_ui_screen_is_on() || (!wegui.redraw && wegui.tip.state == FREE)) return 0u;
+    lcd_clear_gram();
+    app_ui_draw_text_row(0, chinese ? "闹钟" : "Alarm", NULL, s_alarm_field ?
+                         (chinese ? "上下调整" : "Up/Down") :
+                         enabled ? (chinese ? "已开启" : "On") : (chinese ? "已关闭" : "Off"));
+    lcd_draw_line(1, 12, SCREEN_WIDTH - 2, 12);
+    clock_draw_digits(18, minute / 60u, minute % 60u);
+    if (s_alarm_field) {
+        int16_t left = s_alarm_field == 1u ? 18 : 70;
+
+        lcd_draw_line(left, 47, left + 38, 47);
+        app_ui_draw_text_row(52, chinese ? "<取消" : "<Cancel", chinese ? "保存" : "Save",
+                             s_alarm_field == 1u ? (chinese ? "分钟>" : "Min>") :
+                                                   (chinese ? "小时>" : "Hour>"));
+    } else {
+        app_ui_draw_text_row(52, chinese ? "<返回" : "<Back",
+                             enabled ? (chinese ? "关闭" : "Off") : (chinese ? "开启" : "On"),
+                             chinese ? "编辑>" : "Edit>");
+    }
     return 1u;
 }
 

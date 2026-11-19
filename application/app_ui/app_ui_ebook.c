@@ -1297,11 +1297,12 @@ static void ebook_draw_option(uint8_t row, char *text, uint8_t selected, uint8_t
         lcd_fill_box(0, y, SCREEN_WIDTH - 4, (int16_t)(y + 11));
         lcd_set_driver_mode(write_0);
     }
-    if (!chapter) app_ui_draw_centered_text(y, text);
 #if WEGUI_FONT_CHINESE_EN == 2
-    else fb_text_draw(1, y, text);
+    if (chapter) fb_text_draw(3, y, text);
+    else lcd_draw_utf8_string(3, y, text);
 #else
-    else lcd_draw_utf8_string(1, y, text);
+    (void)chapter;
+    lcd_draw_utf8_string(3, y, text);
 #endif
     lcd_set_driver_mode(write_1);
 }
@@ -1309,7 +1310,7 @@ static void ebook_draw_option(uint8_t row, char *text, uint8_t selected, uint8_t
 static void ebook_draw_view(void)
 {
     static const char *const actions[2][BOOK_MENU_COUNT] = {
-        { "Save progress", "Back to list", "Chapters", "Go to percent", "Text encoding" },
+        { "Save progress", "Back to list", "Chapters", "Go to percent", "Encoding" },
         { "保存进度", "返回列表", "章节目录", "百分比跳转", "文本编码" },
     };
     static const char *const encodings[2][BOOK_ENCODING_COUNT] = {
@@ -1340,12 +1341,26 @@ static void ebook_draw_view(void)
                          (menu ? BOOK_MENU_COUNT : BOOK_ENCODING_COUNT);
         uint32_t top = ebook_list_top(selected, count);
 
-        app_ui_draw_options_hint();
+        app_ui_draw_text_row(0, language ? "<返回" : "<Back",
+                             menu ? (language ? "阅读选项" : "Reading") :
+                             chapters ? (language ? "章节目录" : "Chapters") :
+                                        (language ? "文本编码" : "Encoding"),
+                             language ? "确定>" : "OK>");
+        lcd_draw_line(0, 12, SCREEN_WIDTH - 1, 12);
         for (uint8_t row = 0u; row < EBOOK_ROWS && row < count - top; row++) {
             uint32_t index = top + row;
             const char *label = chapters ? s_book.rows[row] :
                                 (menu ? actions[language][index] : encodings[language][index]);
-            ebook_draw_option(row, (char *)label, (uint8_t)(index == selected), chapters);
+            if (chapters) ebook_draw_option(row, (char *)label, index == selected, 1u);
+            else {
+                char *value = NULL;
+                if (menu && index == BOOK_MENU_ENCODING) {
+                    static char *const short_encoding[] = {"Auto", "UTF-8", "GBK", "LE", "BE"};
+                    value = language && s_book.encoding_request == BOOK_AUTO ? "自动" :
+                            short_encoding[s_book.encoding_request];
+                }
+                app_ui_draw_option_row(row, (char *)label, value, index == selected);
+            }
         }
         app_ui_draw_list_scrollbar(top, count, EBOOK_ROWS);
     }

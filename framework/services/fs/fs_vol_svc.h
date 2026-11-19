@@ -137,4 +137,8 @@ int fs_vol_svc_status(const char *drive);
  */
 int fs_vol_svc_get_state(const char *drive, uint8_t *present, uint8_t *ready);
 
+/** @brief 非阻塞独占卷和文件系统，调用者须成对释放，期间不能访问文件。 */
+int fs_vol_svc_hold_idle(void);
+void fs_vol_svc_release_idle(void);
+
 #endif /* FS_VOL_SVC_H */

@@ -45,4 +45,13 @@ int bsp_rtc_get_epoch(uint32_t *epoch);
  */
 int bsp_rtc_set_epoch(uint32_t epoch);
 
+/** @brief 设置每日闹钟（分钟自午夜算起），或关闭闹钟 A。 */
+int bsp_rtc_set_daily_alarm(uint16_t minute, uint8_t enabled);
+uint8_t bsp_rtc_take_alarm(void);
+
+/** @brief Stop 用独立 RTC Wakeup 定时器，闹钟 A 可提前唤醒。 */
+int bsp_rtc_set_wake_timer(uint16_t ms);
+void bsp_rtc_clear_wake_timer(void);
+uint16_t bsp_rtc_cycle_stamp(void);
+
 #endif /* BSP_RTC_H */
