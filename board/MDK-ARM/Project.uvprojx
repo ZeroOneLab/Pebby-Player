@@ -339,7 +339,7 @@
               <MiscControls>--no-multibyte-chars --split_sections -Ospace</MiscControls>
               <Define>USE_HAL_DRIVER,STM32F401xE</Define>
               <Undefine></Undefine>
-              <IncludePath>..\..\application;..\..\application\app_settings;..\..\application\app_ui;..\..\application\app_lyric;..\..\board;..\..\board\bsp;..\stm32f4xx_hal\CMSIS\Device\ST\STM32F4xx\Include;..\stm32f4xx_hal\CMSIS\Include;..\stm32f4xx_hal\STM32F4xx_HAL_Driver\Inc;..\..\framework\include;..\..\framework\drivers\audio;..\..\framework\drivers\audio\es8388;..\..\framework\drivers\hmi\key;..\..\framework\drivers\sensor;..\..\framework\drivers\sensor\adc_voltage;..\..\framework\drivers\sensor\adc_temperature;..\..\framework\drivers\storage\flash;..\..\framework\drivers\storage\flash\flash_internal;..\..\framework\drivers\storage\sd;..\..\framework\drivers\storage\sd\sd_sdio;..\..\framework\middleware\EasyLogger\easylogger\inc;..\..\framework\middleware\FATFS;..\..\framework\middleware\FATFS\source;..\..\framework\middleware\FreeRTOS\include;..\..\framework\middleware\FreeRTOS\portable\RVDS\ARM_CM4F;..\..\framework\middleware\FlashDB\inc;..\..\framework\middleware\FlashDB\port\fal\inc;..\..\framework\middleware\FlashDB\port\fal\samples\porting;..\..\framework\middleware\letter-shell\src;..\..\framework\middleware\swi2c;..\..\framework\middleware\WeGui_RGB\Lcd_Driver;..\..\framework\middleware\WeGui_RGB\Lcd_Port;..\..\framework\middleware\WeGui_RGB\Lcd_WeGui;..\..\framework\services\event;..\..\framework\services\fs;..\..\framework\services\log;..\..\framework\services\settings;..\..\framework\services\os;..\..\framework\services\sensor;..\..\framework\services\shell;..\..\framework\services\time;..\..\framework\services\usb\msc;..\..\framework\services\wdt;..\..\application\app_power;..\..\application\app_player;..\..\framework\services\audio;..\..\framework\middleware\helix\pub;..\..\framework\middleware\helix\real;..\..\framework\middleware\dr_flac;..\..\framework\middleware\STM32_USB_Device\Core\Inc;..\..\framework\middleware\STM32_USB_Device\Class\CDC\Inc;..\..\framework\middleware\STM32_USB_Device\Class\MSC\Inc;..\..\framework\middleware\STM32_USB_Device\Class\CompositeBuilder\Inc;..\USB_DEVICE\App;..\USB_DEVICE\Target</IncludePath>
+              <IncludePath>..\..\application;..\..\application\app_lyric;..\..\application\app_player;..\..\application\app_power;..\..\application\app_settings;..\..\application\app_ui;..\..\board;..\..\board\bsp;..\..\board\stm32f4xx_hal\CMSIS\Device\ST\STM32F4xx\Include;..\..\board\stm32f4xx_hal\CMSIS\Include;..\..\board\stm32f4xx_hal\STM32F4xx_HAL_Driver\Inc;..\..\board\USB_DEVICE\App;..\..\board\USB_DEVICE\Target;..\..\framework\drivers\audio;..\..\framework\drivers\audio\es8388;..\..\framework\drivers\hmi\key;..\..\framework\drivers\sensor;..\..\framework\drivers\sensor\adc_voltage;..\..\framework\drivers\sensor\adc_temperature;..\..\framework\drivers\storage\flash;..\..\framework\drivers\storage\flash\flash_internal;..\..\framework\drivers\storage\sd;..\..\framework\drivers\storage\sd\sd_sdio;..\..\framework\include;..\..\framework\middleware\dr_flac;..\..\framework\middleware\EasyLogger\easylogger\inc;..\..\framework\middleware\FlashDB\inc;..\..\framework\middleware\FATFS;..\..\framework\middleware\FATFS\source;..\..\framework\middleware\FlashDB\port\fal\inc;..\..\framework\middleware\FlashDB\port\fal\samples\porting;..\..\framework\middleware\FreeRTOS\include;..\..\framework\middleware\FreeRTOS\portable\RVDS\ARM_CM4F;..\..\framework\middleware\helix\pub;..\..\framework\middleware\helix\real;..\..\framework\middleware\letter-shell\src;..\..\framework\middleware\STM32_USB_Device\Core\Inc;..\..\framework\middleware\STM32_USB_Device\Class\CDC\Inc;..\..\framework\middleware\STM32_USB_Device\Class\CompositeBuilder\Inc;..\..\framework\middleware\STM32_USB_Device\Class\MSC\Inc;..\..\framework\middleware\swi2c;..\..\framework\middleware\WeGui_RGB\Lcd_Driver;..\..\framework\middleware\WeGui_RGB\Lcd_Port;..\..\framework\middleware\WeGui_RGB\Lcd_WeGui;..\..\framework\services\audio;..\..\framework\services\event;..\..\framework\services\fs;..\..\framework\services\log;..\..\framework\services\os;..\..\framework\services\sensor;..\..\framework\services\settings;..\..\framework\services\shell;..\..\framework\services\time;..\..\framework\services\usb\msc;..\..\framework\services\wdt</IncludePath>
             </VariousControls>
           </Cads>
           <Aads>
@@ -448,6 +448,46 @@
               <FileName>app_config.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\..\application\app_config.h</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>application\app_lyric</GroupName>
+          <Files>
+            <File>
+              <FileName>app_lyric.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\application\app_lyric\app_lyric.c</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>application\app_player</GroupName>
+          <Files>
+            <File>
+              <FileName>app_player.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\application\app_player\app_player.c</FilePath>
+            </File>
+            <File>
+              <FileName>app_player_scan.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\application\app_player\app_player_scan.c</FilePath>
+            </File>
+            <File>
+              <FileName>app_favorites.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\application\app_player\app_favorites.c</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>application\app_power</GroupName>
+          <Files>
+            <File>
+              <FileName>app_power.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\application\app_power\app_power.c</FilePath>
             </File>
           </Files>
         </Group>
@@ -676,278 +716,6 @@
               <FileName>app_ui_player.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\..\application\app_ui\app_ui_player.c</FilePath>
-            </File>
-          </Files>
-        </Group>
-        <Group>
-          <GroupName>application\app_player</GroupName>
-          <Files>
-            <File>
-              <FileName>app_player.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\application\app_player\app_player.c</FilePath>
-            </File>
-            <File>
-              <FileName>app_player_scan.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\application\app_player\app_player_scan.c</FilePath>
-            </File>
-            <File>
-              <FileName>app_favorites.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\application\app_player\app_favorites.c</FilePath>
-            </File>
-          </Files>
-        </Group>
-        <Group>
-          <GroupName>application\app_lyric</GroupName>
-          <Files>
-            <File>
-              <FileName>app_lyric.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\application\app_lyric\app_lyric.c</FilePath>
-            </File>
-          </Files>
-        </Group>
-        <Group>
-          <GroupName>application\app_power</GroupName>
-          <Files>
-            <File>
-              <FileName>app_power.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\application\app_power\app_power.c</FilePath>
-            </File>
-          </Files>
-        </Group>
-        <Group>
-          <GroupName>framework/middleware/dr_flac</GroupName>
-          <Files>
-            <File>
-              <FileName>dr_flac_impl.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\framework\middleware\dr_flac\dr_flac_impl.c</FilePath>
-              <FileOption>
-                <CommonProperty>
-                  <UseCPPCompiler>2</UseCPPCompiler>
-                  <RVCTCodeConst>0</RVCTCodeConst>
-                  <RVCTZI>0</RVCTZI>
-                  <RVCTOtherData>0</RVCTOtherData>
-                  <ModuleSelection>0</ModuleSelection>
-                  <IncludeInBuild>2</IncludeInBuild>
-                  <AlwaysBuild>2</AlwaysBuild>
-                  <GenerateAssemblyFile>2</GenerateAssemblyFile>
-                  <AssembleAssemblyFile>2</AssembleAssemblyFile>
-                  <PublicsOnly>2</PublicsOnly>
-                  <StopOnExitCode>11</StopOnExitCode>
-                  <CustomArgument></CustomArgument>
-                  <IncludeLibraryModules></IncludeLibraryModules>
-                  <ComprImg>1</ComprImg>
-                </CommonProperty>
-                <FileArmAds>
-                  <Cads>
-                    <interw>2</interw>
-                    <Optim>4</Optim>
-                    <oTime>1</oTime>
-                    <SplitLS>2</SplitLS>
-                    <OneElfS>2</OneElfS>
-                    <Strict>2</Strict>
-                    <EnumInt>2</EnumInt>
-                    <PlainCh>2</PlainCh>
-                    <Ropi>2</Ropi>
-                    <Rwpi>2</Rwpi>
-                    <wLevel>0</wLevel>
-                    <uThumb>2</uThumb>
-                    <uSurpInc>2</uSurpInc>
-                    <uC99>2</uC99>
-                    <uGnu>2</uGnu>
-                    <useXO>2</useXO>
-                    <v6Lang>0</v6Lang>
-                    <v6LangP>0</v6LangP>
-                    <vShortEn>2</vShortEn>
-                    <vShortWch>2</vShortWch>
-                    <v6Lto>2</v6Lto>
-                    <v6WtE>2</v6WtE>
-                    <v6Rtti>2</v6Rtti>
-                    <VariousControls>
-                      <MiscControls></MiscControls>
-                      <Define></Define>
-                      <Undefine></Undefine>
-                      <IncludePath></IncludePath>
-                    </VariousControls>
-                  </Cads>
-                </FileArmAds>
-              </FileOption>
-            </File>
-          </Files>
-        </Group>
-        <Group>
-          <GroupName>framework/services/audio</GroupName>
-          <Files>
-            <File>
-              <FileName>audio_svc.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\framework\services\audio\audio_svc.c</FilePath>
-            </File>
-            <File>
-              <FileName>audio_spectrum.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\framework\services\audio\audio_spectrum.c</FilePath>
-            </File>
-            <File>
-              <FileName>audio_dec_mp3.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\framework\services\audio\audio_dec_mp3.c</FilePath>
-            </File>
-            <File>
-              <FileName>audio_dec_wav.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\framework\services\audio\audio_dec_wav.c</FilePath>
-            </File>
-            <File>
-              <FileName>audio_dec_flac.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\framework\services\audio\audio_dec_flac.c</FilePath>
-              <FileOption>
-                <CommonProperty>
-                  <UseCPPCompiler>2</UseCPPCompiler>
-                  <RVCTCodeConst>0</RVCTCodeConst>
-                  <RVCTZI>0</RVCTZI>
-                  <RVCTOtherData>0</RVCTOtherData>
-                  <ModuleSelection>0</ModuleSelection>
-                  <IncludeInBuild>2</IncludeInBuild>
-                  <AlwaysBuild>2</AlwaysBuild>
-                  <GenerateAssemblyFile>2</GenerateAssemblyFile>
-                  <AssembleAssemblyFile>2</AssembleAssemblyFile>
-                  <PublicsOnly>2</PublicsOnly>
-                  <StopOnExitCode>11</StopOnExitCode>
-                  <CustomArgument></CustomArgument>
-                  <IncludeLibraryModules></IncludeLibraryModules>
-                  <ComprImg>1</ComprImg>
-                </CommonProperty>
-                <FileArmAds>
-                  <Cads>
-                    <interw>2</interw>
-                    <Optim>4</Optim>
-                    <oTime>1</oTime>
-                    <SplitLS>2</SplitLS>
-                    <OneElfS>2</OneElfS>
-                    <Strict>2</Strict>
-                    <EnumInt>2</EnumInt>
-                    <PlainCh>2</PlainCh>
-                    <Ropi>2</Ropi>
-                    <Rwpi>2</Rwpi>
-                    <wLevel>0</wLevel>
-                    <uThumb>2</uThumb>
-                    <uSurpInc>2</uSurpInc>
-                    <uC99>2</uC99>
-                    <uGnu>2</uGnu>
-                    <useXO>2</useXO>
-                    <v6Lang>0</v6Lang>
-                    <v6LangP>0</v6LangP>
-                    <vShortEn>2</vShortEn>
-                    <vShortWch>2</vShortWch>
-                    <v6Lto>2</v6Lto>
-                    <v6WtE>2</v6WtE>
-                    <v6Rtti>2</v6Rtti>
-                    <VariousControls>
-                      <MiscControls></MiscControls>
-                      <Define></Define>
-                      <Undefine></Undefine>
-                      <IncludePath></IncludePath>
-                    </VariousControls>
-                  </Cads>
-                </FileArmAds>
-              </FileOption>
-            </File>
-            <File>
-              <FileName>audio_dec_pcm.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\framework\services\audio\audio_dec_pcm.c</FilePath>
-            </File>
-          </Files>
-        </Group>
-        <Group>
-          <GroupName>framework/middlewares/helix</GroupName>
-          <Files>
-            <File>
-              <FileName>asmmisc_rvds.s</FileName>
-              <FileType>2</FileType>
-              <FilePath>..\..\framework\middleware\helix\real\arm\asmmisc_rvds.s</FilePath>
-            </File>
-            <File>
-              <FileName>asmpoly_thumb2_rvds.s</FileName>
-              <FileType>2</FileType>
-              <FilePath>..\..\framework\middleware\helix\real\arm\asmpoly_thumb2_rvds.s</FilePath>
-            </File>
-            <File>
-              <FileName>bitstream.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\framework\middleware\helix\real\bitstream.c</FilePath>
-            </File>
-            <File>
-              <FileName>buffers.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\framework\middleware\helix\real\buffers.c</FilePath>
-            </File>
-            <File>
-              <FileName>dct32.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\framework\middleware\helix\real\dct32.c</FilePath>
-            </File>
-            <File>
-              <FileName>dequant.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\framework\middleware\helix\real\dequant.c</FilePath>
-            </File>
-            <File>
-              <FileName>dqchan.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\framework\middleware\helix\real\dqchan.c</FilePath>
-            </File>
-            <File>
-              <FileName>huffman.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\framework\middleware\helix\real\huffman.c</FilePath>
-            </File>
-            <File>
-              <FileName>hufftabs.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\framework\middleware\helix\real\hufftabs.c</FilePath>
-            </File>
-            <File>
-              <FileName>imdct.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\framework\middleware\helix\real\imdct.c</FilePath>
-            </File>
-            <File>
-              <FileName>scalfact.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\framework\middleware\helix\real\scalfact.c</FilePath>
-            </File>
-            <File>
-              <FileName>stproc.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\framework\middleware\helix\real\stproc.c</FilePath>
-            </File>
-            <File>
-              <FileName>subband.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\framework\middleware\helix\real\subband.c</FilePath>
-            </File>
-            <File>
-              <FileName>trigtabs.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\framework\middleware\helix\real\trigtabs.c</FilePath>
-            </File>
-            <File>
-              <FileName>mp3dec.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\framework\middleware\helix\mp3dec.c</FilePath>
-            </File>
-            <File>
-              <FileName>mp3tabs.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\framework\middleware\helix\mp3tabs.c</FilePath>
             </File>
           </Files>
         </Group>
@@ -1787,6 +1555,46 @@
           </Files>
         </Group>
         <Group>
+          <GroupName>board/USB_DEVICE/App</GroupName>
+          <Files>
+            <File>
+              <FileName>usb_device.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\USB_DEVICE\App\usb_device.c</FilePath>
+            </File>
+            <File>
+              <FileName>usbd_desc.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\USB_DEVICE\App\usbd_desc.c</FilePath>
+            </File>
+            <File>
+              <FileName>usbd_cdc_if.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\USB_DEVICE\App\usbd_cdc_if.c</FilePath>
+            </File>
+            <File>
+              <FileName>usbd_storage_if.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\USB_DEVICE\App\usbd_storage_if.c</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>board/USB_DEVICE/Target</GroupName>
+          <Files>
+            <File>
+              <FileName>usbd_conf.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\USB_DEVICE\Target\usbd_conf.c</FilePath>
+            </File>
+            <File>
+              <FileName>usbd_sources.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\USB_DEVICE\Target\usbd_sources.c</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
           <GroupName>framework/drivers/audio</GroupName>
           <Files>
             <File>
@@ -1951,6 +1759,67 @@
           </Files>
         </Group>
         <Group>
+          <GroupName>framework/middleware/dr_flac</GroupName>
+          <Files>
+            <File>
+              <FileName>dr_flac_impl.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\middleware\dr_flac\dr_flac_impl.c</FilePath>
+              <FileOption>
+                <CommonProperty>
+                  <UseCPPCompiler>2</UseCPPCompiler>
+                  <RVCTCodeConst>0</RVCTCodeConst>
+                  <RVCTZI>0</RVCTZI>
+                  <RVCTOtherData>0</RVCTOtherData>
+                  <ModuleSelection>0</ModuleSelection>
+                  <IncludeInBuild>2</IncludeInBuild>
+                  <AlwaysBuild>2</AlwaysBuild>
+                  <GenerateAssemblyFile>2</GenerateAssemblyFile>
+                  <AssembleAssemblyFile>2</AssembleAssemblyFile>
+                  <PublicsOnly>2</PublicsOnly>
+                  <StopOnExitCode>11</StopOnExitCode>
+                  <CustomArgument></CustomArgument>
+                  <IncludeLibraryModules></IncludeLibraryModules>
+                  <ComprImg>1</ComprImg>
+                </CommonProperty>
+                <FileArmAds>
+                  <Cads>
+                    <interw>2</interw>
+                    <Optim>4</Optim>
+                    <oTime>1</oTime>
+                    <SplitLS>2</SplitLS>
+                    <OneElfS>2</OneElfS>
+                    <Strict>2</Strict>
+                    <EnumInt>2</EnumInt>
+                    <PlainCh>2</PlainCh>
+                    <Ropi>2</Ropi>
+                    <Rwpi>2</Rwpi>
+                    <wLevel>0</wLevel>
+                    <uThumb>2</uThumb>
+                    <uSurpInc>2</uSurpInc>
+                    <uC99>2</uC99>
+                    <uGnu>2</uGnu>
+                    <useXO>2</useXO>
+                    <v6Lang>0</v6Lang>
+                    <v6LangP>0</v6LangP>
+                    <vShortEn>2</vShortEn>
+                    <vShortWch>2</vShortWch>
+                    <v6Lto>2</v6Lto>
+                    <v6WtE>2</v6WtE>
+                    <v6Rtti>2</v6Rtti>
+                    <VariousControls>
+                      <MiscControls></MiscControls>
+                      <Define></Define>
+                      <Undefine></Undefine>
+                      <IncludePath></IncludePath>
+                    </VariousControls>
+                  </Cads>
+                </FileArmAds>
+              </FileOption>
+            </File>
+          </Files>
+        </Group>
+        <Group>
           <GroupName>framework/middlewares/EasyLogger</GroupName>
           <Files>
             <File>
@@ -2002,56 +1871,6 @@
               <FileName>ffconf.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\..\framework\middleware\FATFS\source\ffconf.h</FilePath>
-            </File>
-          </Files>
-        </Group>
-        <Group>
-          <GroupName>framework/middlewares/FreeRTOS</GroupName>
-          <Files>
-            <File>
-              <FileName>croutine.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\framework\middleware\FreeRTOS\croutine.c</FilePath>
-            </File>
-            <File>
-              <FileName>event_groups.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\framework\middleware\FreeRTOS\event_groups.c</FilePath>
-            </File>
-            <File>
-              <FileName>list.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\framework\middleware\FreeRTOS\list.c</FilePath>
-            </File>
-            <File>
-              <FileName>queue.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\framework\middleware\FreeRTOS\queue.c</FilePath>
-            </File>
-            <File>
-              <FileName>tasks.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\framework\middleware\FreeRTOS\tasks.c</FilePath>
-            </File>
-            <File>
-              <FileName>timers.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\framework\middleware\FreeRTOS\timers.c</FilePath>
-            </File>
-            <File>
-              <FileName>port.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\framework\middleware\FreeRTOS\portable\RVDS\ARM_CM4F\port.c</FilePath>
-            </File>
-            <File>
-              <FileName>heap_4.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\framework\middleware\FreeRTOS\portable\MemMang\heap_4.c</FilePath>
-            </File>
-            <File>
-              <FileName>FreeRTOSConfig.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\..\framework\middleware\FreeRTOS\include\FreeRTOSConfig.h</FilePath>
             </File>
           </Files>
         </Group>
@@ -2244,6 +2063,141 @@
           </Files>
         </Group>
         <Group>
+          <GroupName>framework/middlewares/FreeRTOS</GroupName>
+          <Files>
+            <File>
+              <FileName>croutine.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\middleware\FreeRTOS\croutine.c</FilePath>
+            </File>
+            <File>
+              <FileName>event_groups.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\middleware\FreeRTOS\event_groups.c</FilePath>
+            </File>
+            <File>
+              <FileName>list.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\middleware\FreeRTOS\list.c</FilePath>
+            </File>
+            <File>
+              <FileName>queue.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\middleware\FreeRTOS\queue.c</FilePath>
+            </File>
+            <File>
+              <FileName>tasks.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\middleware\FreeRTOS\tasks.c</FilePath>
+            </File>
+            <File>
+              <FileName>timers.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\middleware\FreeRTOS\timers.c</FilePath>
+            </File>
+            <File>
+              <FileName>port.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\middleware\FreeRTOS\portable\RVDS\ARM_CM4F\port.c</FilePath>
+            </File>
+            <File>
+              <FileName>heap_4.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\middleware\FreeRTOS\portable\MemMang\heap_4.c</FilePath>
+            </File>
+            <File>
+              <FileName>FreeRTOSConfig.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\..\framework\middleware\FreeRTOS\include\FreeRTOSConfig.h</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>framework/middlewares/helix</GroupName>
+          <Files>
+            <File>
+              <FileName>asmmisc_rvds.s</FileName>
+              <FileType>2</FileType>
+              <FilePath>..\..\framework\middleware\helix\real\arm\asmmisc_rvds.s</FilePath>
+            </File>
+            <File>
+              <FileName>asmpoly_thumb2_rvds.s</FileName>
+              <FileType>2</FileType>
+              <FilePath>..\..\framework\middleware\helix\real\arm\asmpoly_thumb2_rvds.s</FilePath>
+            </File>
+            <File>
+              <FileName>bitstream.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\middleware\helix\real\bitstream.c</FilePath>
+            </File>
+            <File>
+              <FileName>buffers.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\middleware\helix\real\buffers.c</FilePath>
+            </File>
+            <File>
+              <FileName>dct32.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\middleware\helix\real\dct32.c</FilePath>
+            </File>
+            <File>
+              <FileName>dequant.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\middleware\helix\real\dequant.c</FilePath>
+            </File>
+            <File>
+              <FileName>dqchan.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\middleware\helix\real\dqchan.c</FilePath>
+            </File>
+            <File>
+              <FileName>huffman.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\middleware\helix\real\huffman.c</FilePath>
+            </File>
+            <File>
+              <FileName>hufftabs.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\middleware\helix\real\hufftabs.c</FilePath>
+            </File>
+            <File>
+              <FileName>imdct.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\middleware\helix\real\imdct.c</FilePath>
+            </File>
+            <File>
+              <FileName>scalfact.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\middleware\helix\real\scalfact.c</FilePath>
+            </File>
+            <File>
+              <FileName>stproc.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\middleware\helix\real\stproc.c</FilePath>
+            </File>
+            <File>
+              <FileName>subband.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\middleware\helix\real\subband.c</FilePath>
+            </File>
+            <File>
+              <FileName>trigtabs.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\middleware\helix\real\trigtabs.c</FilePath>
+            </File>
+            <File>
+              <FileName>mp3dec.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\middleware\helix\mp3dec.c</FilePath>
+            </File>
+            <File>
+              <FileName>mp3tabs.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\middleware\helix\mp3tabs.c</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
           <GroupName>framework/middlewares/letter-shell</GroupName>
           <Files>
             <File>
@@ -2390,6 +2344,92 @@
           </Files>
         </Group>
         <Group>
+          <GroupName>framework/services/audio</GroupName>
+          <Files>
+            <File>
+              <FileName>audio_svc.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\services\audio\audio_svc.c</FilePath>
+            </File>
+            <File>
+              <FileName>audio_spectrum.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\services\audio\audio_spectrum.c</FilePath>
+            </File>
+            <File>
+              <FileName>audio_dec_mp3.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\services\audio\audio_dec_mp3.c</FilePath>
+            </File>
+            <File>
+              <FileName>audio_dec_wav.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\services\audio\audio_dec_wav.c</FilePath>
+            </File>
+            <File>
+              <FileName>audio_dec_flac.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\services\audio\audio_dec_flac.c</FilePath>
+              <FileOption>
+                <CommonProperty>
+                  <UseCPPCompiler>2</UseCPPCompiler>
+                  <RVCTCodeConst>0</RVCTCodeConst>
+                  <RVCTZI>0</RVCTZI>
+                  <RVCTOtherData>0</RVCTOtherData>
+                  <ModuleSelection>0</ModuleSelection>
+                  <IncludeInBuild>2</IncludeInBuild>
+                  <AlwaysBuild>2</AlwaysBuild>
+                  <GenerateAssemblyFile>2</GenerateAssemblyFile>
+                  <AssembleAssemblyFile>2</AssembleAssemblyFile>
+                  <PublicsOnly>2</PublicsOnly>
+                  <StopOnExitCode>11</StopOnExitCode>
+                  <CustomArgument></CustomArgument>
+                  <IncludeLibraryModules></IncludeLibraryModules>
+                  <ComprImg>1</ComprImg>
+                </CommonProperty>
+                <FileArmAds>
+                  <Cads>
+                    <interw>2</interw>
+                    <Optim>4</Optim>
+                    <oTime>1</oTime>
+                    <SplitLS>2</SplitLS>
+                    <OneElfS>2</OneElfS>
+                    <Strict>2</Strict>
+                    <EnumInt>2</EnumInt>
+                    <PlainCh>2</PlainCh>
+                    <Ropi>2</Ropi>
+                    <Rwpi>2</Rwpi>
+                    <wLevel>0</wLevel>
+                    <uThumb>2</uThumb>
+                    <uSurpInc>2</uSurpInc>
+                    <uC99>2</uC99>
+                    <uGnu>2</uGnu>
+                    <useXO>2</useXO>
+                    <v6Lang>0</v6Lang>
+                    <v6LangP>0</v6LangP>
+                    <vShortEn>2</vShortEn>
+                    <vShortWch>2</vShortWch>
+                    <v6Lto>2</v6Lto>
+                    <v6WtE>2</v6WtE>
+                    <v6Rtti>2</v6Rtti>
+                    <VariousControls>
+                      <MiscControls></MiscControls>
+                      <Define></Define>
+                      <Undefine></Undefine>
+                      <IncludePath></IncludePath>
+                    </VariousControls>
+                  </Cads>
+                </FileArmAds>
+              </FileOption>
+            </File>
+            <File>
+              <FileName>audio_dec_pcm.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\services\audio\audio_dec_pcm.c</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
           <GroupName>framework/services/event</GroupName>
           <Files>
             <File>
@@ -2451,6 +2491,21 @@
               <FileName>os_svc.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\..\framework\services\os\os_svc.h</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>framework/services/sensor</GroupName>
+          <Files>
+            <File>
+              <FileName>sensor_svc.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\services\sensor\sensor_svc.c</FilePath>
+            </File>
+            <File>
+              <FileName>sensor_svc.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\..\framework\services\sensor\sensor_svc.h</FilePath>
             </File>
           </Files>
         </Group>
@@ -2545,21 +2600,6 @@
               <FileName>settings_svc.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\..\framework\services\settings\settings_svc.h</FilePath>
-            </File>
-          </Files>
-        </Group>
-        <Group>
-          <GroupName>framework/services/sensor</GroupName>
-          <Files>
-            <File>
-              <FileName>sensor_svc.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\framework\services\sensor\sensor_svc.c</FilePath>
-            </File>
-            <File>
-              <FileName>sensor_svc.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\..\framework\services\sensor\sensor_svc.h</FilePath>
             </File>
           </Files>
         </Group>
@@ -2678,6 +2718,21 @@
           </Files>
         </Group>
         <Group>
+          <GroupName>framework/services/usb/msc</GroupName>
+          <Files>
+            <File>
+              <FileName>usb_msc_svc.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\services\usb\msc\usb_msc_svc.c</FilePath>
+            </File>
+            <File>
+              <FileName>usb_msc_svc.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\..\framework\services\usb\msc\usb_msc_svc.h</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
           <GroupName>framework/services/wdt</GroupName>
           <GroupOption>
             <CommonProperty>
@@ -2761,61 +2816,6 @@
             </File>
           </Files>
         </Group>
-        <Group>
-          <GroupName>board/USB_DEVICE/App</GroupName>
-          <Files>
-            <File>
-              <FileName>usb_device.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\USB_DEVICE\App\usb_device.c</FilePath>
-            </File>
-            <File>
-              <FileName>usbd_desc.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\USB_DEVICE\App\usbd_desc.c</FilePath>
-            </File>
-            <File>
-              <FileName>usbd_cdc_if.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\USB_DEVICE\App\usbd_cdc_if.c</FilePath>
-            </File>
-            <File>
-              <FileName>usbd_storage_if.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\USB_DEVICE\App\usbd_storage_if.c</FilePath>
-            </File>
-          </Files>
-        </Group>
-        <Group>
-          <GroupName>framework/services/usb/msc</GroupName>
-          <Files>
-            <File>
-              <FileName>usb_msc_svc.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\framework\services\usb\msc\usb_msc_svc.c</FilePath>
-            </File>
-            <File>
-              <FileName>usb_msc_svc.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\..\framework\services\usb\msc\usb_msc_svc.h</FilePath>
-            </File>
-          </Files>
-        </Group>
-        <Group>
-          <GroupName>board/USB_DEVICE/Target</GroupName>
-          <Files>
-            <File>
-              <FileName>usbd_conf.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\USB_DEVICE\Target\usbd_conf.c</FilePath>
-            </File>
-            <File>
-              <FileName>usbd_sources.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\USB_DEVICE\Target\usbd_sources.c</FilePath>
-            </File>
-          </Files>
-        </Group>
       </Groups>
     </Target>
   </Targets>
@@ -2825,5 +2825,14 @@
     <components/>
     <files/>
   </RTE>
+
+  <LayerInfo>
+    <Layers>
+      <Layer>
+        <LayName>Project</LayName>
+        <LayPrjMark>1</LayPrjMark>
+      </Layer>
+    </Layers>
+  </LayerInfo>
 
 </Project>

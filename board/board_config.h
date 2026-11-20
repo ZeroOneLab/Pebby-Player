@@ -72,10 +72,10 @@
  *  显示设备
  * ================================================================ */
 /* ── OLED 显示屏（SSD1315，128×64，4线SPI：SCK/MOSI 走 SPI_0 总线，CS/RES/DC 走 GPIO） ── */
-#define BOARD_LCD_0_SPI_IDX            BOARD_SPI_0_IDX /**< @brief OLED 挂载的 SPI 总线 */
-#define BOARD_LCD_0_GPIO_RES_IDX       8u              /**< @brief OLED RES，PB13，低有效 */
-#define BOARD_LCD_0_GPIO_DC_IDX        9u              /**< @brief OLED DC，PB14 */
-#define BOARD_LCD_0_GPIO_CS_IDX        7u              /**< @brief OLED CS，PB12，低有效 */
+#define BOARD_LCD_0_SPI_IDX             BOARD_SPI_0_IDX /**< @brief OLED 挂载的 SPI 总线 */
+#define BOARD_LCD_0_GPIO_RES_IDX        8u              /**< @brief OLED RES，PB13，低有效 */
+#define BOARD_LCD_0_GPIO_DC_IDX         9u              /**< @brief OLED DC，PB14 */
+#define BOARD_LCD_0_GPIO_CS_IDX         7u              /**< @brief OLED CS，PB12，低有效 */
 
 
 /* ================================================================
@@ -108,10 +108,10 @@
  *  音频设备
  * ================================================================ */
 /* ── ES8388 音频编解码器（控制走软件I2C，数据走I2S） ── */
-#define BOARD_AUDIO_CODEC_0_I2C_EN            1u              /**< @brief 本板使用 ES8388 音频编解码器 */
-#define BOARD_AUDIO_CODEC_0_I2C_CHANNEL       BOARD_I2C_0_IDX /**< @brief 音频编解码器控制总线逻辑索引 */
-#define BOARD_AUDIO_CODEC_0_I2S_CHANNEL       BOARD_I2S_0_IDX /**< @brief ES8388 挂 I2S_0 */
-#define BOARD_AUDIO_CODEC_0_I2C_ADDR          0x10u           /**< @brief ES8388 7 位 I2C 设备地址（AD0 接地） */
+#define BOARD_AUDIO_CODEC_0_I2C_EN      1u              /**< @brief 本板使用 ES8388 音频编解码器 */
+#define BOARD_AUDIO_CODEC_0_I2C_CHANNEL BOARD_I2C_0_IDX /**< @brief 音频编解码器控制总线逻辑索引 */
+#define BOARD_AUDIO_CODEC_0_I2S_CHANNEL BOARD_I2S_0_IDX /**< @brief ES8388 挂 I2S_0 */
+#define BOARD_AUDIO_CODEC_0_I2C_ADDR    0x10u           /**< @brief ES8388 7 位 I2C 设备地址（AD0 接地） */
 
 
 /* ================================================================
