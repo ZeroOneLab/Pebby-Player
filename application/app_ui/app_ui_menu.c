@@ -95,12 +95,125 @@ menu_t m_ebook_format = {
     .menuPar.wMessage_Par = { .Press_func = app_ebook_ui_show_formats },
 };
 
+static menu_t s_ebook_continue, s_ebook_end, s_ebook_chapter_entry, s_ebook_percent, s_ebook_encoding;
+static menu_t s_ebook_auto, s_ebook_utf8, s_ebook_gbk, s_ebook_utf16_le, s_ebook_utf16_be;
+
+/* 父菜单由选书来源决定，可以是浏览书籍或最近阅读。 */
+struct menu_t m_ebook_book = {
+    .subMenu = &s_ebook_continue,
+    .titel = { .str_zh_CN = "书籍", .str_en_US = "Book" },
+    .menuType = mList,
+    .menuPar.mList_Par = {
+        .begin_fun = app_ebook_ui_book_begin,
+        .loop_fun = app_ebook_ui_book_loop,
+        .quit_fun = app_ebook_ui_book_quit,
+    },
+};
+
+static menu_t s_ebook_continue = {
+    .fatherMenu = &m_ebook_book,
+    .nextMenu = &s_ebook_end,
+    .discribe = { .str_zh_CN = "继续阅读", .str_en_US = "Continue Reading" },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par = { .Press_func = app_ebook_ui_continue },
+};
+
+static menu_t s_ebook_end = {
+    .fatherMenu = &m_ebook_book,
+    .nextMenu = &s_ebook_chapter_entry,
+    .discribe = { .str_zh_CN = "结束阅读", .str_en_US = "End Reading" },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par = { .Press_func = app_ebook_ui_end },
+};
+
+static menu_t s_ebook_chapter_entry = {
+    .fatherMenu = &m_ebook_book,
+    .nextMenu = &s_ebook_percent,
+    .discribe = { .str_zh_CN = "章节目录", .str_en_US = "Chapters" },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par = { .Press_func = app_ebook_ui_show_chapters },
+};
+
+menu_t m_ebook_chapters = {
+    .fatherMenu = &m_ebook_book,
+    .subMenu = APP_STORAGE_FB_ROOT,
+    .titel = { .str_zh_CN = "章节目录", .str_en_US = "Chapters" },
+    .menuType = mList,
+    .menuPar.mList_Par = {
+        .begin_fun = app_ebook_ui_chapters_begin,
+        .loop_fun = app_ebook_ui_book_loop,
+        .quit_fun = fb_text_list_end,
+    },
+};
+
+static menu_t s_ebook_percent = {
+    .fatherMenu = &m_ebook_book,
+    .nextMenu = &s_ebook_encoding,
+    .discribe = { .str_zh_CN = "百分比跳转", .str_en_US = "Go to Percent" },
+    .menuType = wSlider,
+    .menuPar.wSliderTip_Par = {
+        .Push_tip_func = app_ebook_ui_percent_begin,
+        .End_tip_func = app_ebook_ui_percent_confirm,
+        .pvalue = &g_app_ebook_percent,
+        .tip_string = { .str_zh_CN = "跳转%", .str_en_US = "Jump %" },
+        .min = 0,
+        .max = 100,
+        .step = 1,
+    },
+};
+
+static menu_t s_ebook_encoding = {
+    .fatherMenu = &m_ebook_book,
+    .subMenu = &s_ebook_auto,
+    .titel = { .str_zh_CN = "文本编码", .str_en_US = "Encoding" },
+    .discribe = { .str_zh_CN = "文本编码", .str_en_US = "Encoding" },
+    .menuType = mList,
+    .menuPar.mList_Par = {
+        .begin_fun = app_ebook_ui_encoding_begin,
+        .loop_fun = app_ebook_ui_book_loop,
+    },
+};
+
+static menu_t s_ebook_auto = {
+    .fatherMenu = &s_ebook_encoding, .nextMenu = &s_ebook_utf8,
+    .discribe = { .str_zh_CN = "自动", .str_en_US = "Auto" },
+    .menuType = wCheckBox,
+    .menuPar.wCheckBox_Par = { &g_app_ebook_encoding_selected[BOOK_AUTO], app_ebook_ui_encoding_apply },
+};
+
+static menu_t s_ebook_utf8 = {
+    .fatherMenu = &s_ebook_encoding, .nextMenu = &s_ebook_gbk,
+    .discribe = { .str_zh_CN = "UTF-8", .str_en_US = "UTF-8" },
+    .menuType = wCheckBox,
+    .menuPar.wCheckBox_Par = { &g_app_ebook_encoding_selected[BOOK_UTF8], app_ebook_ui_encoding_apply },
+};
+
+static menu_t s_ebook_gbk = {
+    .fatherMenu = &s_ebook_encoding, .nextMenu = &s_ebook_utf16_le,
+    .discribe = { .str_zh_CN = "GBK / GB2312", .str_en_US = "GBK / GB2312" },
+    .menuType = wCheckBox,
+    .menuPar.wCheckBox_Par = { &g_app_ebook_encoding_selected[BOOK_GBK], app_ebook_ui_encoding_apply },
+};
+
+static menu_t s_ebook_utf16_le = {
+    .fatherMenu = &s_ebook_encoding, .nextMenu = &s_ebook_utf16_be,
+    .discribe = { .str_zh_CN = "UTF-16 LE", .str_en_US = "UTF-16 LE" },
+    .menuType = wCheckBox,
+    .menuPar.wCheckBox_Par = { &g_app_ebook_encoding_selected[BOOK_UTF16_LE], app_ebook_ui_encoding_apply },
+};
+
+static menu_t s_ebook_utf16_be = {
+    .fatherMenu = &s_ebook_encoding,
+    .discribe = { .str_zh_CN = "UTF-16 BE", .str_en_US = "UTF-16 BE" },
+    .menuType = wCheckBox,
+    .menuPar.wCheckBox_Par = { &g_app_ebook_encoding_selected[BOOK_UTF16_BE], app_ebook_ui_encoding_apply },
+};
+
 menu_t m_ebook_read = {
-    .fatherMenu = &m_ebook_browse,
+    .fatherMenu = &m_ebook_book,
     .titel = { .str_zh_CN = "电子书", .str_en_US = "E-books" },
     .menuType = mPorgram,
     .menuPar.mPorgram_Par = {
-        .begin_fun = app_ebook_ui_begin,
         .loop_fun = app_ebook_ui_loop,
         .quit_fun = app_ebook_ui_quit,
         .refresh_fun = app_ebook_ui_refresh,
@@ -1313,7 +1426,7 @@ struct menu_t m_music_play = {
 menu_t m_sys_display = {
     .fatherMenu = &m_main,
     .subMenu = &m_sys_brightness,
-    .nextMenu = &m_sys_reboot,
+    .nextMenu = &m_system,
     .titel =
         {
             .str_zh_CN = "显示",
@@ -1322,11 +1435,11 @@ menu_t m_sys_display = {
     .discribe =
         {
 #if APP_PLAYER_EN
-            .str_zh_CN = "8.显示",
-            .str_en_US = "8.Display",
-#else
             .str_zh_CN = "7.显示",
             .str_en_US = "7.Display",
+#else
+            .str_zh_CN = "6.显示",
+            .str_en_US = "6.Display",
 #endif
         },
     .menuType = mList, // 菜单类型
@@ -1687,7 +1800,7 @@ menu_t m_storage_sd_free = {
 menu_t m_usb = {
     .fatherMenu = &m_main,
     .subMenu = &m_storage_sd_reader,
-    .nextMenu = &m_system,
+    .nextMenu = &m_sys_display,
     .titel = { .str_zh_CN = "USB功能", .str_en_US = "USB" },
     .discribe = {
 #if APP_PLAYER_EN
@@ -1819,7 +1932,7 @@ menu_t m_sys_language_en = {
 menu_t m_system = {
     .fatherMenu = &m_main,
     .subMenu = &m_sys_language,
-    .nextMenu = &m_sys_display,
+    .nextMenu = &m_sys_reboot,
     .titel =
         {
             .str_zh_CN = "系统设置",
@@ -1828,11 +1941,11 @@ menu_t m_system = {
     .discribe =
         {
 #if APP_PLAYER_EN
+            .str_zh_CN = "8.系统设置",
+            .str_en_US = "8.Settings",
+#else
             .str_zh_CN = "7.系统设置",
             .str_en_US = "7.Settings",
-#else
-            .str_zh_CN = "6.系统设置",
-            .str_en_US = "6.Settings",
 #endif
         },
     .menuType = mList, // 菜单类型

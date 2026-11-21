@@ -221,6 +221,7 @@ typedef struct Wegui_tip
 	tip_state_t state;//有无弹窗
 	tip_type_t type;//当前弹窗的类型
 	uint8_t fonts_high;
+	uint8_t cancel_on_down; //滑条可选：下键取消
 
 	int16_t   pos_y;//目标位置y
 	int16_t   pos_x;//目标位置x

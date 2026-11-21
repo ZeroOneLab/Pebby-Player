@@ -552,6 +552,12 @@ static void key_down_func(uint16_t ms_stick)
 			}
 		}
 		case slider:
+			if (i == start_short_press && wegui.tip.cancel_on_down)
+			{
+				wegui_tip_quit();
+				wegui_wait_key_release();
+				buzz_play_music(music_ctrl);
+			}
 			break;
 		}
 	}

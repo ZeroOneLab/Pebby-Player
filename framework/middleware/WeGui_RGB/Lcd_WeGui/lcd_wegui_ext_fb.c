@@ -270,9 +270,9 @@ static uint8_t s_name_scroll_cursor;
 static uint8_t s_font_notice;
 #endif
 static char s_path[FB_PATH_LEN] = "0:";
-static uint16_t s_file_total;
-static uint16_t s_current_idx; /**< 目录序号从 1 起，0 表示标题 */
-static uint16_t s_top_idx;
+static uint32_t s_file_total;
+static uint32_t s_current_idx; /**< 序号从 1 起，0 表示标题 */
+static uint32_t s_top_idx;
 static uint32_t s_dir_revision;
 static uint8_t s_dir_cached;
 static uint8_t s_dir_slots;    /**< 位图中置位的可见槽位是目录 */
@@ -286,6 +286,9 @@ static fb_callback_t s_callback;
 static const fb_list_source_t *s_list_source; /**< 借用调用方持有的回调表 */
 static menu_t *s_owner;
 static uint8_t s_suspended;
+static const fb_text_list_source_t *s_text_list;
+static menu_t *s_saved_owner;
+static uint16_t s_saved_total, s_saved_cursor, s_saved_top;
 
 static uint8_t fb_directory_current(void)
 {
@@ -351,7 +354,7 @@ static void refresh_slots(void)
     if (s_file_total == 0 || s_top_idx > s_file_total) {
         valid = 0;
     } else {
-        uint16_t left = s_file_total - s_top_idx + 1;
+        uint32_t left = s_file_total - s_top_idx + 1u;
         valid = (left > FB_SLOT_COUNT) ? FB_SLOT_COUNT : (uint8_t)left;
     }
 
@@ -359,7 +362,12 @@ static void refresh_slots(void)
     s_dir_slots = 0u;
     window.first = s_top_idx;
     window.count = valid;
-    if (s_list_source) {
+    if (s_text_list) {
+        for (uint8_t i = 0u; i < valid; i++) {
+            if (s_text_list->label(s_top_idx + i, s_name_buf[i], FB_NAME_LEN) != ERR_OK)
+                s_name_buf[i][0] = '\0';
+        }
+    } else if (s_list_source) {
         for (uint8_t i = 0u; i < valid; i++) {
             char *name = s_name_buf[i];
             const char *leaf;
@@ -392,8 +400,15 @@ static void refresh_slots(void)
     }
 
     /* 滚动条按完整列表定位，菜单链表只含可见槽位。 */
-    mList_par.ext_item_count = s_file_total;
-    mList_par.ext_offset     = (int32_t)(s_top_idx - 1u) * mList_par.list_y_scape;
+    /* 极长的文本列表按比例映射滚动条，实际条目序号仍保留 32 位。 */
+    if (s_file_total > UINT16_MAX) {
+        mList_par.ext_item_count = UINT16_MAX;
+        mList_par.ext_offset = (int32_t)(((uint64_t)(s_top_idx - 1u) * UINT16_MAX) / s_file_total)
+                              * mList_par.list_y_scape;
+    } else {
+        mList_par.ext_item_count = (uint16_t)s_file_total;
+        mList_par.ext_offset = (int32_t)(s_top_idx - 1u) * mList_par.list_y_scape;
+    }
 
     mList_par.scrool_timer = 0;
 }
@@ -402,7 +417,7 @@ static void sync_cursor(void)
 {
     uint8_t cursor;
 
-    if (s_current_idx >= s_top_idx && s_current_idx < s_top_idx + FB_SLOT_COUNT) {
+    if (s_current_idx >= s_top_idx && s_current_idx - s_top_idx < FB_SLOT_COUNT) {
         cursor = (uint8_t)(s_current_idx - s_top_idx + 1);
     } else if (s_current_idx == 0) {
         cursor = 0;
@@ -536,7 +551,46 @@ int fb_list_begin(const fb_list_source_t *source)
 /* 返回真实列表序号，显示槽位序号只用于绘制。 */
 uint16_t fb_get_index(void)
 {
-    return fb_is_active() ? s_current_idx : 0u;
+    return fb_is_active() && !s_text_list ? (uint16_t)s_current_idx : 0u;
+}
+
+int fb_text_list_begin(const fb_text_list_source_t *source, uint32_t count)
+{
+    if (!source || !source->label || !source->select || !count) return ERR_PARAM;
+    if (s_active || s_text_list) return ERR_BUSY;
+
+    s_saved_owner = s_owner;
+    s_saved_total = (uint16_t)s_file_total;
+    s_saved_cursor = (uint16_t)s_current_idx;
+    s_saved_top = (uint16_t)s_top_idx;
+    s_text_list = source;
+    s_owner = wegui.menu;
+    s_file_total = count;
+    s_current_idx = s_top_idx = 1u;
+    s_active = 1u;
+    /* 窗口即将被章节标题覆盖，恢复目录时重新读取。 */
+    s_dir_cached = 0u;
+#if WEGUI_FONT_CHINESE_EN == 2
+    s_font_notice = 0u;
+#endif
+    refresh_slots();
+    sync_cursor();
+    return ERR_OK;
+}
+
+void fb_text_list_end(void)
+{
+    if (!s_text_list) return;
+#if WEGUI_FONT_CHINESE_EN == 2
+    fb_text_clear();
+#endif
+    s_text_list = NULL;
+    s_active = 0u;
+    s_owner = s_saved_owner;
+    s_file_total = s_saved_total;
+    s_current_idx = s_saved_cursor;
+    s_top_idx = s_saved_top;
+    mList_par.ext_item_count = 0u;
 }
 
 static void fb_draw_name(int16_t x, int16_t y, char *text)
@@ -572,6 +626,7 @@ void fb_draw_utf8_string(int16_t x, int16_t y, char *text)
 /* 释放浏览状态，本页字形仍可在缓存中复用。 */
 void fb_quit(void)
 {
+    fb_text_list_end();
 #if WEGUI_FONT_CHINESE_EN == 2
     fb_text_clear();
 #endif
@@ -592,14 +647,14 @@ void fb_suspend(void)
     fb_text_clear();
 #endif
     s_active    = 0;
-    s_owner     = 0x00;
     s_suspended = 1;
+    mList_par.ext_item_count = 0u;
 }
 
 /* 目录版本相同时复用可见窗口。 */
 void fb_resume(void)
 {
-    if (!s_suspended) return;
+    if (!s_suspended || s_owner != wegui.menu) return;
 
     s_owner     = wegui.menu;
     s_active    = 1;
@@ -616,7 +671,8 @@ void fb_resume(void)
     }
 
     if (s_list_source) {
-        if (s_list_source->count(&s_file_total) != ERR_OK) s_file_total = 0u;
+        uint16_t count;
+        s_file_total = s_list_source->count(&count) == ERR_OK ? count : 0u;
     } else fb_count_directory();
 
     if (s_current_idx > s_file_total) s_current_idx = s_file_total;
@@ -686,8 +742,8 @@ uint8_t fb_key_handler(uint8_t key, uint8_t allow_loop)
     if (key == 4 && cursor == 0) key = 2;
 
     if (key == 1 || key == 3) {
-        uint16_t previous = s_current_idx;
-        uint16_t previous_top = s_top_idx;
+        uint32_t previous = s_current_idx;
+        uint32_t previous_top = s_top_idx;
 
         /* 0 是标题行；使用真实目录索引，不让四个显示槽位独立循环。 */
         if (key == 1 && s_current_idx > 0) {
@@ -705,14 +761,14 @@ uint8_t fb_key_handler(uint8_t key, uint8_t allow_loop)
             s_top_idx = 1;
         } else if (s_current_idx < s_top_idx) {
             s_top_idx = s_current_idx;
-        } else if (s_current_idx >= s_top_idx + FB_SLOT_COUNT) {
+        } else if (s_current_idx - s_top_idx >= FB_SLOT_COUNT) {
             s_top_idx = s_current_idx - FB_SLOT_COUNT + 1;
         }
         if (s_top_idx != previous_top) refresh_slots();
         sync_cursor();
         return 1u;
     } else if (key == 2) {
-        if (s_list_source || s_depth == 0) {
+        if (s_text_list || s_list_source || s_depth == 0) {
             return wegui_mlist_Back_menu();
         }
 
@@ -730,10 +786,14 @@ uint8_t fb_key_handler(uint8_t key, uint8_t allow_loop)
         mList_par.list_y_offset_cur     = 0;
         mList_par.list_y_offset_target  = 0;
     } else if (key == 4) {
+        if (s_text_list) {
+            s_text_list->select(s_current_idx);
+            return 1u;
+        }
         if (s_list_source) {
             char path[FB_PATH_LEN];
             if (s_current_idx && s_callback &&
-                s_list_source->path(s_current_idx, path, sizeof(path)) == ERR_OK)
+                s_list_source->path((uint16_t)s_current_idx, path, sizeof(path)) == ERR_OK)
                 s_callback(path);
             return 1u;
         }
@@ -827,6 +887,17 @@ int fb_list_begin(const fb_list_source_t *source)
 {
     (void)source;
     return ERR_NOT_SUPPORT;
+}
+
+int fb_text_list_begin(const fb_text_list_source_t *source, uint32_t count)
+{
+    (void)source;
+    (void)count;
+    return ERR_NOT_SUPPORT;
+}
+
+void fb_text_list_end(void)
+{
 }
 
 uint16_t fb_get_index(void)

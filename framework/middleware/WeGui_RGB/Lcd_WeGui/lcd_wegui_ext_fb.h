@@ -115,6 +115,12 @@ typedef struct {
     int (*path)(uint16_t index, char *path, uint32_t size); /**< 1 起序号，输出完整路径 */
 } fb_list_source_t;
 
+/** 文本列表复用可见窗口，序号从 1 起，标签保留完整文本。 */
+typedef struct {
+    int (*label)(uint32_t index, char *text, uint32_t size);
+    void (*select)(uint32_t index);
+} fb_text_list_source_t;
+
 /* ================================================================
  *  API
  * ================================================================ */
@@ -135,6 +141,10 @@ void fb_begin(void);
  * @note    不提供目录层级；确认交给 fb_set_callback，返回键退出当前菜单。
  */
 int fb_list_begin(const fb_list_source_t *source);
+
+/** 在当前菜单显示文本列表，原先挂起的文件浏览位置可在退出后恢复。 */
+int fb_text_list_begin(const fb_text_list_source_t *source, uint32_t count);
+void fb_text_list_end(void);
 
 /**
  * @brief   查询当前列表中的真实选中序号

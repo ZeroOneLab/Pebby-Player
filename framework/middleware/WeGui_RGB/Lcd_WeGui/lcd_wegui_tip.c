@@ -118,6 +118,7 @@ void wegui_push_slider_tip(int16_t y, char* string, int16_t *p_value,int16_t val
 
 	wegui.tip.state = ENTERING;
 	wegui.tip.type = slider;
+	wegui.tip.cancel_on_down = 0u;
 	wegui.tip.pos_x = (SCREEN_WIDTH - BAR_TIP_WIDTH)/2;//弹窗目标位置x(默认居中)
 	wegui.tip.pos_y = y;//弹窗目标位置y
 	wegui.tip.cur_x = (SCREEN_WIDTH - BAR_TIP_WIDTH)/2;//起始位置x

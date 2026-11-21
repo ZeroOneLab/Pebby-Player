@@ -10,6 +10,11 @@
 #include <stdint.h>
 #include "wegui_4key_port.h"
 
+enum { BOOK_AUTO, BOOK_UTF8, BOOK_GBK, BOOK_UTF16_LE, BOOK_UTF16_BE, BOOK_ENCODING_COUNT };
+
+extern int16_t g_app_ebook_percent;
+extern uint8_t g_app_ebook_encoding_selected[BOOK_ENCODING_COUNT];
+
 /** @brief 显示阅读按键或文本格式说明弹窗。 */
 void app_ebook_ui_show_controls(void);
 void app_ebook_ui_show_formats(void);
@@ -19,8 +24,17 @@ void app_ebook_ui_browser_begin(void);
 void app_ebook_ui_browser_loop(void);
 /** @brief 挂起或退出文件浏览器。 @param 无 @retval 无 */
 void app_ebook_ui_browser_quit(void);
-/** @brief 打开选中的 TXT 并恢复有效进度。 @param 无 @retval 无 */
-void app_ebook_ui_begin(void);
+void app_ebook_ui_book_begin(void);
+void app_ebook_ui_book_loop(void);
+void app_ebook_ui_book_quit(void);
+void app_ebook_ui_continue(void);
+void app_ebook_ui_end(void);
+void app_ebook_ui_show_chapters(void);
+void app_ebook_ui_chapters_begin(void);
+void app_ebook_ui_percent_begin(void);
+void app_ebook_ui_percent_confirm(void);
+void app_ebook_ui_encoding_begin(void);
+void app_ebook_ui_encoding_apply(void);
 /** @brief 分段排版、检查介质并低频保存进度。 @param 无 @retval 无 */
 void app_ebook_ui_loop(void);
 /** @brief 保存已完成页面的页首位置并清理页面。 @param 无 @retval 无 */
@@ -33,7 +47,7 @@ void app_ebook_ui_quit(void);
  */
 uint8_t app_ebook_ui_refresh(uint8_t frames, uint16_t time_count);
 /**
- * @brief 分发阅读、操作菜单、跳转、章节和编码选择的五键事件
+ * @brief 处理正文阅读的五键事件
  * @param [in] key: 1 上、2 左、3 下、4 右、5 中
  * @param [in] event: 消抖后的按键事件
  * @retval 无

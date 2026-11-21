@@ -15,6 +15,8 @@ extern menu_t m_ebook_browse;
 extern menu_t m_ebook_recent;
 extern menu_t m_ebook_controls;
 extern menu_t m_ebook_format;
+extern struct menu_t m_ebook_book;
+extern menu_t m_ebook_chapters;
 extern menu_t m_ebook_read;
 extern menu_t m_games;
 extern menu_t m_game_breakout;
