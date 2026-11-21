@@ -1205,7 +1205,7 @@ int app_player_prev(void)
 }
 
 /* 与统计落盘共用快照锁，避免暂停保存期间重新启动输出。 */
-int app_player_toggle_pause(void)
+static int player_change_pause(uint8_t paused, uint8_t toggle)
 {
     audio_state_t state;
     int rc = ERR_NOT_READY;
@@ -1214,27 +1214,41 @@ int app_player_toggle_pause(void)
     app_player_update();
     os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
     audio_svc_get_state(&state);
-    if (state == AUDIO_STATE_PLAYING) {
+    if (state == AUDIO_STATE_PLAYING && (paused || toggle)) {
         rc = audio_svc_pause();
         if (rc == ERR_OK) {
             player_listening_sync();
             s_listening.pause_ms = os_svc_get_tick_ms();
             s_listening.save_pending = 1u;
         }
-    } else if (state == AUDIO_STATE_PAUSED) rc = audio_svc_resume();
+    } else if (state == AUDIO_STATE_PAUSED && (!paused || toggle)) {
+        rc = audio_svc_resume();
+    } else if (state == AUDIO_STATE_PLAYING || state == AUDIO_STATE_PAUSED) {
+        rc = ERR_OK;
+    }
     os_svc_mutex_unlock(s_snapshot_mutex);
     return rc;
 }
 
+int app_player_toggle_pause(void)
+{
+    return player_change_pause(0u, 1u);
+}
+
+int app_player_set_paused(uint8_t paused)
+{
+    return player_change_pause(paused, 0u);
+}
+
 /* 与曲目切换共用任务锁，拒绝旧界面的定位请求。 */
-int app_player_seek(uint32_t track_id, uint32_t position_ms)
+static int player_request_seek(uint32_t track_id, uint32_t position_ms, uint8_t match_track)
 {
     int rc;
 
     if (!s_initialized) return ERR_NOT_READY;
 
     os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
-    if (!s_busy || s_cancel || track_id != s_snapshot.track_id) rc = ERR_NOT_READY;
+    if (!s_busy || s_cancel || (match_track && track_id != s_snapshot.track_id)) rc = ERR_NOT_READY;
     else {
         player_listening_sync();
         rc = audio_svc_seek(position_ms);
@@ -1245,6 +1259,16 @@ int app_player_seek(uint32_t track_id, uint32_t position_ms)
     }
     os_svc_mutex_unlock(s_snapshot_mutex);
     return rc;
+}
+
+int app_player_seek(uint32_t track_id, uint32_t position_ms)
+{
+    return player_request_seek(track_id, position_ms, 1u);
+}
+
+int app_player_seek_current(uint32_t position_ms)
+{
+    return player_request_seek(0u, position_ms, 0u);
 }
 
 /* 查询也同步当前进度；不依赖播放页面是否打开。 */

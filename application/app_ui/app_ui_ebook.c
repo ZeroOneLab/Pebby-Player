@@ -33,11 +33,12 @@
 #define EBOOK_INDEX_RECORD  12u
 #define EBOOK_INDEX_PAGES   32u
 
-enum { BOOK_READ, BOOK_ACTIONS, BOOK_PERCENT, BOOK_CHAPTERS, BOOK_ENCODING, BOOK_INDEXING };
+enum { BOOK_READ, BOOK_MENU, BOOK_PERCENT, BOOK_CHAPTERS, BOOK_ENCODING, BOOK_INDEXING };
 enum { BOOK_AUTO, BOOK_UTF8, BOOK_GBK, BOOK_UTF16_LE, BOOK_UTF16_BE, BOOK_ENCODING_COUNT };
 enum { BOOK_GO_PERCENT, BOOK_GO_CHAPTERS, BOOK_GO_PREVIOUS };
-enum { BOOK_MENU_SAVE, BOOK_MENU_LIST, BOOK_MENU_CHAPTERS, BOOK_MENU_PERCENT,
-       BOOK_MENU_ENCODING, BOOK_MENU_COUNT };
+enum { BOOK_MENU_CONTINUE, BOOK_MENU_CHAPTERS, BOOK_MENU_PERCENT, BOOK_MENU_ENCODING,
+       BOOK_MENU_END, BOOK_MENU_COUNT };
+enum { BOOK_PROGRESS_READ = 1u, BOOK_PROGRESS_REFLOW = 2u };
 
 typedef struct {
     char path[FB_PATH_LEN];
@@ -93,9 +94,12 @@ typedef struct {
     uint8_t view;
     uint8_t action;
     uint8_t encoding;
+    uint8_t auto_encoding;
     uint8_t encoding_request;
     uint8_t saved_encoding;
     uint8_t saved_effective;
+    uint8_t progress_flags;
+    uint8_t saved_flags;
     uint8_t encoding_selected;
     uint8_t recent_count;
     uint8_t recent_loaded;
@@ -120,6 +124,7 @@ static int ebook_index_start(uint8_t purpose);
 static void ebook_index_step(void);
 static int ebook_chapters_prepare(void);
 static void ebook_navigate(uint8_t purpose);
+static void ebook_enter_read(void);
 
 static uint32_t ebook_u32(const uint8_t *p)
 {
@@ -151,15 +156,15 @@ static void ebook_tip(char *zh, char *en)
 void app_ebook_ui_show_controls(void)
 {
     wegui_push_message_tip(4, wegui.setting.language == zh_CN ?
-                          "上/左 上一页\n下/右 下一页\n长按中键打开选项\n选项内左退右进" :
-                          "Up/Left: previous\nDown/Right: next\nHold OK: options\nMenu: L back R OK", 8000u);
+                          "方向键翻页\n短按中键保存\n长按中键回书籍菜单\n菜单左退右进" :
+                          "Arrows: turn page\nTap OK: save\nHold OK: book menu\nMenu: L back R OK", 8000u);
 }
 
 void app_ebook_ui_show_formats(void)
 {
     wegui_push_message_tip(4, wegui.setting.language == zh_CN ?
-                          "TXT: UTF-8 / GBK\nGB2312及UTF-16 BOM\n阅读选项可选编码\nEPUB/PDF请转TXT" :
-                          "TXT: UTF-8 / GBK\nGB2312, UTF-16 BOM\nEncoding: options\nEPUB/PDF: to TXT", 8000u);
+                          "TXT: UTF-8 / GBK\nGB2312及UTF-16 BOM\n书籍菜单可选编码\nEPUB/PDF请转TXT" :
+                          "TXT: UTF-8 / GBK\nGB2312, UTF-16 BOM\nEncoding: book menu\nEPUB/PDF: to TXT", 8000u);
 }
 
 static void ebook_seek(uint32_t offset)
@@ -327,7 +332,9 @@ static uint8_t ebook_record_valid(void)
     uint32_t offset = ebook_u32(p + 20u);
     uint8_t format = memcmp(p, "PBTXT01", 8u) == 0 ||
         (memcmp(p, "PBTX2", 5u) == 0 && p[5] <= BOOK_UTF16_BE &&
-         p[6] >= BOOK_UTF8 && p[6] <= BOOK_UTF16_BE && p[7] == 1u);
+         p[6] >= BOOK_UTF8 && p[6] <= BOOK_UTF16_BE &&
+         (p[7] == 0u || p[7] == BOOK_PROGRESS_READ ||
+          p[7] == (BOOK_PROGRESS_READ | BOOK_PROGRESS_REFLOW)));
     return format &&
            ebook_u32(p + 12u) == s_book.size &&
            ebook_u32(p + 16u) == s_book.head_crc &&
@@ -344,6 +351,7 @@ static void ebook_load_progress(void)
     int rc;
     ebook_record_path(path, sizeof(path));
     for (uint8_t slot = 0u; slot < 2u; slot++) {
+        uint8_t current_format;
         rc = fs_svc_read_at(path, s_book.generation, slot * EBOOK_RECORD_BYTES,
                             s_book.buffer, EBOOK_RECORD_BYTES, &actual);
         if (rc == ERR_NOT_FOUND || rc == ERR_FS_NOENT) break;
@@ -355,10 +363,13 @@ static void ebook_load_progress(void)
         s_book.save_slot = slot;
         s_book.sequence = sequence;
         s_book.saved_offset = ebook_u32(s_book.buffer + 20u);
-        s_book.encoding_request = memcmp(s_book.buffer, "PBTX2", 5u) == 0 ? s_book.buffer[5] : BOOK_AUTO;
-        s_book.encoding = memcmp(s_book.buffer, "PBTX2", 5u) == 0 ? s_book.buffer[6] : BOOK_UTF8;
+        current_format = memcmp(s_book.buffer, "PBTX2", 5u) == 0;
+        s_book.encoding_request = current_format ? s_book.buffer[5] : BOOK_AUTO;
+        s_book.encoding = current_format ? s_book.buffer[6] : BOOK_UTF8;
+        s_book.progress_flags = current_format ? s_book.buffer[7] : BOOK_PROGRESS_READ;
         s_book.saved_encoding = s_book.encoding_request;
         s_book.saved_effective = s_book.encoding;
+        s_book.saved_flags = s_book.progress_flags;
     }
     s_book.read_len = s_book.read_pos = 0u;
 }
@@ -368,9 +379,13 @@ static int ebook_save_progress(void)
     char path[64];
     uint8_t slot = s_book.have_saved ? (uint8_t)(1u - s_book.save_slot) : 0u;
     int rc;
-    if (!s_book.valid_page || s_book.error) return ERR_NOT_READY;
+    if (s_book.error) return ERR_NOT_READY;
+    if (!s_book.have_saved && !s_book.progress_flags && s_book.encoding_request == BOOK_AUTO)
+        return ERR_OK;
     if (s_book.have_saved && s_book.saved_offset == s_book.bookmark &&
-        s_book.saved_encoding == s_book.encoding_request && s_book.saved_effective == s_book.encoding) return ERR_OK;
+        s_book.saved_encoding == s_book.encoding_request &&
+        s_book.saved_effective == s_book.encoding && s_book.saved_flags == s_book.progress_flags)
+        return ERR_OK;
     rc = fs_svc_mkdir(APP_SD_SYSTEM_DIR, s_book.generation);
     if (rc == ERR_OK) rc = fs_svc_mkdir(EBOOK_DIR, s_book.generation);
     if (rc != ERR_OK) return rc;
@@ -380,7 +395,7 @@ static int ebook_save_progress(void)
     memcpy(s_book.buffer, "PBTX2", 5u);
     s_book.buffer[5] = s_book.encoding_request;
     s_book.buffer[6] = s_book.encoding;
-    s_book.buffer[7] = 1u;
+    s_book.buffer[7] = s_book.progress_flags;
     ebook_put_u32(s_book.buffer + 8u, s_book.sequence + 1u);
     ebook_put_u32(s_book.buffer + 12u, s_book.size);
     ebook_put_u32(s_book.buffer + 16u, s_book.head_crc);
@@ -397,6 +412,7 @@ static int ebook_save_progress(void)
         s_book.saved_offset = s_book.bookmark;
         s_book.saved_encoding = s_book.encoding_request;
         s_book.saved_effective = s_book.encoding;
+        s_book.saved_flags = s_book.progress_flags;
     }
     return rc;
 }
@@ -424,7 +440,10 @@ static void ebook_history_add(uint32_t offset)
 static void ebook_fail(int rc)
 {
     s_book.error = rc;
-    s_book.view = BOOK_READ;
+    if (s_book.view != BOOK_READ) {
+        s_book.view = BOOK_MENU;
+        ebook_tip("文件读取失败", "Cannot read file");
+    }
     s_book.building = 0u;
     s_book.dirty = 1u;
     LOG_W("reading stopped: %d", rc);
@@ -440,6 +459,7 @@ static void ebook_finish_page(uint32_t next)
     s_book.scan_target = 0u;
     s_book.next_start = next;
     s_book.bookmark = s_book.page_start;
+    s_book.progress_flags = BOOK_PROGRESS_READ;
     s_book.valid_page = 1u;
     s_book.building = 0u;
     ebook_prepare_rows();
@@ -879,6 +899,13 @@ static int ebook_index_start(uint8_t purpose)
     return ERR_OK;
 }
 
+static uint8_t ebook_index_return_view(void)
+{
+    if (s_book.index_purpose == BOOK_GO_PREVIOUS) return BOOK_READ;
+    if (s_book.index_purpose == BOOK_GO_PERCENT) return BOOK_PERCENT;
+    return BOOK_MENU;
+}
+
 /* 独立保存扫描游标，借用正文读缓存；每轮最多 128 字符，不准备扫描页的字模。 */
 static void ebook_index_step(void)
 {
@@ -937,14 +964,15 @@ static void ebook_index_step(void)
         if (rc == ERR_OK) rc = ebook_index_header_write(0u);
         if (rc == ERR_OK) {
             s_book.index_ready = 1u;
-            s_book.view = BOOK_ACTIONS;
+            s_book.view = ebook_index_return_view();
             ebook_navigate(s_book.index_purpose);
             return;
         }
     }
     if (rc != ERR_OK) {
         LOG_W("index build failed: %d", rc);
-        s_book.index_ready = 0u; s_book.view = BOOK_ACTIONS;
+        s_book.index_ready = 0u;
+        s_book.view = ebook_index_return_view();
         ebook_tip("索引建立失败", "Index failed");
     }
 }
@@ -1055,7 +1083,7 @@ void app_ebook_ui_browser_loop(void)
     if (s_book.open_pending) { wegui_enter_menu(&m_ebook_read); return; }
     if (fs_svc_get_generation(APP_SD0_DRIVE, &generation) != ERR_OK) {
         s_book.resume_browser = 0u;
-        wegui_enter_menu(&m_ebook);
+        (void)wegui_mlist_Back_menu();
         ebook_tip("SD卡未就绪", "SD not ready");
         return;
     }
@@ -1070,7 +1098,7 @@ void app_ebook_ui_browser_loop(void)
         else if (s_book.browser_recent) rc = fb_list_begin(&s_recent_source);
         else { fb_set_path(APP_SD0_DRIVE); fb_begin(); }
         if (rc != ERR_OK) {
-            wegui_enter_menu(&m_ebook);
+            (void)wegui_mlist_Back_menu();
             ebook_tip("最近阅读不可用", "Recent list failed");
             return;
         }
@@ -1101,8 +1129,10 @@ void app_ebook_ui_begin(void)
     s_book.have_saved = s_book.valid_page = s_book.history_count = 0u;
     s_book.font_error = s_book.building = 0u;
     s_book.scan_target = s_book.sequence = s_book.data_start = 0u;
+    s_book.progress_flags = 0u;
     s_book.open_pending = 0u;
-    s_book.view = BOOK_READ;
+    s_book.view = BOOK_MENU;
+    s_book.action = BOOK_MENU_CONTINUE;
     s_book.encoding_request = s_book.saved_encoding = BOOK_AUTO;
     s_book.encoding = BOOK_AUTO;
     s_book.recent_pending = 0u;
@@ -1111,7 +1141,6 @@ void app_ebook_ui_begin(void)
     if (rc != ERR_OK || generation != s_book.generation) { ebook_fail(ERR_NOT_READY); return; }
     rc = ebook_recent_load();
     if (rc != ERR_OK) { LOG_W("recent list read failed: %d", rc); s_book.recent_loaded = 0u; }
-    s_book.history_count = 0u;
     rc = fs_svc_stat_stamp(s_book.path, &s_book.size, &s_book.stamp);
     if (rc == ERR_OK)
         rc = fs_svc_read_at(s_book.path, s_book.generation, 0u,
@@ -1126,6 +1155,7 @@ void app_ebook_ui_begin(void)
         { bom = BOOK_UTF16_BE; s_book.data_start = 2u; }
     else if (actual >= 3u && memcmp(s_book.buffer, "\xEF\xBB\xBF", 3u) == 0)
         { bom = BOOK_UTF8; s_book.data_start = 3u; }
+    s_book.auto_encoding = bom != BOOK_AUTO ? bom : (utf8 ? BOOK_UTF8 : BOOK_GBK);
     rc = fs_svc_read_at(s_book.path, s_book.generation,
                         s_book.size > EBOOK_READ_BYTES ? s_book.size - EBOOK_READ_BYTES : 0u,
                         s_book.buffer, sizeof(s_book.buffer), &actual);
@@ -1135,15 +1165,14 @@ void app_ebook_ui_begin(void)
     ebook_load_progress();
     if (s_book.encoding_request != BOOK_AUTO) s_book.encoding = s_book.encoding_request;
     else if (bom != BOOK_AUTO) s_book.encoding = bom;
-    else if (!s_book.have_saved) s_book.encoding = utf8 ? BOOK_UTF8 : BOOK_GBK;
-    if (s_book.saved_offset < s_book.data_start ||
-        (s_book.encoding >= BOOK_UTF16_LE && ((s_book.saved_offset - s_book.data_start) & 1u)))
-        s_book.saved_offset = s_book.data_start;
-    ebook_index_load();
+    else if (!s_book.have_saved) s_book.encoding = s_book.auto_encoding;
     s_book.bookmark = s_book.saved_offset;
+    if (!(s_book.progress_flags & BOOK_PROGRESS_REFLOW) && s_book.encoding >= BOOK_UTF16_LE &&
+        ((s_book.bookmark - s_book.data_start) & 1u)) s_book.bookmark = s_book.data_start;
+    ebook_seek(s_book.bookmark);
+    ebook_index_load();
     s_book.recent_pending = s_book.recent_loaded;
     s_book.save_tick = s_book.media_tick = os_svc_get_tick_ms();
-    ebook_start_page(s_book.saved_offset);
 }
 
 void app_ebook_ui_loop(void)
@@ -1168,7 +1197,7 @@ void app_ebook_ui_loop(void)
         }
         return;
     }
-    if (s_book.view != BOOK_READ) return;
+    if (s_book.view != BOOK_READ || !s_book.valid_page) return;
     if (now - s_book.save_tick >= EBOOK_SAVE_MS) {
         int rc;
         s_book.save_tick = now;
@@ -1182,13 +1211,14 @@ void app_ebook_ui_loop(void)
 
 void app_ebook_ui_quit(void)
 {
+    int rc;
     if (s_book.recent_pending && s_book.valid_page && !s_book.error) {
         int recent_rc = ebook_recent_promote();
         s_book.recent_pending = 0u;
         if (recent_rc != ERR_OK) LOG_W("recent list save failed: %d", recent_rc);
     }
-    int rc = ebook_save_progress();
-    if (rc != ERR_OK && s_book.valid_page && !s_book.error) {
+    rc = ebook_save_progress();
+    if (rc != ERR_OK && !s_book.error) {
         LOG_W("progress save failed: %d", rc);
         ebook_tip("进度保存失败", "Progress not saved");
     }
@@ -1206,42 +1236,47 @@ static uint32_t ebook_percent(uint32_t position)
                       (s_book.size - s_book.data_start));
 }
 
-static void ebook_return_read(void)
+static void ebook_enter_read(void)
 {
+    uint32_t start = s_book.bookmark;
+
     s_book.view = BOOK_READ;
-    s_book.dirty = 1u;
-    if (!s_book.error && s_book.valid_page) {
-        s_book.scan_target = 0u;
-        ebook_start_page(s_book.bookmark);
+    s_book.scan_target = 0u;
+    s_book.save_tick = os_svc_get_tick_ms();
+    if ((s_book.progress_flags & BOOK_PROGRESS_REFLOW) && start > s_book.data_start) {
+        /* 改编码后原字节位置可能落在字符中间，从新编码的分页边界重排。 */
+        uint32_t anchor;
+        start = s_book.data_start;
+        if (s_book.index_ready && ebook_index_anchor(s_book.bookmark, 0u, &anchor) == ERR_OK)
+            start = anchor;
+        s_book.scan_target = s_book.bookmark + 1u;
     }
+    ebook_start_page(start);
 }
 
 static void ebook_encoding_apply(void)
 {
-    uint32_t actual;
-    uint8_t bom = BOOK_AUTO;
+    uint8_t previous = s_book.encoding;
     int rc;
-    ebook_scratch();
-    rc = fs_svc_read_at(s_book.path, s_book.generation, 0u,
-                        s_book.buffer, sizeof(s_book.buffer), &actual);
-    if (rc != ERR_OK) { ebook_tip("文件读取失败", "Cannot read file"); return; }
-    s_book.data_start = 0u;
-    if (actual >= 2u && s_book.buffer[0] == 0xFFu && s_book.buffer[1] == 0xFEu)
-        { bom = BOOK_UTF16_LE; s_book.data_start = 2u; }
-    else if (actual >= 2u && s_book.buffer[0] == 0xFEu && s_book.buffer[1] == 0xFFu)
-        { bom = BOOK_UTF16_BE; s_book.data_start = 2u; }
-    else if (actual >= 3u && memcmp(s_book.buffer, "\xEF\xBB\xBF", 3u) == 0)
-        { bom = BOOK_UTF8; s_book.data_start = 3u; }
-    s_book.encoding_request = s_book.encoding_selected;
-    s_book.encoding = s_book.encoding_request != BOOK_AUTO ? s_book.encoding_request :
-        (bom != BOOK_AUTO ? bom : (ebook_utf8_sample(s_book.buffer, actual) ? BOOK_UTF8 : BOOK_GBK));
+
+    if (s_book.encoding_request != s_book.encoding_selected || s_book.error == ERR_FRAME) {
+        s_book.encoding_request = s_book.encoding_selected;
+        s_book.encoding = s_book.encoding_request == BOOK_AUTO ?
+                          s_book.auto_encoding : s_book.encoding_request;
+    }
+    if (s_book.encoding != previous || s_book.error == ERR_FRAME) {
+        if (s_book.progress_flags & BOOK_PROGRESS_READ) s_book.progress_flags |= BOOK_PROGRESS_REFLOW;
+        s_book.history_count = 0u;
+        ebook_index_load();
+    }
     s_book.error = ERR_OK;
-    s_book.valid_page = s_book.history_count = 0u;
-    s_book.scan_target = 0u;
-    s_book.bookmark = s_book.data_start;
-    ebook_index_load();
-    s_book.view = BOOK_READ;
-    ebook_start_page(s_book.data_start);
+    s_book.view = BOOK_MENU;
+    s_book.dirty = 1u;
+    rc = ebook_save_progress();
+    if (rc != ERR_OK) {
+        LOG_W("encoding save failed: %d", rc);
+        ebook_tip("编码保存失败", "Encoding not saved");
+    }
 }
 
 static void ebook_chapter_open(void)
@@ -1259,37 +1294,48 @@ static void ebook_chapter_open(void)
     ebook_start_page(page);
 }
 
-static void ebook_save_with_feedback(void)
+static void ebook_save_current(uint8_t notify_success)
 {
     int rc = ebook_save_progress();
 
     s_book.save_tick = os_svc_get_tick_ms();
-    if (rc == ERR_OK) ebook_tip("进度已保存", "Progress saved");
-    else {
+    if (rc == ERR_OK) {
+        if (notify_success) ebook_tip("进度已保存", "Progress saved");
+    } else {
         LOG_W("progress save failed: %d", rc);
         ebook_tip("进度保存失败", "Progress not saved");
     }
 }
 
+static void ebook_leave(void)
+{
+    wegui_enter_menu(s_book.from_recent ? &m_ebook_recent : &m_ebook_browse);
+}
+
 static void ebook_action_confirm(void)
 {
-    if (s_book.action == BOOK_MENU_LIST)
-        wegui_enter_menu(s_book.from_recent ? &m_ebook_recent : &m_ebook_browse);
-    else if (s_book.action == BOOK_MENU_ENCODING) {
+    if (s_book.action == BOOK_MENU_END) {
+        ebook_leave();
+        return;
+    }
+    if (s_book.error && s_book.error != ERR_FRAME) {
+        ebook_tip("文件读取失败", "Cannot read file");
+    } else if (s_book.action == BOOK_MENU_ENCODING) {
         s_book.encoding_selected = s_book.encoding_request;
         s_book.view = BOOK_ENCODING;
-    } else if (!s_book.valid_page || s_book.error || s_book.building) {
+    } else if (s_book.error) {
         ebook_tip("请先检查编码", "Check encoding");
-    } else if (s_book.action == BOOK_MENU_SAVE) {
-        ebook_save_with_feedback();
+    } else if (s_book.action == BOOK_MENU_CONTINUE) {
+        ebook_enter_read();
     } else if (s_book.action == BOOK_MENU_PERCENT) {
-        s_book.jump_percent = (int16_t)(s_book.next_start >= s_book.size ? 100u : ebook_percent(s_book.bookmark));
+        s_book.jump_percent = (int16_t)((s_book.valid_page && !(s_book.progress_flags & BOOK_PROGRESS_REFLOW) &&
+                               s_book.next_start >= s_book.size) ? 100u : ebook_percent(s_book.bookmark));
         s_book.view = BOOK_PERCENT;
     } else ebook_navigate(BOOK_GO_CHAPTERS);
     s_book.dirty = 1u;
 }
 
-static void ebook_draw_option(uint8_t row, char *text, uint8_t selected, uint8_t chapter)
+static void ebook_draw_chapter(uint8_t row, char *text, uint8_t selected)
 {
     int16_t y = (int16_t)((row + 1u) * 13u);
     lcd_set_driver_mode(write_1);
@@ -1298,10 +1344,8 @@ static void ebook_draw_option(uint8_t row, char *text, uint8_t selected, uint8_t
         lcd_set_driver_mode(write_0);
     }
 #if WEGUI_FONT_CHINESE_EN == 2
-    if (chapter) fb_text_draw(3, y, text);
-    else lcd_draw_utf8_string(3, y, text);
+    fb_text_draw(3, y, text);
 #else
-    (void)chapter;
     lcd_draw_utf8_string(3, y, text);
 #endif
     lcd_set_driver_mode(write_1);
@@ -1310,8 +1354,8 @@ static void ebook_draw_option(uint8_t row, char *text, uint8_t selected, uint8_t
 static void ebook_draw_view(void)
 {
     static const char *const actions[2][BOOK_MENU_COUNT] = {
-        { "Save progress", "Back to list", "Chapters", "Go to percent", "Encoding" },
-        { "保存进度", "返回列表", "章节目录", "百分比跳转", "文本编码" },
+        { "Continue Reading", "Chapters", "Go to percent", "Encoding", "End Reading" },
+        { "继续阅读", "章节目录", "百分比跳转", "文本编码", "结束阅读" },
     };
     static const char *const encodings[2][BOOK_ENCODING_COUNT] = {
         { "Auto", "UTF-8", "GBK / GB2312", "UTF-16 LE", "UTF-16 BE" },
@@ -1320,12 +1364,13 @@ static void ebook_draw_view(void)
     char text[32];
     uint8_t language = wegui.setting.language == zh_CN ? 1u : 0u;
     if (s_book.view == BOOK_PERCENT) {
-        app_ui_draw_centered_text(0, language ? "百分比跳转" : "Go to percent");
+        app_ui_draw_options_hint();
+        app_ui_draw_centered_text(15, language ? "百分比跳转" : "Go to percent");
         snprintf(text, sizeof(text), "<%d%%>", (int)s_book.jump_percent);
-        app_ui_draw_centered_text(20, text);
-        lcd_draw_box(4, 39, SCREEN_WIDTH - 5, 43);
-        if (s_book.jump_percent) lcd_fill_box(6, 40, (int16_t)(6 + s_book.jump_percent * 114 / 100), 42);
-        app_ui_draw_centered_text(52, language ? "上确定  下返回" : "Up OK  Down Back");
+        app_ui_draw_centered_text(28, text);
+        lcd_draw_box(4, 43, SCREEN_WIDTH - 5, 47);
+        if (s_book.jump_percent) lcd_fill_box(6, 44, (int16_t)(6 + s_book.jump_percent * 114 / 100), 46);
+        app_ui_draw_centered_text(52, language ? "上+  下-" : "Up+  Down-");
     } else if (s_book.view == BOOK_INDEXING) {
         lcd_draw_utf8_string(0, 0, language ? "正在建立索引" : "Building index");
         lcd_draw_utf8_string(0, 13, language ? "首次需要扫描" : "Scanning this book");
@@ -1334,7 +1379,7 @@ static void ebook_draw_view(void)
         lcd_draw_utf8_string(0, 52, language ? "<取消" : "<Cancel");
     } else {
         uint8_t chapters = s_book.view == BOOK_CHAPTERS;
-        uint8_t menu = s_book.view == BOOK_ACTIONS;
+        uint8_t menu = s_book.view == BOOK_MENU;
         uint32_t selected = chapters ? s_book.chapter_selected :
                             (menu ? s_book.action : s_book.encoding_selected);
         uint32_t count = chapters ? s_book.chapter_count :
@@ -1342,7 +1387,7 @@ static void ebook_draw_view(void)
         uint32_t top = ebook_list_top(selected, count);
 
         app_ui_draw_text_row(0, language ? "<返回" : "<Back",
-                             menu ? (language ? "阅读选项" : "Reading") :
+                             menu ? (language ? "书籍" : "Book") :
                              chapters ? (language ? "章节目录" : "Chapters") :
                                         (language ? "文本编码" : "Encoding"),
                              language ? "确定>" : "OK>");
@@ -1351,10 +1396,12 @@ static void ebook_draw_view(void)
             uint32_t index = top + row;
             const char *label = chapters ? s_book.rows[row] :
                                 (menu ? actions[language][index] : encodings[language][index]);
-            if (chapters) ebook_draw_option(row, (char *)label, index == selected, 1u);
+            if (chapters) ebook_draw_chapter(row, (char *)label, index == selected);
             else {
                 char *value = NULL;
-                if (menu && index == BOOK_MENU_ENCODING) {
+                if (menu && index == BOOK_MENU_CONTINUE && !(s_book.progress_flags & BOOK_PROGRESS_READ)) {
+                    label = language ? "开始阅读" : "Start Reading";
+                } else if (menu && index == BOOK_MENU_ENCODING) {
                     static char *const short_encoding[] = {"Auto", "UTF-8", "GBK", "LE", "BE"};
                     value = language && s_book.encoding_request == BOOK_AUTO ? "自动" :
                             short_encoding[s_book.encoding_request];
@@ -1381,10 +1428,10 @@ uint8_t app_ebook_ui_refresh(uint8_t frames, uint16_t time_count)
         char *zh = s_book.error == ERR_FRAME ? "请切换文本编码" : "文件读取失败";
         lcd_draw_utf8_string(0, 0, wegui.setting.language == zh_CN ? zh :
                               (s_book.error == ERR_FRAME ? "Change encoding" : "Cannot read file"));
-        lcd_draw_utf8_string(0, 26, wegui.setting.language == zh_CN ? "长按中键打开菜单" : "Hold OK for menu");
+        lcd_draw_utf8_string(0, 26, wegui.setting.language == zh_CN ? "长按中键回书籍菜单" : "Hold OK: book menu");
     } else if (s_book.building) {
         lcd_draw_utf8_string(0, 13, wegui.setting.language == zh_CN ? "正在读取" : "Loading...");
-        lcd_draw_utf8_string(0, 39, wegui.setting.language == zh_CN ? "长按中键打开选项" : "Hold OK: options");
+        lcd_draw_utf8_string(0, 39, wegui.setting.language == zh_CN ? "长按中键回书籍菜单" : "Hold OK: book menu");
     } else {
         for (uint8_t i = 0u; i < EBOOK_ROWS; i++) {
 #if WEGUI_FONT_CHINESE_EN == 2
@@ -1407,27 +1454,27 @@ uint8_t app_ebook_ui_refresh(uint8_t frames, uint16_t time_count)
 void app_ebook_ui_key(uint8_t key, Key_return_t event)
 {
     if (s_book.view == BOOK_INDEXING) {
-        if (key != 2u || event != start_short_press) return;
+        if ((key != 2u || event != start_short_press) &&
+            (s_book.index_purpose != BOOK_GO_PREVIOUS || key != 5u || event != start_long_press)) return;
         wegui_wait_key_release();
-        if (s_book.index_purpose == BOOK_GO_PREVIOUS) ebook_return_read();
-        else s_book.view = s_book.index_purpose == BOOK_GO_PERCENT ? BOOK_PERCENT : BOOK_ACTIONS;
+        s_book.view = ebook_index_return_view();
         s_book.dirty = 1u;
-        return;
+        if (key == 2u) return;
     }
 
-    if (s_book.view == BOOK_ACTIONS || s_book.view == BOOK_ENCODING ||
+    if (s_book.view == BOOK_MENU || s_book.view == BOOK_ENCODING ||
         s_book.view == BOOK_CHAPTERS) {
         uint8_t view = s_book.view;
         if (event == start_short_press && key == 2u) {
             wegui_wait_key_release();
-            if (view == BOOK_ACTIONS) ebook_return_read();
-            else s_book.view = BOOK_ACTIONS;
+            if (view == BOOK_MENU) ebook_leave();
+            else s_book.view = BOOK_MENU;
             s_book.dirty = 1u;
             return;
         }
         if (event == start_short_press && key == 4u) {
             wegui_wait_key_release();
-            if (view == BOOK_ACTIONS) ebook_action_confirm();
+            if (view == BOOK_MENU) ebook_action_confirm();
             else if (view == BOOK_ENCODING) ebook_encoding_apply();
             else ebook_chapter_open();
             return;
@@ -1442,12 +1489,12 @@ void app_ebook_ui_key(uint8_t key, Key_return_t event)
             if (key == 3u && selected + 1u < count) s_book.chapter_selected++;
             if (ebook_list_top(selected, count) != ebook_list_top(s_book.chapter_selected, count) &&
                 ebook_chapters_prepare() != ERR_OK) {
-                s_book.view = BOOK_ACTIONS;
+                s_book.view = BOOK_MENU;
                 ebook_tip("目录读取失败", "Cannot read TOC");
             }
         } else {
-            uint8_t *selected = view == BOOK_ACTIONS ? &s_book.action : &s_book.encoding_selected;
-            uint8_t count = view == BOOK_ACTIONS ? BOOK_MENU_COUNT : BOOK_ENCODING_COUNT;
+            uint8_t *selected = view == BOOK_MENU ? &s_book.action : &s_book.encoding_selected;
+            uint8_t count = view == BOOK_MENU ? BOOK_MENU_COUNT : BOOK_ENCODING_COUNT;
             if (key == 1u && *selected) (*selected)--;
             if (key == 3u && *selected + 1u < count) (*selected)++;
         }
@@ -1456,17 +1503,17 @@ void app_ebook_ui_key(uint8_t key, Key_return_t event)
     }
 
     if (s_book.view == BOOK_PERCENT) {
-        if (event == start_short_press && key == 1u) {
+        if (event == start_short_press && key == 4u) {
             wegui_wait_key_release();
             ebook_navigate(BOOK_GO_PERCENT);
             return;
         }
-        if (event == start_short_press && key == 3u) {
+        if (event == start_short_press && key == 2u) {
             wegui_wait_key_release();
-            s_book.view = BOOK_ACTIONS;
+            s_book.view = BOOK_MENU;
         } else if (event == start_short_press || event == long_press_trig || event == long_long_press_trig) {
-            if (key == 2u && s_book.jump_percent > 0) s_book.jump_percent--;
-            else if (key == 4u && s_book.jump_percent < 100) s_book.jump_percent++;
+            if (key == 3u && s_book.jump_percent > 0) s_book.jump_percent--;
+            else if (key == 1u && s_book.jump_percent < 100) s_book.jump_percent++;
             else return;
         } else {
             return;
@@ -1475,11 +1522,17 @@ void app_ebook_ui_key(uint8_t key, Key_return_t event)
         return;
     }
 
-    if (key == 5u && event == start_long_press) {
-        s_book.action = BOOK_MENU_SAVE;
-        s_book.view = BOOK_ACTIONS;
-        s_book.dirty = 1u;
-        wegui_wait_key_release();
+    if (key == 5u) {
+        if (event == start_long_press) {
+            if (s_book.valid_page && !s_book.error) ebook_save_current(0u);
+            s_book.building = 0u;
+            s_book.action = BOOK_MENU_CONTINUE;
+            s_book.view = BOOK_MENU;
+            s_book.dirty = 1u;
+            wegui_wait_key_release();
+        } else if (event == end_short_press && s_book.valid_page && !s_book.building && !s_book.error) {
+            ebook_save_current(1u);
+        }
         return;
     }
     if (event != start_short_press && event != long_press_trig && event != long_long_press_trig) return;

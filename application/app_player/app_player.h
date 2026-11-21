@@ -268,12 +268,26 @@ int app_player_prev(void);
 int app_player_toggle_pause(void);
 
 /**
+ * @brief   设置当前会话的暂停状态，重复设置同一状态返回成功
+ * @param   [in] paused: 非零暂停，0 恢复
+ * @retval  ERR_OK 成功；ERR_NOT_READY 当前会话尚不能暂停或恢复
+ */
+int app_player_set_paused(uint8_t paused);
+
+/**
  * @brief   定位指定曲目会话，结果从快照读取
  * @param   [in] track_id: 发起预览时的曲目编号
  * @param   [in] position_ms: 目标毫秒位置
  * @retval  ERR_OK 已提交；ERR_NOT_READY 曲目已变化；其他负值为服务拒绝
  */
 int app_player_seek(uint32_t track_id, uint32_t position_ms);
+
+/**
+ * @brief   定位执行时正在播放或暂停的曲目，结果从快照读取
+ * @param   [in] position_ms: 目标毫秒位置
+ * @retval  ERR_OK 已提交；ERR_NOT_READY 当前不可定位；其他负值为服务拒绝
+ */
+int app_player_seek_current(uint32_t position_ms);
 
 /**
  * @brief   设置逻辑音量

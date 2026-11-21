@@ -140,6 +140,9 @@ void app_sys_performance_change(void);
  */
 void app_sys_show_project_url(void);
 
+/** @brief 分三行显示完整的 96 位芯片 UID。 */
+void app_sys_show_chip_id(void);
+
 /**
  * @brief   恢复出厂确认回调——恢复 UI/播放器设置及统计，成功后复位
  * @param   无

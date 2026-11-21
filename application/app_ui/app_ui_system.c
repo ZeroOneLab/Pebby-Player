@@ -63,6 +63,18 @@ void app_sys_show_project_url(void)
 {
     wegui_push_message_tip(10, "https://github.com/\nZeroOneLab/\nPebby-Player", 8000u);
 }
+
+void app_sys_show_chip_id(void)
+{
+    static char tip[48];
+    const char *id = bsp_system_get_chip_id();
+
+    snprintf(tip, sizeof(tip), "%s\n%.8s\n%.8s\n%.8s",
+             wegui.setting.language == zh_CN ? "芯片唯一ID" : "Chip UID",
+             id, id + 8, id + 16);
+    wegui_push_message_tip(4, tip, 8000u);
+}
+
 static char s_battery_tip[32]; /**< 消息弹窗引用的文本，需保持到弹窗结束 */
 static char s_voltage_tip[32]; /**< 电压消息使用独立缓冲，避免周期刷新覆盖其内容 */
 

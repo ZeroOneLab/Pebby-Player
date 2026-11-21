@@ -1311,9 +1311,9 @@ struct menu_t m_music_play = {
 /* 显示 */
 
 menu_t m_sys_display = {
-    .fatherMenu = &m_system,
+    .fatherMenu = &m_main,
     .subMenu = &m_sys_brightness,
-    .nextMenu = &m_sys_language,
+    .nextMenu = &m_sys_reboot,
     .titel =
         {
             .str_zh_CN = "显示",
@@ -1321,8 +1321,13 @@ menu_t m_sys_display = {
         },
     .discribe =
         {
-            .str_zh_CN = "显示",
-            .str_en_US = "Display",
+#if APP_PLAYER_EN
+            .str_zh_CN = "8.显示",
+            .str_en_US = "8.Display",
+#else
+            .str_zh_CN = "7.显示",
+            .str_en_US = "7.Display",
+#endif
         },
     .menuType = mList, // 菜单类型
 };
@@ -1813,8 +1818,8 @@ menu_t m_sys_language_en = {
 
 menu_t m_system = {
     .fatherMenu = &m_main,
-    .subMenu = &m_sys_display,
-    .nextMenu = &m_sys_reboot,
+    .subMenu = &m_sys_language,
+    .nextMenu = &m_sys_display,
     .titel =
         {
             .str_zh_CN = "系统设置",
@@ -1925,7 +1930,7 @@ menu_t m_sys_about_project = {
 
 menu_t m_sys_menu_loop = {
     .fatherMenu = &m_system,
-    .nextMenu = &m_sys_about,
+    .nextMenu = &m_sys_debug_win,
     .titel = { .str_zh_CN = "菜单循环", .str_en_US = "Menu Loop" },
     .discribe = { .str_zh_CN = "菜单循环", .str_en_US = "Menu Loop" },
     .menuType = wCheckBox,
@@ -1973,9 +1978,17 @@ menu_t m_sys_battery = {
     },
 };
 
+static menu_t m_sys_about_uid = {
+    .fatherMenu = &m_sys_about,
+    .titel = { .str_zh_CN = "芯片唯一ID", .str_en_US = "Chip UID" },
+    .discribe = { .str_zh_CN = "8.芯片唯一ID", .str_en_US = "8.Chip UID" },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par = { .Press_func = app_sys_show_chip_id },
+};
+
 menu_t m_sys_voltage = {
     .fatherMenu = &m_sys_about,
-    .nextMenu = &m_sys_debug_win,
+    .nextMenu = &m_sys_about_uid,
     .titel = { .str_zh_CN = "电池电压", .str_en_US = "Battery Voltage" },
     .discribe = { .str_zh_CN = "7.电池电压", .str_en_US = "7.Voltage" },
     .menuType = wMessage,
@@ -1986,7 +1999,8 @@ menu_t m_sys_voltage = {
 };
 
 menu_t m_sys_debug_win = {
-    .fatherMenu = &m_sys_about,
+    .fatherMenu = &m_system,
+    .nextMenu = &m_sys_about,
     .titel =
         {
             .str_zh_CN = "性能显示",
@@ -1994,8 +2008,8 @@ menu_t m_sys_debug_win = {
         },
     .discribe =
         {
-            .str_zh_CN = "8.性能显示",
-            .str_en_US = "8.Performance",
+            .str_zh_CN = "性能显示",
+            .str_en_US = "Performance",
         },
     .menuType = wCheckBox, // 菜单类型
     .menuPar.wCheckBox_Par =
@@ -2053,11 +2067,11 @@ menu_t m_sys_reboot = {
     .discribe =
         {
 #if APP_PLAYER_EN
+            .str_zh_CN = "9.重启",
+            .str_en_US = "9.Reboot",
+#else
             .str_zh_CN = "8.重启",
             .str_en_US = "8.Reboot",
-#else
-            .str_zh_CN = "7.重启",
-            .str_en_US = "7.Reboot",
 #endif
         },
     .menuType = mList,

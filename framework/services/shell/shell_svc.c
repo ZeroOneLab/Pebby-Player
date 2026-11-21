@@ -20,6 +20,8 @@
  *  可调参数
  * ================================================================ */
 
+#define SHELL_LINE_BYTES  144u         /**< 容纳 audio_play 命令、引号及 127 字节路径 */
+
 #if APP_SHELL_USB_CDC_EN
 #define SHELL_READ_POLL_MS  5u          /**< USB CDC 就绪时的读取轮询（ms） */
 #define SHELL_READ_IDLE_MS  50u         /**< USB CDC 未就绪时的轮询（ms），兼顾 tickless */
@@ -30,7 +32,6 @@
  * ================================================================ */
 
 static Shell             s_shell;           /**< 控制台实例（UART 与 USB CDC 双源合流） */
-static char              s_buffer[256];
 static os_mutex_handle_t s_mutex;           /**< 命令表/输出互斥 */
 static os_queue_handle_t s_rx_queue;        /**< 串口中断 → shell 任务的字节队列 */
 #if APP_SHELL_USB_CDC_EN
@@ -150,6 +151,8 @@ static int shell_unlock(Shell *shell)
 int shell_svc_init(void)
 {
     os_task_handle_t task;
+    const unsigned short buffer_size = SHELL_LINE_BYTES * (SHELL_HISTORY_MAX_NUMBER + 1u);
+    char *buffer;
 
     /* 1. 初始化调试串口 */
     int ret = bsp_uart_init(BOARD_SHELL_0_UART_IDX);
@@ -177,13 +180,18 @@ int shell_svc_init(void)
         return ERR_NO_MEM;
     }
 
-    /* 4. 注册回调并初始化 shell 核心 */
+    /* 4. 注册回调并初始化 shell 核心；编辑行与历史各占一行。 */
+    buffer = os_svc_malloc(buffer_size);
+    if (!buffer) {
+        LOG_E("shell line buffer allocate failed");
+        return ERR_NO_MEM;
+    }
     s_shell.write  = shell_write;
     s_shell.read   = shell_read;
     s_shell.lock   = shell_lock;
     s_shell.unlock = shell_unlock;
 
-    shellInit(&s_shell, s_buffer, sizeof(s_buffer));
+    shellInit(&s_shell, buffer, buffer_size);
 #if APP_SHELL_USB_CDC_EN
     s_usb_session = usb_cdc_if_get_session();
 #endif
@@ -196,6 +204,7 @@ int shell_svc_init(void)
                               320,
                               OS_PRIO_HIGH);
     if (!task) {
+        os_svc_free(buffer);
         LOG_E("shell task create failed");
         return ERR_NO_MEM;
     }
