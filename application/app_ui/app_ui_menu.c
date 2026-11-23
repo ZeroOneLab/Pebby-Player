@@ -15,6 +15,9 @@
 #if APP_PLAYER_EN
 #include "app_ui_player.h"
 #endif
+#if APP_USB_AUDIO_EN
+#include "audio_dev.h"
+#endif
 
 /* 主菜单 */
 
@@ -1694,7 +1697,11 @@ menu_t m_storage = {
 #else
     .subMenu = &m_storage_sd_stat,
 #endif
+#if APP_USB_EN
     .nextMenu = &m_usb,
+#else
+    .nextMenu = &m_sys_display,
+#endif
     .titel =
         {
             .str_zh_CN = "SD卡",
@@ -1797,9 +1804,21 @@ menu_t m_storage_sd_free = {
 
 /* USB功能 */
 
+#if APP_USB_AUDIO_EN
+static menu_t m_usb_audio;
+static menu_t m_usb_audio_volume;
+#endif
+
+#if APP_USB_EN
 menu_t m_usb = {
     .fatherMenu = &m_main,
+#if APP_USB_MSC_EN
     .subMenu = &m_storage_sd_reader,
+#elif APP_USB_VCP_EN
+    .subMenu = &m_usb_cdc,
+#else
+    .subMenu = &m_usb_audio,
+#endif
     .nextMenu = &m_sys_display,
     .titel = { .str_zh_CN = "USB功能", .str_en_US = "USB" },
     .discribe = {
@@ -1816,10 +1835,13 @@ menu_t m_usb = {
     },
 };
 
+#if APP_USB_MSC_EN
 menu_t m_storage_sd_reader = {
     .fatherMenu = &m_usb,
 #if APP_USB_VCP_EN
     .nextMenu = &m_usb_cdc,
+#elif APP_USB_AUDIO_EN
+    .nextMenu = &m_usb_audio,
 #endif
     .titel =
         {
@@ -1838,12 +1860,20 @@ menu_t m_storage_sd_reader = {
             .Change_Value = app_storage_set_usb_mode,
         },
 };
+#endif
 
 #if APP_USB_VCP_EN
 menu_t m_usb_cdc = {
     .fatherMenu = &m_usb,
+#if APP_USB_AUDIO_EN
+    .nextMenu = &m_usb_audio,
+#endif
     .titel = { .str_zh_CN = "虚拟串口", .str_en_US = "Serial Console" },
+#if APP_USB_MSC_EN
     .discribe = { .str_zh_CN = "2.虚拟串口", .str_en_US = "2.Serial Console" },
+#else
+    .discribe = { .str_zh_CN = "1.虚拟串口", .str_en_US = "1.Serial Console" },
+#endif
     .menuType = wCheckBox,
     .menuPar.wCheckBox_Par = {
         .pstr = &g_app_storage_cdc_on,
@@ -1851,6 +1881,49 @@ menu_t m_usb_cdc = {
     },
 };
 #endif
+
+#if APP_USB_AUDIO_EN
+#if APP_USB_MSC_EN && APP_USB_VCP_EN
+#define USB_AUDIO_MENU_NUMBER     "3."
+#define USB_VOLUME_MENU_NUMBER    "4."
+#elif APP_USB_MSC_EN || APP_USB_VCP_EN
+#define USB_AUDIO_MENU_NUMBER     "2."
+#define USB_VOLUME_MENU_NUMBER    "3."
+#else
+#define USB_AUDIO_MENU_NUMBER     "1."
+#define USB_VOLUME_MENU_NUMBER    "2."
+#endif
+
+static menu_t m_usb_audio = {
+    .fatherMenu = &m_usb,
+    .nextMenu = &m_usb_audio_volume,
+    .titel = { .str_zh_CN = "声卡", .str_en_US = "Sound Card" },
+    .discribe = { .str_zh_CN = USB_AUDIO_MENU_NUMBER "声卡",
+                  .str_en_US = USB_AUDIO_MENU_NUMBER "Sound Card" },
+    .menuType = wCheckBox,
+    .menuPar.wCheckBox_Par = {
+        .pstr = &g_app_storage_audio_on,
+        .Change_Value = app_storage_set_audio_mode,
+    },
+};
+
+static menu_t m_usb_audio_volume = {
+    .fatherMenu = &m_usb,
+    .titel = { .str_zh_CN = "声卡音量", .str_en_US = "USB Volume" },
+    .discribe = { .str_zh_CN = USB_VOLUME_MENU_NUMBER "声卡音量",
+                  .str_en_US = USB_VOLUME_MENU_NUMBER "USB Volume" },
+    .menuType = wSlider,
+    .menuPar.wSliderTip_Par = {
+        .min = 0,
+        .max = AUDIO_DEV_VOLUME_MAX,
+        .pvalue = &g_app_storage_audio_volume,
+        .Change_Value_func = app_storage_audio_volume_change,
+        .End_tip_func = app_storage_audio_volume_save,
+        .tip_string = { .str_zh_CN = "0静音", .str_en_US = "0=mute" },
+    },
+};
+#endif /* APP_USB_AUDIO_EN */
+#endif /* APP_USB_EN */
 
 /* 语言 */
 

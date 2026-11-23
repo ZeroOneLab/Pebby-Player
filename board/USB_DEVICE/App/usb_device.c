@@ -8,6 +8,9 @@
 #include "usbd_desc.h"
 #include "usbd_cdc_if.h"
 #include "usbd_storage_if.h"
+#if APP_USB_AUDIO_EN
+#include "usbd_audio.h"
+#endif
 #ifdef USE_USBD_COMPOSITE
 #include "usbd_composite_builder.h"
 #endif
@@ -17,6 +20,9 @@ USBD_HandleTypeDef g_usb_device;
 static volatile uint8_t s_started;
 static volatile uint8_t s_fault;
 static volatile uint8_t s_disconnected;
+#if APP_USB_AUDIO_EN
+static usb_device_mode_t s_mode;
+#endif
 #ifdef USE_USBD_COMPOSITE
 static uint8_t s_cdc_endpoints[] = { CDC_IN_EP, CDC_OUT_EP, CDC_CMD_EP };
 static uint8_t s_msc_endpoints[] = { MSC_EPIN_ADDR, MSC_EPOUT_ADDR };
@@ -35,51 +41,81 @@ void usb_device_msc_rearm(void)
 }
 #endif
 
-int usb_device_init(void)
+usb_device_mode_t usb_device_mode(void)
 {
-    USBD_StatusTypeDef ret;
-#if APP_USB_VCP_EN
-    int port_ret;
-#endif
-
-    if (os_svc_in_isr()) return ERR_WRONG_CONTEXT;
-    if (s_started) return ERR_BUSY;
-    /* 数据面先准备，随后枚举 ISR 才能安全访问回调和缓冲。 */
-#if APP_USB_VCP_EN
-    port_ret = usb_cdc_if_init();
-    if (port_ret != ERR_OK) return port_ret;
-#endif
-    s_fault = 0u;
-    s_disconnected = 0u;
-    ret = USBD_Init(&g_usb_device, &g_usb_descriptors, 0u);
-#if APP_USB_VCP_EN
-    if (ret == USBD_OK) {
-#ifdef USE_USBD_COMPOSITE
-        ret = USBD_RegisterClassComposite(&g_usb_device, USBD_CDC_CLASS, CLASS_TYPE_CDC, s_cdc_endpoints);
+#if APP_USB_AUDIO_EN
+    return s_mode;
 #else
-        ret = USBD_RegisterClass(&g_usb_device, USBD_CDC_CLASS);
+    return USB_DEVICE_MODE_DATA;
 #endif
-    }
+}
+
+static USBD_StatusTypeDef usb_device_register_data(USBD_HandleTypeDef *dev)
+{
+    USBD_StatusTypeDef ret = USBD_OK;
+    (void)dev;
+#if APP_USB_VCP_EN
+#ifdef USE_USBD_COMPOSITE
+    ret = USBD_RegisterClassComposite(dev, USBD_CDC_CLASS, CLASS_TYPE_CDC, s_cdc_endpoints);
+#else
+    ret = USBD_RegisterClass(dev, USBD_CDC_CLASS);
+#endif
     if (ret == USBD_OK) {
-        g_usb_device.classId = USB_CDC_CLASS_ID;
-        ret = (USBD_StatusTypeDef)USBD_CDC_RegisterInterface(&g_usb_device, &g_usb_cdc_fops);
+        dev->classId = USB_CDC_CLASS_ID;
+        ret = (USBD_StatusTypeDef)USBD_CDC_RegisterInterface(dev, &g_usb_cdc_fops);
     }
 #endif
 #if APP_USB_MSC_EN
     if (ret == USBD_OK) {
-        g_usb_device.classId = USB_MSC_CLASS_ID;
+        dev->classId = USB_MSC_CLASS_ID;
 #ifdef USE_USBD_COMPOSITE
-        ret = USBD_RegisterClassComposite(&g_usb_device, &USBD_MSC, CLASS_TYPE_MSC, s_msc_endpoints);
+        ret = USBD_RegisterClassComposite(dev, &USBD_MSC, CLASS_TYPE_MSC, s_msc_endpoints);
 #else
-        ret = USBD_RegisterClass(&g_usb_device, &USBD_MSC);
+        ret = USBD_RegisterClass(dev, &USBD_MSC);
 #endif
     }
     if (ret == USBD_OK) {
-        g_usb_device.classId = USB_MSC_CLASS_ID;
+        dev->classId = USB_MSC_CLASS_ID;
         ret = (USBD_StatusTypeDef)USBD_MSC_RegisterStorage(
-            &g_usb_device, &USBD_Storage_Interface_fops_FS);
+            dev, &USBD_Storage_Interface_fops_FS);
     }
 #endif
+    return ret;
+}
+
+int usb_device_init(usb_device_mode_t mode)
+{
+    USBD_StatusTypeDef ret;
+
+    if (os_svc_in_isr()) return ERR_WRONG_CONTEXT;
+    if (s_started) return ERR_BUSY;
+#if !APP_USB_AUDIO_EN
+    if (mode == USB_DEVICE_MODE_AUDIO) return ERR_NOT_SUPPORT;
+#endif
+#if !APP_USB_VCP_EN && !APP_USB_MSC_EN
+    if (mode == USB_DEVICE_MODE_DATA) return ERR_NOT_SUPPORT;
+#endif
+    /* CDC 缓冲和同步对象在主机枚举前准备好。 */
+#if APP_USB_VCP_EN
+    if (mode == USB_DEVICE_MODE_DATA) {
+        int port_ret = usb_cdc_if_init();
+        if (port_ret != ERR_OK) return port_ret;
+    }
+#endif
+#if APP_USB_AUDIO_EN
+    s_mode = mode;
+#endif
+    s_fault = 0u;
+    s_disconnected = 0u;
+    ret = USBD_Init(&g_usb_device, &g_usb_descriptors, 0u);
+    if (ret == USBD_OK) {
+#if APP_USB_AUDIO_EN
+        if (mode == USB_DEVICE_MODE_AUDIO)
+            ret = usbd_audio_register(&g_usb_device);
+        else
+#endif
+            ret = usb_device_register_data(&g_usb_device);
+    }
     if (ret == USBD_OK) {
         /* HAL 初始化保持软断开；给主机一个可见的重新枚举窗口。 */
         os_svc_task_delay(20u);
@@ -132,6 +168,9 @@ void usb_device_bus_reset(void)
 void usb_device_disconnected(void)
 {
     s_disconnected = 1u;
+#if APP_USB_AUDIO_EN
+    if (s_mode == USB_DEVICE_MODE_AUDIO) usbd_audio_bus_stopped();
+#endif
 #if APP_USB_VCP_EN
     usb_cdc_if_bus_reset();
 #endif

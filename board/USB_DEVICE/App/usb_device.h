@@ -1,7 +1,7 @@
 /**
  * @file    usb_device.h
  * @brief   USB 设备生命周期及协议状态；不推断物理线缆或存储所有权。
- * @note    usb_device_init 统一准备 CDC 数据面并接入总线。
+ * @note    usb_device_init 按模式准备数据面并接入总线。
  */
 #ifndef USB_DEVICE_H
 #define USB_DEVICE_H
@@ -19,9 +19,14 @@ typedef enum {
     USB_DEVICE_STATE_CONFIGURED   = 5, /**< 已配置且未挂起 */
 } usb_device_state_t;
 
+typedef enum {
+    USB_DEVICE_MODE_DATA = 0, /**< 常规 CDC / MSC */
+    USB_DEVICE_MODE_AUDIO,   /**< 独立 UAC 播放设备 */
+} usb_device_mode_t;
+
 /**
  * @brief   初始化设备栈并接入总线
- * @param   无
+ * @param   [in] mode: 本次 USB 会话的功能
  * @retval  ERR_OK         成功
  * @retval  ERR_BUSY       已启动
  * @retval  ERR_NO_MEM     CDC 同步资源创建失败
@@ -29,7 +34,7 @@ typedef enum {
  * @retval  ERR_WRONG_CONTEXT  ISR 调用
  * @note    不依赖日志已初始化；失败由应用决定何时报告。
  */
-int usb_device_init(void);
+int usb_device_init(usb_device_mode_t mode);
 
 /**
  * @brief   软件断开并释放 USB 硬件/类资源；不切换板上供电
@@ -83,6 +88,7 @@ extern USBD_HandleTypeDef g_usb_device;
 
 /* USB_DEVICE 内部回调契约：由 USB ISR 或屏蔽 USB IRQ 的任务调用。 */
 int usb_device_ready(void);
+usb_device_mode_t usb_device_mode(void);
 int usb_device_faulted(void);
 void usb_device_record_error(void);
 void usb_device_bus_reset(void);

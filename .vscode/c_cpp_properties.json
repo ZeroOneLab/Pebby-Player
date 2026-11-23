@@ -42,6 +42,7 @@
                 "${workspaceFolder}/framework/services/sensor",
                 "${workspaceFolder}/framework/services/shell",
                 "${workspaceFolder}/framework/services/time",
+                "${workspaceFolder}/framework/services/usb/audio",
                 "${workspaceFolder}/framework/services/usb/msc",
                 "${workspaceFolder}/framework/services/wdt",
                 "${workspaceFolder}/application/app_power",

@@ -897,6 +897,22 @@ int app_player_get_media(app_player_media_t *media)
     return ERR_OK;
 }
 
+#if APP_USB_AUDIO_EN
+static uint8_t s_usb_audio_reserved;
+
+int app_player_reserve_usb_audio(uint8_t reserve)
+{
+    int ret = ERR_OK;
+
+    if (!s_initialized) return ERR_OK;
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    if (reserve && s_busy) ret = ERR_BUSY;
+    else s_usb_audio_reserved = reserve;
+    os_svc_mutex_unlock(s_snapshot_mutex);
+    return ret;
+}
+#endif
+
 /* 同曲只恢复页面；新曲先暂存，等旧会话清理后再建立数据源。 */
 static int player_play(const char *path, uint8_t playlist, uint32_t generation)
 {
@@ -915,6 +931,12 @@ static int player_play(const char *path, uint8_t playlist, uint32_t generation)
     if (media != APP_PLAYER_MEDIA_READY) return ERR_NOT_READY;
 
     os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+#if APP_USB_AUDIO_EN
+    if (s_usb_audio_reserved) {
+        os_svc_mutex_unlock(s_snapshot_mutex);
+        return ERR_LOCKED;
+    }
+#endif
     if (s_busy) {
         audio_svc_get_state(&state);
         if (s_cancel || s_source.removed ||

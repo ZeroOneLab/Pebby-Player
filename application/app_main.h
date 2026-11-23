@@ -2,6 +2,7 @@
 #define APP_MAIN_H
 
 #include <stdint.h>
+#include "app_config.h"
 
 /**
  * @brief   创建应用主任务并启动 RTOS 调度器（通常不返回）
@@ -35,6 +36,14 @@ int app_usb_reader_set(uint8_t enabled);
  * @retval  ERR_WRONG_CONTEXT  ISR 调用
  */
 int app_usb_reader_get(uint8_t *enabled);
+
+#if APP_USB_AUDIO_EN
+/** @brief 申请或关闭声卡；开启前必须释放本地播放与读卡器。 */
+int app_usb_audio_set(uint8_t enabled);
+
+/** @brief 读取声卡开关请求，含等待 USB 枚举的阶段。 */
+int app_usb_audio_get(uint8_t *enabled);
+#endif
 
 /** @brief USB 控制器仍在运行时返回非零，用于 Stop 门禁。 */
 uint8_t app_usb_is_active(void);

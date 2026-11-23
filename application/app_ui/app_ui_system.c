@@ -12,7 +12,7 @@
 #include "app_config.h"
 
 #include "app_settings_ui.h"
-#if APP_USB_VCP_EN
+#if APP_USB_VCP_EN || APP_USB_AUDIO_EN
 #include "app_settings_usb.h"
 #endif
 #if APP_PLAYER_EN
@@ -236,7 +236,7 @@ void app_sys_factory_reset(void)
     if (ret == ERR_OK) ret = sokoban_ret;
     int game_2048_ret = app_2048_ui_reset_scores();
     if (ret == ERR_OK) ret = game_2048_ret;
-#if APP_USB_VCP_EN
+#if APP_USB_VCP_EN || APP_USB_AUDIO_EN
     int usb_ret = app_settings_usb_reset();
     if (ret == ERR_OK) ret = usb_ret;
 #endif

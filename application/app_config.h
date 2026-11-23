@@ -14,7 +14,7 @@
 #include "board_config.h"
 
 /* 固件标识 */
-#define APP_FIRMWARE_VERSION            "0.13.1"
+#define APP_FIRMWARE_VERSION            "0.14.0"
 #define APP_PRODUCT_MODEL               "Pebby-Player"
 
 /* 通用基础功能 */
@@ -110,12 +110,14 @@
 #define APP_STORAGE_PARAM_PARTITION     "kv"
 
 /* USB 功能 */
-#define APP_USB_EN                      (APP_USB_MSC_EN || APP_USB_VCP_EN)
+#define APP_USB_EN                      (APP_USB_MSC_EN || APP_USB_VCP_EN || APP_USB_AUDIO_EN)
 #define APP_USB_MSC_EN                  (APP_USB_MSC_SD_EN)
 #define APP_USB_VCP_EN                  (APP_LOG_USB_CDC_EN || APP_SHELL_USB_CDC_EN)
 #define APP_USB_MSC_SD_EN               1
-#define APP_LOG_USB_CDC_EN              (APP_LOG_EN     && 1)
-#define APP_SHELL_USB_CDC_EN            (APP_SHELL_EN   && 1)
+#define APP_USB_AUDIO_EN                1               /**< 编译 USB 声卡，运行时由菜单开启 */
+#define APP_USB_AUDIO_VOLUME_DEFAULT    10u             /**< 声卡硬件音量 0~33 */
+#define APP_LOG_USB_CDC_EN              (APP_LOG_EN)
+#define APP_SHELL_USB_CDC_EN            (APP_SHELL_EN)
 #define APP_USB_BOOT_WAIT_MS            3000u           /**< 开机 USB 日志等待预算（ms）；0 不等待 */
 #define APP_USB_GATE_BY_POWER           1               /**< 1=USB 需求还须满足外供；0=不限制供电来源 */
 #define APP_SHELL_USB_WRITE_TIMEOUT_MS  50u             /**< 单次输出等锁、等队列的总预算 */
@@ -146,6 +148,9 @@
 #endif
 #if APP_PLAYER_EN && (!APP_AUDIO0_DEV_EN || !APP_SD0_DEV_EN || !APP_EVENT_EN)
 #error "APP_PLAYER_EN requires audio, SD and event services"
+#endif
+#if APP_USB_AUDIO_EN && !APP_AUDIO0_DEV_EN
+#error "APP_USB_AUDIO_EN requires the audio output device"
 #endif
 #if APP_USB_MSC_SD_EN && !APP_SD0_DEV_EN
 #error "APP_USB_MSC_SD_EN requires APP_SD0_DEV_EN"

@@ -895,6 +895,9 @@ char *app_player_ui_error_text(int rc, const audio_reject_info_t *rejection)
     switch (rc) {
     case ERR_NOT_SUPPORT: return chinese ? "暂不支持此格式" : "Unsupported format";
     case ERR_BUSY: return chinese ? "播放器忙" : "Player busy";
+#if APP_USB_AUDIO_EN
+    case ERR_LOCKED: return chinese ? "请先关声卡" : "Turn off USB audio";
+#endif
     case ERR_RANGE: return chinese ? "文件路径过长" : "Path too long";
     case ERR_NOT_READY: return chinese ? "SD卡未就绪" : "SD not ready";
     case ERR_NO_MEM: return chinese ? "内存不足" : "Out of memory";

@@ -38,11 +38,16 @@
 #if APP_USB_EN
 #include "usb_device.h"
 #endif
+#if APP_USB_AUDIO_EN
+#include "usb_audio_svc.h"
+#endif
 #if APP_USB_MSC_EN
 #include "usb_msc_svc.h"
 #endif
-#if APP_USB_VCP_EN
+#if APP_USB_VCP_EN || APP_USB_AUDIO_EN
 #include "app_settings_usb.h"
+#endif
+#if APP_USB_VCP_EN
 #include "usbd_cdc_if.h"
 #endif
 #if APP_SENSOR_SERVICE_EN
@@ -213,6 +218,12 @@ uint8_t app_usb_is_active(void)
 static uint32_t s_usb_retry_ms;
 static os_mutex_handle_t s_usb_lock;
 static uint8_t s_usb_stop_warned;
+#if APP_USB_AUDIO_EN
+#define APP_USB_AUDIO_ENUM_MS    3000u
+#define APP_USB_RECONNECT_MS     150u
+static uint8_t s_usb_audio_requested;
+static uint32_t s_usb_audio_enum_deadline;
+#endif
 #if APP_USB_MSC_EN
 #define APP_USB_READER_WAIT_MS  3000u
 #define APP_USB_EJECT_DRAIN_MS  100u
@@ -244,6 +255,9 @@ static uint8_t app_usb_external(void)
 /* 持有生命周期锁时查询需求；读卡器枚举等待期间也要保留 USB。 */
 static uint8_t app_usb_needed(void)
 {
+#if APP_USB_AUDIO_EN
+    if (s_usb_audio_requested) return 1u;
+#endif
 #if APP_USB_VCP_EN
     if (usb_cdc_if_is_enabled()) return 1u;
 #endif
@@ -252,6 +266,67 @@ static uint8_t app_usb_needed(void)
 #endif
     return 0u;
 }
+
+#if APP_USB_AUDIO_EN
+static uint8_t app_usb_audio_running(void)
+{
+    return s_usb_started && usb_device_mode() == USB_DEVICE_MODE_AUDIO;
+}
+
+/* 活动会话必须等到 USB 与 DMA 都停止，再把耳机输出交还播放器。 */
+static void app_usb_audio_cancel(void)
+{
+    if (!s_usb_audio_requested) return;
+    s_usb_audio_requested = 0u;
+#if APP_PLAYER_EN
+    if (!app_usb_audio_running()) (void)app_player_reserve_usb_audio(0u);
+#endif
+}
+
+int app_usb_audio_set(uint8_t enabled)
+{
+    int ret = ERR_OK;
+
+    if (os_svc_in_isr()) return ERR_WRONG_CONTEXT;
+    if (!s_usb_lock) return ERR_NOT_READY;
+    if (os_svc_mutex_lock(s_usb_lock, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
+
+    if (!enabled) {
+        app_usb_audio_cancel();
+    } else if (!s_usb_audio_requested) {
+        if (!app_usb_external() || s_codec.base.status != AUDIO_DEV_STAT_READY) {
+            ret = ERR_NOT_READY;
+            goto done;
+        }
+#if APP_USB_MSC_EN
+        if (s_usb_reader_requested) {
+            ret = ERR_LOCKED;
+            goto done;
+        }
+#endif
+#if APP_PLAYER_EN
+        ret = app_player_reserve_usb_audio(1u);
+        if (ret != ERR_OK) goto done;
+#endif
+        s_usb_audio_requested = 1u;
+    }
+
+done:
+    os_svc_mutex_unlock(s_usb_lock);
+    return ret;
+}
+
+int app_usb_audio_get(uint8_t *enabled)
+{
+    if (!enabled) return ERR_PARAM;
+    if (os_svc_in_isr()) return ERR_WRONG_CONTEXT;
+    if (!s_usb_lock) return ERR_NOT_READY;
+    if (os_svc_mutex_lock(s_usb_lock, OS_NO_WAIT) != ERR_OK) return ERR_BUSY;
+    *enabled = s_usb_audio_requested;
+    os_svc_mutex_unlock(s_usb_lock);
+    return ERR_OK;
+}
+#endif
 
 #if APP_USB_MSC_EN
 static int app_usb_msc_start(void)
@@ -326,6 +401,22 @@ static int app_usb_start(uint8_t wait)
 
     if (s_usb_started) return ERR_OK;
 
+#if APP_USB_AUDIO_EN
+    if (s_usb_audio_requested) {
+        ret = usb_audio_svc_start(&s_codec.base);
+        if (ret != ERR_OK) return ret;
+        ret = usb_device_init(USB_DEVICE_MODE_AUDIO);
+        if (ret != ERR_OK) {
+            (void)usb_audio_svc_stop();
+            return ret;
+        }
+        s_usb_started = 1u;
+        s_usb_audio_enum_deadline = os_svc_get_tick_ms() + APP_USB_AUDIO_ENUM_MS;
+        if (!s_usb_audio_enum_deadline) s_usb_audio_enum_deadline = 1u;
+        return ERR_OK;
+    }
+#endif
+
 #if APP_USB_MSC_EN
     if (s_fs_ready) {
         ret = app_usb_msc_start();
@@ -333,7 +424,7 @@ static int app_usb_start(uint8_t wait)
     }
 #endif
 
-    ret = usb_device_init();
+    ret = usb_device_init(USB_DEVICE_MODE_DATA);
     if (ret == ERR_BUSY) {
         s_usb_started = 1u;
         ret = ERR_OK;
@@ -364,6 +455,20 @@ static int app_usb_stop(void)
 {
     int ret;
 
+#if APP_USB_AUDIO_EN
+    if (app_usb_audio_running()) {
+        ret = usb_device_deinit();
+        int audio_ret = usb_audio_svc_stop();
+
+        s_usb_audio_enum_deadline = 0u;
+        s_usb_started = 0u;
+#if APP_PLAYER_EN
+        if (!s_usb_audio_requested) (void)app_player_reserve_usb_audio(0u);
+#endif
+        return ret == ERR_OK ? audio_ret : ret;
+    }
+#endif
+
 #if APP_USB_MSC_EN
     uint8_t enabled = 0u;
 
@@ -392,6 +497,12 @@ int app_usb_reader_set(uint8_t enabled)
     if (os_svc_mutex_lock(s_usb_lock, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
 
     if (enabled) {
+#if APP_USB_AUDIO_EN
+        if (s_usb_audio_requested || app_usb_audio_running()) {
+            ret = ERR_LOCKED;
+            goto done;
+        }
+#endif
         if (!app_usb_external()) {
             ret = ERR_NOT_READY;
             goto done;
@@ -492,6 +603,9 @@ static void app_usb_gate_update(void)
         s_usb_eject_stop_at_ms = 0u;
 #endif
     if (!app_usb_external()) {
+#if APP_USB_AUDIO_EN
+        app_usb_audio_cancel();
+#endif
 #if APP_USB_MSC_EN
         s_usb_reader_requested = 0u;
         s_usb_reader_pending = 0u;
@@ -500,12 +614,21 @@ static void app_usb_gate_update(void)
         goto stop;
     }
     if (!app_usb_needed()) goto stop;
+#if APP_USB_AUDIO_EN
+    if (s_usb_started && app_usb_audio_running() != s_usb_audio_requested) goto stop;
+#endif
 
     if (!s_usb_started) {
         if (s_usb_retry_ms != 0u && (int32_t)(now - s_usb_retry_ms) < 0) goto done;
         ret = app_usb_start(0u);
         if (ret != ERR_OK) {
             s_usb_retry_ms = now + 5000u;
+#if APP_USB_AUDIO_EN
+            if (s_usb_audio_requested) {
+                app_usb_audio_cancel();
+                s_usb_retry_ms = now + APP_USB_RECONNECT_MS;
+            }
+#endif
 #if APP_USB_MSC_EN
             s_usb_reader_requested = 0u;
             s_usb_reader_pending = 0u;
@@ -516,6 +639,19 @@ static void app_usb_gate_update(void)
         s_usb_retry_ms = 0u;
         LOG_I("[USB] connected");
     }
+
+#if APP_USB_AUDIO_EN
+    if (s_usb_audio_enum_deadline) {
+        ret = usb_device_host_on_bus();
+        if (ret == ERR_OK) {
+            s_usb_audio_enum_deadline = 0u;
+        } else if (ret == ERR_HW || (int32_t)(now - s_usb_audio_enum_deadline) >= 0) {
+            LOG_W("[USB] audio enumeration failed: %d", ret == ERR_HW ? ret : ERR_TIMEOUT);
+            app_usb_audio_cancel();
+            goto stop;
+        }
+    }
+#endif
 
 #if APP_USB_MSC_EN
 #if APP_UI_EN
@@ -539,8 +675,14 @@ stop:
 #endif
     s_usb_retry_ms = 0u;
     if (s_usb_started) {
+#if APP_USB_AUDIO_EN
+        uint8_t switching = app_usb_audio_running() || s_usb_audio_requested;
+#endif
         ret = app_usb_stop();
         if (!s_usb_started) {
+#if APP_USB_AUDIO_EN
+            if (switching) s_usb_retry_ms = os_svc_get_tick_ms() + APP_USB_RECONNECT_MS;
+#endif
             s_usb_stop_warned = 0u;
             if (ret == ERR_OK) LOG_I("[USB] stopped");
             else LOG_W("[USB] stop: %d", ret);
@@ -630,7 +772,7 @@ static void app_main_task(void *arg)
     app_boot_result("flash create", flash_internal_create_region(&s_flash0,
                     APP_FLASH0_DEV_NAME, APP_FLASH0_KV_BASE, APP_FLASH0_KV_SIZE));
 #endif
-#if APP_USB_VCP_EN
+#if APP_USB_VCP_EN || APP_USB_AUDIO_EN
     app_boot_result("USB settings load", app_settings_usb_init());
 #endif
 

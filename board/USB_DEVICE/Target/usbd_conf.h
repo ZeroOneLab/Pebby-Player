@@ -20,7 +20,7 @@
 #define USBD_CMPST_MAX_CONFDESC_SZ    128U
 #else
 #define USBD_MAX_SUPPORTED_CLASS      1U
-#define USBD_MAX_NUM_INTERFACES       (APP_USB_VCP_EN ? 2U : 1U)
+#define USBD_MAX_NUM_INTERFACES       ((APP_USB_VCP_EN || APP_USB_AUDIO_EN) ? 2U : 1U)
 #endif
 #define USB_CDC_CLASS_ID              0U
 #define USB_MSC_CLASS_ID              (APP_USB_VCP_EN ? 1U : 0U)

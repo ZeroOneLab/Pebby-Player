@@ -8,6 +8,9 @@
 #include "usb_device.h"
 #include "usbd_cdc_if.h"
 #include "bsp_usb.h"
+#if APP_USB_AUDIO_EN
+#include "usbd_audio.h"
+#endif
 #if APP_USB_MSC_EN
 #include "usbd_msc.h"
 #endif
@@ -73,7 +76,7 @@ USBD_StatusTypeDef USBD_LL_Init(USBD_HandleTypeDef *pdev)
     s_pcd.Init.speed = PCD_SPEED_FULL;
     s_pcd.Init.dma_enable = DISABLE;
     s_pcd.Init.phy_itface = PCD_PHY_EMBEDDED;
-    s_pcd.Init.Sof_enable = DISABLE;
+    s_pcd.Init.Sof_enable = usb_device_mode() == USB_DEVICE_MODE_AUDIO ? ENABLE : DISABLE;
     s_pcd.Init.low_power_enable = DISABLE;
     s_pcd.Init.lpm_enable = DISABLE;
     s_pcd.Init.vbus_sensing_enable = DISABLE;
@@ -86,10 +89,15 @@ USBD_StatusTypeDef USBD_LL_Init(USBD_HandleTypeDef *pdev)
     s_hw_prepared = 1u;
     if (HAL_PCD_Init(&s_pcd) != HAL_OK) return USBD_FAIL;
     s_pcd_initialized = 1u;
-    /* RX=128、EP0 IN=64、CDC bulk IN=48、notification IN=16、MSC IN=32。 */
     if (HAL_PCDEx_SetRxFiFo(&s_pcd, 128u) != HAL_OK ||
-        HAL_PCDEx_SetTxFiFo(&s_pcd, 0u, 64u) != HAL_OK ||
-        HAL_PCDEx_SetTxFiFo(&s_pcd, 1u, 48u) != HAL_OK ||
+        HAL_PCDEx_SetTxFiFo(&s_pcd, 0u, 64u) != HAL_OK)
+        return USBD_FAIL;
+#if APP_USB_AUDIO_EN
+    /* 声卡只需要 EP1 IN 反馈；RX FIFO 可容纳两个最大 196 B 音频包。 */
+    if (usb_device_mode() == USB_DEVICE_MODE_AUDIO)
+        return HAL_PCDEx_SetTxFiFo(&s_pcd, 1u, 32u) == HAL_OK ? USBD_OK : USBD_FAIL;
+#endif
+    if (HAL_PCDEx_SetTxFiFo(&s_pcd, 1u, 48u) != HAL_OK ||
         HAL_PCDEx_SetTxFiFo(&s_pcd, 2u, 16u) != HAL_OK)
         return USBD_FAIL;
 #if APP_USB_MSC_EN
@@ -201,20 +209,43 @@ void HAL_PCD_DataInStageCallback(PCD_HandleTypeDef *hpcd, uint8_t epnum)
 {
     (void)USBD_LL_DataInStage(hpcd->pData, epnum, hpcd->IN_ep[epnum].xfer_buff);
 }
+#if APP_USB_AUDIO_EN
+void HAL_PCD_SOFCallback(PCD_HandleTypeDef *hpcd)
+{
+    (void)USBD_LL_SOF(hpcd->pData);
+}
+void HAL_PCD_ISOINIncompleteCallback(PCD_HandleTypeDef *hpcd, uint8_t epnum)
+{
+    (void)USBD_LL_IsoINIncomplete(hpcd->pData, epnum);
+}
+void HAL_PCD_ISOOUTIncompleteCallback(PCD_HandleTypeDef *hpcd, uint8_t epnum)
+{
+    (void)USBD_LL_IsoOUTIncomplete(hpcd->pData, epnum);
+}
+#endif
 void HAL_PCD_ResetCallback(PCD_HandleTypeDef *hpcd)
 {
+#if APP_USB_AUDIO_EN
+    if (usb_device_mode() == USB_DEVICE_MODE_AUDIO) usbd_audio_bus_stopped();
+#endif
     usb_device_bus_reset();
     (void)USBD_LL_SetSpeed(hpcd->pData, USBD_SPEED_FULL);
     (void)USBD_LL_Reset(hpcd->pData);
 }
 void HAL_PCD_SuspendCallback(PCD_HandleTypeDef *hpcd)
 {
+#if APP_USB_AUDIO_EN
+    if (usb_device_mode() == USB_DEVICE_MODE_AUDIO) usbd_audio_bus_stopped();
+#endif
     /* 挂起不是拔线：保留配置/传输状态，不切系统时钟或启用低功耗。 */
     (void)USBD_LL_Suspend(hpcd->pData);
 }
 void HAL_PCD_ResumeCallback(PCD_HandleTypeDef *hpcd)
 {
     (void)USBD_LL_Resume(hpcd->pData);
+#if APP_USB_AUDIO_EN
+    if (usb_device_mode() == USB_DEVICE_MODE_AUDIO) usbd_audio_bus_resumed();
+#endif
 #if APP_USB_VCP_EN
     usb_cdc_if_bus_resume();
 #endif

@@ -100,10 +100,14 @@ extern menu_t m_storage;
 extern menu_t m_storage_sd_stat;
 extern menu_t m_storage_sd_capacity;
 extern menu_t m_storage_sd_free;
+#if APP_USB_MSC_EN
 extern menu_t m_storage_sd_reader;
+#endif
 
 /* ── 系统 ── */
+#if APP_USB_EN
 extern menu_t m_usb;
+#endif
 #if APP_USB_VCP_EN
 extern menu_t m_usb_cdc;
 #endif

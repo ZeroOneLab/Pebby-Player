@@ -55,6 +55,14 @@ void app_storage_set_cdc_mode(void);
  */
 void app_storage_set_usb_mode(void);
 
+#if APP_USB_AUDIO_EN
+extern uint8_t g_app_storage_audio_on;
+extern int16_t g_app_storage_audio_volume;
+void app_storage_set_audio_mode(void);
+void app_storage_audio_volume_change(void);
+void app_storage_audio_volume_save(void);
+#endif
+
 /* ================================================================
  *  回调（供菜单表取地址）
  * ================================================================ */

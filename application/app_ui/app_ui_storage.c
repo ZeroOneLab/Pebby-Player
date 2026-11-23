@@ -55,6 +55,62 @@ static uint8_t  s_flash_ready; /**< 闪存信息已填充标志 */
 uint8_t g_app_storage_usb_on;   /**< 读卡器请求：0=关 / 1=等待枚举或已开启 */
 uint8_t g_app_storage_cdc_on = 1u;
 
+#if APP_USB_AUDIO_EN
+uint8_t g_app_storage_audio_on;
+int16_t g_app_storage_audio_volume = APP_USB_AUDIO_VOLUME_DEFAULT;
+static uint8_t s_audio_volume_dirty;
+
+void app_storage_set_audio_mode(void)
+{
+    uint8_t desired = g_app_storage_audio_on;
+    uint8_t actual = !desired;
+    uint8_t chinese = wegui.setting.language == zh_CN;
+    int ret;
+
+#if APP_UI_EN && APP_PLAYER_EN
+    if (desired && !app_player_ui_require_stopped()) {
+        g_app_storage_audio_on = 0u;
+        return;
+    }
+#endif
+    ret = app_usb_audio_set(desired);
+    if (ret == ERR_OK) actual = desired;
+    (void)app_usb_audio_get(&actual);
+    g_app_storage_audio_on = actual;
+    if (ret == ERR_OK) return;
+
+#if APP_UI_EN && APP_PLAYER_EN
+    if (ret == ERR_BUSY && desired && !app_player_ui_require_stopped()) return;
+#endif
+    LOG_W("USB audio set %u failed: %d", (unsigned)desired, ret);
+    char *text = chinese ? "设置失败" : "Settings failed";
+    if (ret == ERR_LOCKED) text = chinese ? "关USB读卡器" : "Turn off USB reader";
+    if (ret == ERR_NOT_READY) text = chinese ? "USB未就绪" : "USB not ready";
+    wegui_push_message_tip(0, text, 2000u);
+}
+
+void app_storage_audio_volume_change(void)
+{
+    app_settings_usb_set_audio_volume((uint8_t)g_app_storage_audio_volume);
+    s_audio_volume_dirty = 1u;
+}
+
+void app_storage_audio_volume_save(void)
+{
+    int ret;
+
+    if (!s_audio_volume_dirty) return;
+    ret = app_settings_usb_save_audio_volume();
+    if (ret == ERR_OK) {
+        s_audio_volume_dirty = 0u;
+    } else {
+        LOG_W("USB audio volume save failed: %d", ret);
+        wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
+                               "保存失败" : "Save failed", 2000u);
+    }
+}
+#endif
+
 /* 通信开关可在离线时保存；写入失败回读原状态并提示。 */
 void app_storage_set_cdc_mode(void)
 {
@@ -93,6 +149,10 @@ void app_storage_set_usb_mode(void)
             char *text = wegui.setting.language == zh_CN ?
                 (rc == ERR_NOT_READY ? "USB未就绪" : "设置失败") :
                 (rc == ERR_NOT_READY ? "USB not ready" : "Settings failed");
+#if APP_USB_AUDIO_EN
+            if (rc == ERR_LOCKED) text = wegui.setting.language == zh_CN ?
+                "请先关声卡" : "Turn off USB audio";
+#endif
             wegui_push_message_tip(0, text, 2000);
         }
     }
@@ -189,6 +249,9 @@ static void storage_fill_flash(void)
 void app_storage_begin(void)
 {
     g_app_storage_cdc_on = app_settings_usb_get_enabled();
+#if APP_USB_AUDIO_EN
+    g_app_storage_audio_volume = app_settings_usb_get_audio_volume();
+#endif
     s_tick_ms = os_svc_get_tick_ms() - 2000u;
     app_storage_loop();
 }
@@ -248,6 +311,18 @@ void app_storage_browse_quit(void)
 void app_storage_loop(void)
 {
     uint32_t now = os_svc_get_tick_ms();
+#if APP_USB_AUDIO_EN
+    if (wegui.menu == &m_usb) {
+        uint8_t audio_on;
+
+        if (app_usb_audio_get(&audio_on) == ERR_OK) {
+            if (g_app_storage_audio_on && !audio_on)
+                wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
+                                       "USB未就绪" : "USB not ready", 2000u);
+            g_app_storage_audio_on = audio_on;
+        }
+    }
+#endif
 #if APP_FLASH0_DEV_EN
     storage_fill_flash();
 #endif

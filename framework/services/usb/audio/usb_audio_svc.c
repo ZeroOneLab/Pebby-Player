@@ -1,0 +1,278 @@
+/**
+ * @file    usb_audio_svc.c
+ * @brief   接收 USB PCM，按音频设备的节拍输出。
+ */
+#include "app_config.h"
+#if APP_USB_AUDIO_EN
+#define LOG_TAG                  "usb_audio"
+#include "usb_audio_svc.h"
+#include "error_code.h"
+#include "log_svc.h"
+#include "os_svc.h"
+#include <string.h>
+
+#define USB_AUDIO_STACK_WORDS    320u
+#define USB_AUDIO_RING_BYTES     4096u
+#define USB_AUDIO_BLOCK_BYTES    (2u * USB_AUDIO_SAMPLE_RATE_HZ / 1000u * USB_AUDIO_FRAME_BYTES)
+#define USB_AUDIO_TARGET_BYTES   (4u * USB_AUDIO_BLOCK_BYTES)
+#define USB_AUDIO_RATE_Q14       ((USB_AUDIO_SAMPLE_RATE_HZ / 1000u) << 14)
+#define USB_AUDIO_FEEDBACK_LIMIT 1024
+
+typedef struct {
+    audio_dev_base_t *dev;
+    os_semaphore_handle_t wake;
+    os_semaphore_handle_t stopped;
+    volatile uint8_t active;
+    volatile uint8_t closing;
+    volatile uint8_t output_on;
+    volatile uint32_t generation;
+    volatile uint32_t write_pos;
+    volatile uint32_t read_pos;
+    volatile uint32_t overruns;
+    uint32_t underruns;
+    int32_t feedback_error;
+    int stop_result;
+    uint32_t packets[USB_AUDIO_MAX_PACKET / sizeof(uint32_t)];
+    uint32_t pcm[2][USB_AUDIO_BLOCK_BYTES / sizeof(uint32_t)];
+    uint8_t ring[USB_AUDIO_RING_BYTES];
+} usb_audio_stream_t;
+
+static usb_audio_stream_t *s_stream;
+static volatile uint8_t s_volume = APP_USB_AUDIO_VOLUME_DEFAULT;
+
+static uint32_t ring_fill(const usb_audio_stream_t *stream)
+{
+    return stream->write_pos - stream->read_pos;
+}
+
+/* 中断生产数据；任务复制一块后才释放对应环形缓冲区。 */
+static int read_block(usb_audio_stream_t *stream, uint32_t generation,
+                      uint8_t *block)
+{
+    uint32_t offset;
+    uint32_t first;
+
+    os_svc_enter_critical();
+    if (stream->generation != generation || stream->closing) {
+        os_svc_exit_critical();
+        return ERR_AGAIN;
+    }
+    if (ring_fill(stream) < USB_AUDIO_BLOCK_BYTES) {
+        os_svc_exit_critical();
+        memset(block, 0, USB_AUDIO_BLOCK_BYTES);
+        stream->underruns++;
+        return ERR_OK;
+    }
+
+    offset = stream->read_pos & (USB_AUDIO_RING_BYTES - 1u);
+    first = USB_AUDIO_RING_BYTES - offset;
+    if (first > USB_AUDIO_BLOCK_BYTES) first = USB_AUDIO_BLOCK_BYTES;
+    memcpy(block, stream->ring + offset, first);
+    memcpy(block + first, stream->ring, USB_AUDIO_BLOCK_BYTES - first);
+    stream->read_pos += USB_AUDIO_BLOCK_BYTES;
+    os_svc_exit_critical();
+    return ERR_OK;
+}
+
+static int start_output(usb_audio_stream_t *stream, uint8_t volume)
+{
+    const audio_dev_config_t config = {
+        .sample_rate = USB_AUDIO_SAMPLE_RATE_HZ, .bits = 16u, .channels = 2u
+    };
+    int ret = audio_dev_config(stream->dev, &config);
+
+    if (ret == ERR_OK) ret = audio_dev_set_volume(stream->dev, volume);
+    if (ret == ERR_OK) ret = audio_dev_enable(stream->dev, 1u);
+    if (ret == ERR_OK) stream->output_on = 1u;
+    return ret;
+}
+
+static int stop_output(usb_audio_stream_t *stream)
+{
+    int ret;
+
+    if (!stream->output_on) return ERR_OK;
+    ret = audio_dev_enable(stream->dev, 0u);
+    stream->output_on = 0u;
+    LOG_I("stream totals: underruns=%lu overruns=%lu",
+          (unsigned long)stream->underruns, (unsigned long)stream->overruns);
+    return ret;
+}
+
+static void stream_task(void *arg)
+{
+    usb_audio_stream_t *stream = arg;
+    uint32_t generation = 0u;
+    uint8_t next = 0u;
+    uint8_t failed = 0u;
+    uint8_t applied_volume = 0u;
+
+    while (!stream->closing) {
+        uint32_t current = stream->generation;
+        int ret = ERR_OK;
+
+        if (current != generation) {
+            ret = stop_output(stream);
+            generation = current;
+            next = 0u;
+            failed = 0u;
+        }
+        if (ret == ERR_OK && stream->active && !failed &&
+            stream->generation == generation) {
+            uint8_t volume = s_volume;
+
+            if (!stream->output_on) {
+                uint8_t ready;
+
+                os_svc_enter_critical();
+                ready = stream->generation == generation &&
+                        ring_fill(stream) >= USB_AUDIO_TARGET_BYTES;
+                os_svc_exit_critical();
+                if (ready) {
+                    ret = start_output(stream, volume);
+                    if (ret == ERR_OK) applied_volume = volume;
+                }
+            } else if (volume != applied_volume) {
+                ret = audio_dev_set_volume(stream->dev, volume);
+                if (ret == ERR_OK) applied_volume = volume;
+            }
+            while (ret == ERR_OK && stream->output_on) {
+                uint8_t *block = (uint8_t *)stream->pcm[next];
+
+                ret = audio_dev_wait_writable(stream->dev, 2u, OS_NO_WAIT);
+                if (ret == ERR_TIMEOUT) {
+                    ret = ERR_OK;
+                    break;
+                }
+                if (ret != ERR_OK) break;
+                ret = read_block(stream, generation, block);
+                if (ret != ERR_OK) break;
+                ret = audio_dev_write(stream->dev, block, USB_AUDIO_BLOCK_BYTES);
+                if (ret == ERR_OK) next ^= 1u;
+            }
+        }
+        if (ret != ERR_OK && ret != ERR_AGAIN) {
+            LOG_W("audio output failed: %d", ret);
+            (void)stop_output(stream);
+            failed = 1u;
+        }
+        /* 有输出时即使掉包也照常推进 DMA；闲时等 USB 唤醒。 */
+        (void)os_svc_semaphore_take(stream->wake, stream->output_on ? 1u : OS_WAIT_FOREVER);
+    }
+
+    stream->stop_result = stop_output(stream);
+    os_svc_semaphore_give(stream->stopped);
+    os_svc_task_delete(NULL);
+}
+
+void usb_audio_svc_set_volume(uint8_t volume)
+{
+    if (volume <= AUDIO_DEV_VOLUME_MAX) s_volume = volume;
+}
+
+int usb_audio_svc_start(audio_dev_base_t *dev)
+{
+    usb_audio_stream_t *stream;
+
+    if (!dev) return ERR_PARAM;
+    if (s_stream) return ERR_BUSY;
+
+    stream = os_svc_malloc(sizeof(*stream));
+    if (!stream) return ERR_NO_MEM;
+    memset(stream, 0, sizeof(*stream));
+    stream->dev = dev;
+    stream->wake = os_svc_semaphore_create(1u, 0u);
+    stream->stopped = os_svc_semaphore_create(1u, 0u);
+    if (!stream->wake || !stream->stopped ||
+        !os_svc_task_create("usb_audio", stream_task, stream,
+                            USB_AUDIO_STACK_WORDS, OS_PRIO_HIGH)) {
+        if (stream->wake) os_svc_semaphore_delete(stream->wake);
+        if (stream->stopped) os_svc_semaphore_delete(stream->stopped);
+        os_svc_free(stream);
+        return ERR_NO_MEM;
+    }
+    s_stream = stream;
+    return ERR_OK;
+}
+
+int usb_audio_svc_stop(void)
+{
+    usb_audio_stream_t *stream = s_stream;
+    int ret;
+
+    if (!stream) return ERR_OK;
+    stream->closing = 1u;
+    os_svc_semaphore_give(stream->wake);
+    /* 输出任务只等待 USB 信号或执行带超时的设备操作。 */
+    os_svc_semaphore_take(stream->stopped, OS_WAIT_FOREVER);
+    ret = stream->stop_result;
+    s_stream = NULL;
+    os_svc_semaphore_delete(stream->stopped);
+    os_svc_semaphore_delete(stream->wake);
+    os_svc_free(stream);
+    return ret;
+}
+
+void usb_audio_svc_set_active(uint8_t active)
+{
+    usb_audio_stream_t *stream = s_stream;
+    int isr = os_svc_in_isr();
+
+    if (!stream || stream->active == active) return;
+    if (!isr) os_svc_enter_critical();
+    stream->write_pos = 0u;
+    stream->read_pos = 0u;
+    stream->feedback_error = 0;
+    stream->active = active;
+    stream->generation++;
+    if (!isr) os_svc_exit_critical();
+    if (isr) os_svc_semaphore_give_isr(stream->wake);
+    else os_svc_semaphore_give(stream->wake);
+}
+
+uint8_t *usb_audio_svc_rx_buffer(void)
+{
+    return s_stream ? (uint8_t *)s_stream->packets : NULL;
+}
+
+void usb_audio_svc_received(uint16_t bytes)
+{
+    usb_audio_stream_t *stream = s_stream;
+    const uint8_t *packet;
+    uint32_t offset;
+    uint32_t first;
+
+    if (!stream || !stream->active || bytes == 0u || bytes > USB_AUDIO_MAX_PACKET ||
+        bytes % USB_AUDIO_FRAME_BYTES != 0u) return;
+    if (bytes > USB_AUDIO_RING_BYTES - ring_fill(stream)) {
+        stream->overruns++;
+        return;
+    }
+
+    packet = (const uint8_t *)stream->packets;
+    offset = stream->write_pos & (USB_AUDIO_RING_BYTES - 1u);
+    first = USB_AUDIO_RING_BYTES - offset;
+    if (first > bytes) first = bytes;
+    memcpy(stream->ring + offset, packet, first);
+    memcpy(stream->ring, packet + first, bytes - first);
+    stream->write_pos += bytes;
+    os_svc_semaphore_give_isr(stream->wake);
+}
+
+uint32_t usb_audio_svc_feedback(void)
+{
+    usb_audio_stream_t *stream = s_stream;
+    int32_t error;
+    int32_t correction;
+
+    if (!stream || !stream->output_on) return USB_AUDIO_RATE_Q14;
+
+    /* 平滑 DMA 分块带来的水位抖动；缓冲越满，主机送样速度越慢。 */
+    error = (int32_t)ring_fill(stream) - (int32_t)USB_AUDIO_TARGET_BYTES;
+    stream->feedback_error += (error * 64 - stream->feedback_error) / 8;
+    correction = stream->feedback_error / 16;
+    if (correction > USB_AUDIO_FEEDBACK_LIMIT) correction = USB_AUDIO_FEEDBACK_LIMIT;
+    if (correction < -USB_AUDIO_FEEDBACK_LIMIT) correction = -USB_AUDIO_FEEDBACK_LIMIT;
+    return (uint32_t)((int32_t)USB_AUDIO_RATE_Q14 - correction);
+}
+#endif /* APP_USB_AUDIO_EN */

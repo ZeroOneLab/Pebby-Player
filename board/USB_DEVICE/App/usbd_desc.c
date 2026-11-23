@@ -1,39 +1,40 @@
 /**
  * @file    usbd_desc.c
- * @brief   FS CDC/MSC 设备描述符。VID/PID 为 ST 示例开发标识，非本产品的量产授权。
+ * @brief   FS USB 设备描述符。VID/PID 为 ST 示例开发标识，非本产品的量产授权。
  */
 #include "app_config.h"
 #if APP_USB_EN
+#include "usb_device.h"
 #include "usbd_desc.h"
 #include "usbd_ctlreq.h"
 #include "bsp_system.h"
 
 /* ST 示例开发标识；正式发布前须换成项目有权使用的 VID/PID。 */
 #define USBD_VID                   0x0483u
-#define USBD_PID                   0x5740u
 #define USBD_LANGID_STRING         0x0409u
 #define USBD_MANUFACTURER_STRING   "Pebby"
+#define USBD_PID                   0x5740u
+#define USBD_AUDIO_PID             0x5730u
+#define USBD_AUDIO_STRING          "USB Audio"
 #ifdef USE_USBD_COMPOSITE
 #define USBD_FUNCTION_STRING       "CDC + SD Reader"
+#define USBD_DEVICE_CLASS          0xefu, 0x02u, 0x01u  /* IAD 复合设备 */
 #elif APP_USB_VCP_EN
 #define USBD_FUNCTION_STRING       "CDC ACM"
+#define USBD_DEVICE_CLASS          0x02u, 0x02u, 0x00u
 #else
 #define USBD_FUNCTION_STRING       "SD Reader"
+#define USBD_DEVICE_CLASS          0x00u, 0x00u, 0x00u
 #endif
-#define USBD_PRODUCT_STRING        APP_PRODUCT_MODEL " " USBD_FUNCTION_STRING
-#define USBD_CONFIGURATION_STRING  USBD_FUNCTION_STRING
-#define USBD_INTERFACE_STRING      USBD_FUNCTION_STRING
+
+#if APP_USB_AUDIO_EN
+static const uint8_t s_data_class[] = { USBD_DEVICE_CLASS };
+#endif
 
 static uint8_t s_device_desc[USB_LEN_DEV_DESC] = {
     USB_LEN_DEV_DESC, USB_DESC_TYPE_DEVICE,
     0x00u, 0x02u,                 /* USB 2.0 */
-#ifdef USE_USBD_COMPOSITE
-    0xefu, 0x02u, 0x01u,         /* IAD 复合设备 */
-#elif APP_USB_VCP_EN
-    0x02u, 0x02u, 0x00u,
-#else
-    0x00u, 0x00u, 0x00u,         /* 类由接口描述符声明 */
-#endif
+    USBD_DEVICE_CLASS,
     USB_MAX_EP0_SIZE,
     LOBYTE(USBD_VID), HIBYTE(USBD_VID),
     LOBYTE(USBD_PID), HIBYTE(USBD_PID),
@@ -50,6 +51,17 @@ static uint8_t s_string_desc[USBD_MAX_STR_DESC_SIZ];
 static uint8_t *device_desc(USBD_SpeedTypeDef speed, uint16_t *len)
 {
     (void)speed;
+#if APP_USB_AUDIO_EN
+    if (usb_device_mode() == USB_DEVICE_MODE_AUDIO) {
+        memset(&s_device_desc[4], 0, sizeof(s_data_class));
+        s_device_desc[10] = LOBYTE(USBD_AUDIO_PID);
+        s_device_desc[11] = HIBYTE(USBD_AUDIO_PID);
+    } else {
+        memcpy(&s_device_desc[4], s_data_class, sizeof(s_data_class));
+        s_device_desc[10] = LOBYTE(USBD_PID);
+        s_device_desc[11] = HIBYTE(USBD_PID);
+    }
+#endif
     *len = sizeof(s_device_desc);
     return s_device_desc;
 }
@@ -72,7 +84,11 @@ static uint8_t *manufacturer_desc(USBD_SpeedTypeDef speed, uint16_t *len)
 static uint8_t *product_desc(USBD_SpeedTypeDef speed, uint16_t *len)
 {
     (void)speed;
-    return string_desc(USBD_PRODUCT_STRING, len);
+#if APP_USB_AUDIO_EN
+    if (usb_device_mode() == USB_DEVICE_MODE_AUDIO)
+        return string_desc(APP_PRODUCT_MODEL " " USBD_AUDIO_STRING, len);
+#endif
+    return string_desc(APP_PRODUCT_MODEL " " USBD_FUNCTION_STRING, len);
 }
 static uint8_t *serial_desc(USBD_SpeedTypeDef speed, uint16_t *len)
 {
@@ -82,12 +98,15 @@ static uint8_t *serial_desc(USBD_SpeedTypeDef speed, uint16_t *len)
 static uint8_t *configuration_desc(USBD_SpeedTypeDef speed, uint16_t *len)
 {
     (void)speed;
-    return string_desc(USBD_CONFIGURATION_STRING, len);
+#if APP_USB_AUDIO_EN
+    if (usb_device_mode() == USB_DEVICE_MODE_AUDIO)
+        return string_desc(USBD_AUDIO_STRING, len);
+#endif
+    return string_desc(USBD_FUNCTION_STRING, len);
 }
 static uint8_t *interface_desc(USBD_SpeedTypeDef speed, uint16_t *len)
 {
-    (void)speed;
-    return string_desc(USBD_INTERFACE_STRING, len);
+    return configuration_desc(speed, len);
 }
 USBD_DescriptorsTypeDef g_usb_descriptors = {
     device_desc, lang_desc, manufacturer_desc, product_desc,

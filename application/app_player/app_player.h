@@ -181,6 +181,9 @@ int app_player_get_stop_result(int *result);
  */
 uint8_t app_player_is_busy(void);
 
+/** @brief 空闲时为 USB 声卡保留音频输出；释放前拒绝新的本地播放。 */
+int app_player_reserve_usb_audio(uint8_t reserve);
+
 /**
  * @brief   检查停止定时并保存停稳后的统计，由现有应用循环周期调用
  * @param   无
