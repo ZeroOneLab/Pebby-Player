@@ -16,7 +16,7 @@
 #include <stddef.h>
 
 #define WDT_SVC_MAX_TASKS       8u     /**< 监督注册表容量 */
-#define WDT_TASK_STACK_WORDS    128u   /**< 喂狗任务栈（字） */
+#define WDT_TASK_STACK_WORDS    64u   /**< 喂狗任务栈（字） */
 
 typedef struct {
     const char *name;       /**< 静态任务名，仅引用 */

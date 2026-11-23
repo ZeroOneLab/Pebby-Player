@@ -15,7 +15,7 @@
 #include "log_svc.h"
 #include "os_svc.h"
 
-#define AUDIO_TASK_STACK_WORDS  768u  /**< 解码任务栈（32 位字，3KiB），含编解码器与文件回调开销 */
+#define AUDIO_TASK_STACK_WORDS  512u  /**< 解码任务栈（32 位字，3KiB），含编解码器与文件回调开销 */
 #define AUDIO_DRAIN_TIMEOUT_MS  400u   /**< 覆盖 8kHz 下两块 PCM 的输出等待 */
 #define AUDIO_PAUSE_POLL_MS     10u    /**< 暂停期间控制轮询周期 */
 #define AUDIO_DEINIT_TIMEOUT_MS 2000u  /**< 任务退出等待上限 */

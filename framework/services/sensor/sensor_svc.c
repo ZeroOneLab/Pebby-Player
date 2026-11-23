@@ -181,7 +181,7 @@ int sensor_svc_init(void)
     s_task = os_svc_task_create("sensor_svc",
                             sensor_service_task,
                             (void *)0,
-                            192,
+                            128,
                             OS_PRIO_LOW);
     if (!s_task) {
         LOG_E("task create failed");

@@ -201,7 +201,7 @@ int shell_svc_init(void)
     task = os_svc_task_create("shell_svc",
                               shellTask,
                               &s_shell,
-                              320,
+                              256,
                               OS_PRIO_HIGH);
     if (!task) {
         os_svc_free(buffer);
