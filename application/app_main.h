@@ -11,6 +11,13 @@
  */
 void app_main(void);
 
+#if APP_UI_EN && APP_POWER_EN && APP_IDLE_LOW_POWER_EN
+/** 在播放器和卷空闲时进入一段 Stop，RTC 分段返回后保持音频待机。 */
+int app_system_idle_stop(uint16_t max_ms, uint8_t *key_wake);
+/** 退出整机休眠时恢复静音待播，失败可重试。 */
+int app_system_idle_resume(void);
+#endif
+
 /**
  * @brief   提交读卡器开关请求；开启时后台按需启动 USB 并等待主机枚举
  * @param   [in] enabled: 0=关闭读卡器，非 0=打开

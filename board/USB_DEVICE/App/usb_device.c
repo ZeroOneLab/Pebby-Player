@@ -102,6 +102,11 @@ int usb_device_init(usb_device_mode_t mode)
         if (port_ret != ERR_OK) return port_ret;
     }
 #endif
+    /* 新会话同时清空设备句柄和复合描述符的写入位置。 */
+    memset(&g_usb_device, 0, sizeof(g_usb_device));
+#ifdef USE_USBD_COMPOSITE
+    (void)USBD_CMPST_ClearConfDesc(&g_usb_device);
+#endif
 #if APP_USB_AUDIO_EN
     s_mode = mode;
 #endif
@@ -212,6 +217,24 @@ int usb_device_host_on_bus(void)
     int ret = usb_device_get_state(&state);
     if (ret != ERR_OK) return ret;
     return state == USB_DEVICE_STATE_CONFIGURED ? ERR_OK : ERR_NOT_READY;
+}
+
+int usb_device_host_configured(void)
+{
+    int ret = ERR_NOT_READY;
+
+    if (os_svc_in_isr()) return ERR_WRONG_CONTEXT;
+    os_svc_enter_critical();
+    if (s_started && !s_disconnected) {
+        /* 已配置的主机挂起后，读卡器仍可在任务中准备介质。 */
+        if (s_fault) ret = ERR_HW;
+        else if (g_usb_device.dev_state == USBD_STATE_CONFIGURED ||
+                 (g_usb_device.dev_state == USBD_STATE_SUSPENDED &&
+                  g_usb_device.dev_old_state == USBD_STATE_CONFIGURED))
+            ret = ERR_OK;
+    }
+    os_svc_exit_critical();
+    return ret;
 }
 
 int usb_device_wait_ready(uint32_t timeout_ms)

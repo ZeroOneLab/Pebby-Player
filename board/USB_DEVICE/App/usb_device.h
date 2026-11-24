@@ -78,6 +78,9 @@ int usb_device_get_state(uint8_t *out_state);
  */
 int usb_device_host_on_bus(void);
 
+/** @brief 查询主机配置是否仍有效，包含完成枚举后的 USB 挂起状态。 */
+int usb_device_host_configured(void);
+
 #if APP_USB_MSC_EN
 /** @brief 重新导出介质前清除 MSC 类的弹出状态，保留当前 USB 会话。 */
 void usb_device_msc_rearm(void);

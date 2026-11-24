@@ -133,12 +133,10 @@ static void bsp_i2s_periph_clock_enable(SPI_TypeDef *spi)
     else if (spi == SPI3) __HAL_RCC_SPI3_CLK_ENABLE();
 }
 
-/* 关闭 PLLI2S；停止播放后不再保留音频时钟。 */
+/* 重新配置采样率或整机休眠时关闭 PLLI2S。 */
 static int bsp_i2s_pll_disable(void)
 {
     uint32_t start_ms;
-
-    if ((RCC->CR & RCC_CR_PLLI2SON) == 0u) return ERR_OK;
 
     RCC->CR &= ~RCC_CR_PLLI2SON;
     start_ms = bsp_system_get_tick_ms();
@@ -397,7 +395,7 @@ int bsp_i2s_play_write(uint8_t idx, const uint8_t *pcm, uint32_t len)
     return rc;
 }
 
-/* 排空后结束本段统计，下一次提交不计为队列断流。 */
+/* 排空后下一次提交不计为队列断流。 */
 int bsp_i2s_play_wait(uint8_t idx, uint32_t timeout_ms)
 {
     i2s_ch_t *ch;
@@ -406,12 +404,11 @@ int bsp_i2s_play_wait(uint8_t idx, uint32_t timeout_ms)
     ch = &s_ch[idx];
     int rc = bsp_i2s_queue_wait(ch, 0u, timeout_ms);
     if (rc != ERR_OK) return rc;
-    if (ch->queue_completed) {
-        LOG_I("[i2s%u] queued DMA gaps %lu, max gap %lu ms, completed %lu", idx,
-              (unsigned long)ch->queue_gaps, (unsigned long)ch->queue_max_gap_ms,
-              (unsigned long)ch->queue_completed);
-    }
-    bsp_i2s_queue_reset(ch);
+    /* player_perf 可继续读取本段累计的断流次数和最长间隔。 */
+    os_svc_enter_critical();
+    ch->queue_completed = 0u;
+    ch->queue_empty_ms = 0u;
+    os_svc_exit_critical();
     return ERR_OK;
 }
 
@@ -423,9 +420,8 @@ int bsp_i2s_play_end(uint8_t idx)
     bsp_i2s_queue_reset(&s_ch[idx]);
     HAL_I2S_DMAStop(&s_ch[idx].hdl);
     __HAL_I2S_DISABLE(&s_ch[idx].hdl);
-    (void)bsp_i2s_pll_disable();
     s_ch[idx].running = 0u;
-    return ERR_OK;
+    return bsp_i2s_pll_disable();
 }
 
 /* 临界区内读取并清零与 DMA 回调共享的统计。 */

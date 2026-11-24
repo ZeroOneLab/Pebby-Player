@@ -91,7 +91,7 @@ int bsp_i2s_play_end(uint8_t idx);
  * @param   [in] reset: 非零时返回清零前的值，并重新开始统计
  * @retval  ERR_OK 已读取统计
  * @retval  ERR_PARAM 通道或输出指针无效
- * @note    仅限任务上下文。统计从输出段开始或最近一次清零时算起。
+ * @note    仅限任务上下文。重新配置、关闭 I2S 或显式清零时重置统计。
  */
 int bsp_i2s_play_gaps(uint8_t idx, uint32_t *count, uint32_t *max_ms, uint8_t reset);
 

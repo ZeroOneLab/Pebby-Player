@@ -20,16 +20,25 @@
 #define ES8388_I2C_TIMEOUT_MS       100u   /**< I2C 总线互斥锁等待上限（ms） */
 #define ES8388_I2C_SPEED_KHZ        100u   /**< I2C 速率（kHz）          */
 #define ES8388_RESET_DELAY_MS       100u   /**< 复位后等待时间（ms）     */
-#define ES8388_SETTLE_MS            50u    /**< 参考电压建立后使能输出的等待（ms） */
+#define ES8388_VMID_CHARGE_MS       200u   /**< 5 kΩ 分压为板上 10 µF VMID 电容充电 */
+#define ES8388_SETTLE_MS            50u    /**< OUT1 接通后保持静音的时间 */
 #define ES8388_IDLE_RATE_HZ         44100u /**< 空闲保持的 I2S 采样率，播放时按实际重配 */
 #define ES8388_DRAIN_MS             400u   /**< 含 8kHz 的两块 PCM 排队时间（ms） */
 #define ES8388_STEREO_REG           0x1Du
 #define ES8388_STEREO_MASK          0x1Cu
 #define ES8388_STEREO_SHIFT         2u
 #define ES8388_STEREO_I2C_TIMEOUT_MS 0u    /**< 音效更新不等待其他总线使用者 */
+#define ES8388_DAC_CONTROL3         0x19u
+#define ES8388_DAC_MUTED            0x26u
+#define ES8388_DAC_UNMUTED          0x22u
+#define ES8388_DAC_POWER            0x04u
+#define ES8388_DAC_OUT1_ON          0x30u
+#define ES8388_DAC_OUT1_OFF         0xC0u
+
+enum { ES8388_POWER_UNKNOWN, ES8388_POWER_AWAKE, ES8388_POWER_STANDBY };
 
 /* ================================================================
- *  私有辅助 —— I2C 寄存器访问
+ *  私有辅助 —— 寄存器访问与电源控制
  * ================================================================ */
 
 static int es8388_reg_write_timeout(es8388_t *dev, uint8_t reg, uint8_t val,
@@ -54,6 +63,55 @@ static int es8388_reg_write_timeout(es8388_t *dev, uint8_t reg, uint8_t val,
 static int es8388_reg_write(es8388_t *dev, uint8_t reg, uint8_t val)
 {
     return es8388_reg_write_timeout(dev, reg, val, ES8388_I2C_TIMEOUT_MS);
+}
+
+/* VMID 充电后切回 500 kΩ 分压，并在静音状态下接通 OUT1。 */
+static int es8388_start_out1(es8388_t *dev)
+{
+    os_svc_task_delay(ES8388_VMID_CHARGE_MS);
+    int ret = es8388_reg_write(dev, 0x00, 0x06);
+    if (ret == ERR_OK) ret = es8388_reg_write(dev, ES8388_DAC_POWER, ES8388_DAC_OUT1_ON);
+    if (ret == ERR_OK) os_svc_task_delay(ES8388_SETTLE_MS);
+    return ret;
+}
+
+/* 调用方持有 power_lock。待机保留配置，重复请求同一状态可直接返回。 */
+static int es8388_power(es8388_t *dev, uint8_t target)
+{
+    int ret;
+
+    if (dev->power_state == target) return ERR_OK;
+    dev->power_state = ES8388_POWER_UNKNOWN;
+    if (target == ES8388_POWER_STANDBY) {
+        ret = es8388_reg_write(dev, ES8388_DAC_CONTROL3, ES8388_DAC_MUTED);
+        if (ret == ERR_OK) ret = es8388_reg_write(dev, ES8388_DAC_POWER, ES8388_DAC_OUT1_OFF);
+        if (ret == ERR_OK) ret = es8388_reg_write(dev, 0x02, 0xFF); /* 数字域、DLL、参考 */
+        if (ret == ERR_OK) ret = es8388_reg_write(dev, 0x00, 0x00); /* VMID */
+        if (ret == ERR_OK) ret = es8388_reg_write(dev, 0x01, 0x5D); /* 模拟偏置、参考缓冲 */
+        if (ret == ERR_OK) ret = bsp_i2s_play_end(dev->i2s_ch);
+    } else {
+        uint32_t rate = dev->sample_rate ? dev->sample_rate : ES8388_IDLE_RATE_HZ;
+        ret = bsp_i2s_play_begin(dev->i2s_ch, rate, dev->bits);
+        if (ret == ERR_OK) ret = es8388_reg_write(dev, ES8388_DAC_CONTROL3, ES8388_DAC_MUTED);
+        if (ret == ERR_OK) ret = es8388_reg_write(dev, 0x01, 0x50);
+        if (ret == ERR_OK) ret = es8388_reg_write(dev, 0x00, 0x07);
+        if (ret == ERR_OK) ret = es8388_reg_write(dev, 0x02, 0x00);
+        if (ret == ERR_OK) ret = es8388_start_out1(dev);
+    }
+    if (ret == ERR_OK) dev->power_state = target;
+    return ret;
+}
+
+int es8388_set_standby(es8388_t *dev, uint8_t standby)
+{
+    int ret;
+    if (!dev || dev->base.status != AUDIO_DEV_STAT_READY) return ERR_NOT_READY;
+    ret = os_svc_mutex_lock(dev->power_lock, OS_WAIT_FOREVER);
+    if (ret != ERR_OK) return ret;
+    ret = standby && dev->enabled ? ERR_BUSY :
+          es8388_power(dev, standby ? ES8388_POWER_STANDBY : ES8388_POWER_AWAKE);
+    os_svc_mutex_unlock(dev->power_lock);
+    return ret;
 }
 
 static int es8388_stereo_reg_read(es8388_t *dev, uint8_t *value)
@@ -113,6 +171,7 @@ static int es8388_set_stereo_strength(audio_dev_base_t *base, uint8_t strength)
 static int es8388_init(audio_dev_base_t *base)
 {
     if (!base) return ERR_PARAM;
+    if (base->status == AUDIO_DEV_STAT_READY) return ERR_OK;
 
     es8388_t *dev = container_of(base, es8388_t, base);
 
@@ -123,8 +182,7 @@ static int es8388_init(audio_dev_base_t *base)
         return ret;
     }
 
-    /* 先起时钟再配置 codec：ES8388 的数字部分和音频 DLL 在缺少 MCLK 时
-     * 会失锁并产生噪声，上电顺序必须先有时钟。 */
+    /* 数字电路和 DLL 需要 MCLK，先启动 I2S 再配置编解码器。 */
     ret = bsp_i2s_play_begin(dev->i2s_ch, ES8388_IDLE_RATE_HZ, dev->bits);
     if (ret != ERR_OK) {
         LOG_E("%s idle clock start failed: %d", base->name, ret);
@@ -137,17 +195,17 @@ static int es8388_init(audio_dev_base_t *base)
     } init_seq[] = {
         {0x00, 0x80},  /**< 软复位：写入复位 */
         {0x00, 0x00},  /**< 软复位：清除 → 所有寄存器恢复默认 */
-        {0x19, 0x26},  /**< DAC 静音，保留数字软渐变设置 */
+        {ES8388_DAC_CONTROL3, ES8388_DAC_MUTED},  /**< 保留数字软渐变 */
         {0x01, 0x50},  /**< 参考缓冲低功耗，模拟偏置上电 */
         {0x02, 0x00},  /**< 数字模块与参考电压上电（含音频 DLL，需 MCLK） */
         {0x08, 0x00},  /**< I2S Slave 模式，MCLK 不分频 */
-        {0x04, 0xC0},  /**< DAC 初始关断，初始化末尾再开启 */
-        {0x00, 0x06},  /**< 使能参考电压与 500kΩ VMID 分压 */
+        {ES8388_DAC_POWER, ES8388_DAC_OUT1_OFF},  /**< 等 VMID 稳定后接通 */
+        {0x00, 0x07},  /**< 使能参考与 5 kΩ VMID 快充，稳定后切回 500 kΩ */
         {0x17, 0x18},  /**< DAC 数据格式：16-bit I2S */
         {0x18, 0x02},  /**< DAC 采样率：Single Speed, MCLK/LRCK = 256fs */
         {0x26, 0x00},  /**< 模拟混音输入选择；旁路由 Mixer 禁用 */
-        {0x27, 0x80},  /**< 左声道 Mixer：仅 DAC → Mixer, 0dB（模拟输入全关断） */
-        {0x2A, 0x80},  /**< 右声道 Mixer：仅 DAC → Mixer, 0dB */
+        {0x27, 0x80},  /**< 左混音器只接 DAC */
+        {0x2A, 0x80},  /**< 右混音器只接 DAC */
         {0x2B, 0x80},  /**< ADC/DAC 共用 LRCK */
         {0x2D, 0x00},  /**< VROI 清零 */
         {0x1A, 0x00},  /**< 左声道 DAC 数字音量：0dB */
@@ -163,12 +221,12 @@ static int es8388_init(audio_dev_base_t *base)
     ret = es8388_reg_write(dev, init_seq[0].reg, init_seq[0].val);
     if (ret) {
         LOG_E("%s reset failed: %d", base->name, ret);
-        return ret;
+        goto fail;
     }
     ret = es8388_reg_write(dev, init_seq[1].reg, init_seq[1].val);
     if (ret) {
         LOG_E("%s reset failed: %d", base->name, ret);
-        return ret;
+        goto fail;
     }
     os_svc_task_delay(ES8388_RESET_DELAY_MS);
 
@@ -176,19 +234,29 @@ static int es8388_init(audio_dev_base_t *base)
         ret = es8388_reg_write(dev, init_seq[i].reg, init_seq[i].val);
         if (ret) {
             LOG_E("%s init fail @ reg 0x%02X: %d", base->name, init_seq[i].reg, ret);
-            return ret;
+            goto fail;
         }
     }
 
-    /* 保持参考电压，空闲时 DAC/OUT1 与 I2S 均保持关闭。 */
-    os_svc_task_delay(ES8388_SETTLE_MS);
-    ret = bsp_i2s_play_end(dev->i2s_ch);
-    if (ret != ERR_OK) return ret;
+    /* 开机即进入静音空闲，保持 OUT1 的驱动和 I2S 时钟。 */
+    ret = es8388_start_out1(dev);
+    if (ret != ERR_OK) goto fail;
+    dev->power_lock = os_svc_mutex_create();
+    if (!dev->power_lock) {
+        ret = ERR_NO_MEM;
+        goto fail;
+    }
 
     dev->enabled = 0u;
+    dev->power_state = ES8388_POWER_AWAKE;
     base->status = AUDIO_DEV_STAT_READY;
     LOG_I("%s initialized", base->name);
     return ERR_OK;
+
+fail:
+    (void)es8388_reg_write(dev, ES8388_DAC_POWER, ES8388_DAC_OUT1_OFF);
+    (void)bsp_i2s_play_end(dev->i2s_ch);
+    return ret;
 }
 
 static int es8388_deinit(audio_dev_base_t *base)
@@ -197,16 +265,14 @@ static int es8388_deinit(audio_dev_base_t *base)
 
     es8388_t *dev = container_of(base, es8388_t, base);
 
-    /* 静音、停止传输后复位。 */
+    /* 注销时沿用整机休眠的下电顺序。 */
     dev->enabled = 0u;
-    es8388_reg_write(dev, 0x19, 0x26);
-    bsp_i2s_play_end(dev->i2s_ch);
-    es8388_reg_write(dev, 0x04, 0xC0);
-
-    int ret = es8388_reg_write(dev, 0x00, 0x80);
+    int ret = es8388_set_standby(dev, 1u);
     if (ret) return ret;
 
     base->status = AUDIO_DEV_STAT_UNINITED;
+    os_svc_mutex_delete(dev->power_lock);
+    dev->power_lock = NULL;
     LOG_I("%s deinitialized", base->name);
     return ERR_OK;
 }
@@ -228,7 +294,8 @@ static int es8388_set_volume(audio_dev_base_t *base, uint8_t vol)
     if (ret) return ret;
     ret = es8388_reg_write(dev, 0x2F, vol);
     if (ret) return ret;
-    ret = es8388_reg_write(dev, 0x19, !dev->enabled || vol == 0u ? 0x26u : 0x22u);
+    ret = es8388_reg_write(dev, ES8388_DAC_CONTROL3,
+                           !dev->enabled || vol == 0u ? ES8388_DAC_MUTED : ES8388_DAC_UNMUTED);
     if (ret) return ret;
     dev->volume = vol;
 
@@ -264,44 +331,57 @@ static int es8388_config(audio_dev_base_t *base, const audio_dev_config_t *cfg)
     return ERR_OK;
 }
 
-/* 关闭时先静音并排空输出；等待失败则停 DMA 后交还 PCM。 */
-static int es8388_enable(audio_dev_base_t *base, uint8_t on)
+/* 停流时保持 I2S 和 OUT1，并等待 DMA 交还 PCM。 */
+static int es8388_stream_enable(es8388_t *dev, uint8_t on)
 {
-    if (!base) return ERR_PARAM;
-
-    es8388_t *dev = container_of(base, es8388_t, base);
     int ret;
 
     dev->enabled = 0u;
-    ret = es8388_reg_write(dev, 0x19, 0x26);
-    if (ret != ERR_OK) {
-        if (!on) (void)bsp_i2s_play_end(dev->i2s_ch);
+    ret = es8388_reg_write(dev, ES8388_DAC_CONTROL3, ES8388_DAC_MUTED);
+    if (!on) {
+        int drain = bsp_i2s_play_wait(dev->i2s_ch, ES8388_DRAIN_MS);
+
+        if (ret == ERR_OK) ret = drain;
+        if (ret != ERR_OK) {
+            /* 先停止 DMA，保证上层可以释放 PCM。 */
+            dev->power_state = ES8388_POWER_UNKNOWN;
+            (void)es8388_reg_write(dev, ES8388_DAC_POWER, ES8388_DAC_OUT1_OFF);
+            (void)bsp_i2s_play_end(dev->i2s_ch);
+        }
+        if (dev->power_state == ES8388_POWER_UNKNOWN) {
+            int idle = es8388_power(dev, ES8388_POWER_AWAKE);
+            if (ret == ERR_OK) ret = idle;
+        }
         return ret;
     }
-    if (!on) {
-        /* 先交还 DMA 缓冲、关闭模拟输出，再停止 MCLK。 */
-        (void)bsp_i2s_play_wait(dev->i2s_ch, ES8388_DRAIN_MS);
-        int power_ret = es8388_reg_write(dev, 0x04, 0xC0);
-        int stop_ret = bsp_i2s_play_end(dev->i2s_ch);
-
-        return power_ret != ERR_OK ? power_ret : stop_ret;
-    }
-
-    if (!dev->sample_rate) return ERR_NOT_READY;
-    ret = bsp_i2s_play_begin(dev->i2s_ch, dev->sample_rate, dev->bits);
     if (ret != ERR_OK) return ret;
-    ret = es8388_reg_write(dev, 0x04, 0x30);
-    if (ret == ERR_OK) {
-        os_svc_task_delay(ES8388_SETTLE_MS);
-        ret = es8388_reg_write(dev, 0x19, dev->volume == 0u ? 0x26u : 0x22u);
-    }
+    if (!dev->sample_rate) return ERR_NOT_READY;
+    if (dev->power_state == ES8388_POWER_AWAKE)
+        ret = bsp_i2s_play_begin(dev->i2s_ch, dev->sample_rate, dev->bits);
+    else
+        ret = es8388_power(dev, ES8388_POWER_AWAKE);
+    if (ret == ERR_OK)
+        ret = es8388_reg_write(dev, ES8388_DAC_CONTROL3,
+                               dev->volume == 0u ? ES8388_DAC_MUTED : ES8388_DAC_UNMUTED);
     if (ret != ERR_OK) {
-        (void)es8388_reg_write(dev, 0x04, 0xC0);
+        dev->power_state = ES8388_POWER_UNKNOWN;
+        (void)es8388_reg_write(dev, ES8388_DAC_POWER, ES8388_DAC_OUT1_OFF);
         (void)bsp_i2s_play_end(dev->i2s_ch);
         return ret;
     }
     dev->enabled = 1u;
     return ERR_OK;
+}
+
+static int es8388_enable(audio_dev_base_t *base, uint8_t on)
+{
+    if (!base) return ERR_PARAM;
+    es8388_t *dev = container_of(base, es8388_t, base);
+    int ret = os_svc_mutex_lock(dev->power_lock, OS_WAIT_FOREVER);
+    if (ret != ERR_OK) return ret;
+    ret = es8388_stream_enable(dev, on);
+    os_svc_mutex_unlock(dev->power_lock);
+    return ret;
 }
 
 static int es8388_write(audio_dev_base_t *base, const uint8_t *data, uint32_t len)

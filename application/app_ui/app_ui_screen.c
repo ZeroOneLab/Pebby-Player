@@ -336,7 +336,7 @@ static void screen_event_wake(uint32_t now_ms)
 /* 每段 Stop 小于 IWDG 喂狗间隔，回到正常调度后才进入下一段。 */
 void app_ui_screen_idle(void)
 {
-#if APP_POWER_EN && APP_IDLE_LOW_POWER_EN
+#if APP_UI_EN && APP_POWER_EN && APP_IDLE_LOW_POWER_EN
     app_power_status_t status;
     uint32_t now = os_svc_get_tick_ms();
     uint32_t budget;
@@ -350,20 +350,20 @@ void app_ui_screen_idle(void)
     due |= s_timer_sleep_due;
 #endif
     if (!due || s_prev_any || s_manual_guard || s_light_active ||
-        wegui.tip.state != FREE || s_event_pending) return;
+        wegui.tip.state != FREE || s_event_pending) goto awake;
     if (app_power_get_status(&status) != ERR_OK || status.supply != APP_POWER_SUPPLY_BATTERY) {
 #if APP_PLAYER_EN
         s_timer_sleep_due = 0u;
 #endif
-        return;
+        goto awake;
     }
 #if APP_USB_EN
-    if (app_usb_is_active()) return;
+    if (app_usb_is_active()) goto awake;
 #endif
 #if APP_USB_MSC_EN
     {
         uint8_t usb;
-        if (app_usb_reader_get(&usb) != ERR_OK || usb) return;
+        if (app_usb_reader_get(&usb) != ERR_OK || usb) goto awake;
     }
 #endif
     budget = app_clock_countdown_sleep_budget(now, 2000u);
@@ -376,7 +376,7 @@ void app_ui_screen_idle(void)
     if (rc == ERR_OK) {
 #endif
         if (s_state != SCREEN_OFF) screen_off();
-        rc = time_svc_stop((uint16_t)budget, &key_wake);
+        rc = app_system_idle_stop((uint16_t)budget, &key_wake);
 #if APP_SD0_DEV_EN
         fs_vol_svc_release_idle();
     }
@@ -386,13 +386,21 @@ void app_ui_screen_idle(void)
 #endif
     if (key_wake) {
         screen_event_wake(os_svc_get_tick_ms());
-    } else if (rc != ERR_OK && rc != ERR_BUSY && rc != ERR_TIMEOUT && rc != ERR_AGAIN) {
+        goto awake;
+    }
+    if (rc != ERR_OK && rc != ERR_BUSY && rc != ERR_TIMEOUT && rc != ERR_AGAIN) {
 #if APP_PLAYER_EN
         s_timer_sleep_due = 0u;
 #endif
         s_last_input_ms = os_svc_get_tick_ms();
         LOG_W("Stop unavailable: %d", rc);
+        goto awake;
     }
+    return;
+
+awake:
+    /* 恢复失败会在下一次正常界面轮询重试。 */
+    (void)app_system_idle_resume();
 #endif
 }
 

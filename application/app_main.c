@@ -362,13 +362,14 @@ static uint8_t app_usb_reader_update(void)
 {
     int ret;
 
-    if (!s_usb_reader_requested || !s_usb_started) return 0u;
+    if (!s_usb_reader_requested || !s_usb_started ||
+        usb_device_mode() != USB_DEVICE_MODE_DATA) return 0u;
     if (!s_usb_reader_pending) {
         if (!usb_msc_svc_is_ejected()) return 0u;
         (void)app_usb_reader_close();
         return 1u;
     }
-    ret = usb_device_host_on_bus();
+    ret = usb_device_host_configured();
     if (ret == ERR_OK) {
 #if APP_PLAYER_EN
         /* 导出前再次确认播放会话已释放。 */
@@ -433,6 +434,10 @@ static int app_usb_start(uint8_t wait)
     if (ret != ERR_OK) goto done;
 
     s_usb_started = 1u;
+#if APP_USB_MSC_EN
+    /* 重新枚举后，从数据模式启动时重新计时。 */
+    if (s_usb_reader_pending) s_usb_reader_since_ms = os_svc_get_tick_ms();
+#endif
 #if APP_LOG_USB_CDC_EN
     if (wait && APP_USB_BOOT_WAIT_MS && usb_cdc_if_is_enabled()) {
         int wait_ret = usb_cdc_if_wait_open(APP_USB_BOOT_WAIT_MS);
@@ -498,7 +503,8 @@ int app_usb_reader_set(uint8_t enabled)
 
     if (enabled) {
 #if APP_USB_AUDIO_EN
-        if (s_usb_audio_requested || app_usb_audio_running()) {
+        /* 声卡关闭后可先排队，介质交接等数据模式枚举完成。 */
+        if (s_usb_audio_requested) {
             ret = ERR_LOCKED;
             goto done;
         }
@@ -512,7 +518,6 @@ int app_usb_reader_set(uint8_t enabled)
         s_usb_reader_requested = 1u;
         s_usb_reader_pending = 1u;
         s_usb_reader_since_ms = os_svc_get_tick_ms();
-        s_usb_retry_ms = 0u;
         ret = ERR_OK;
     } else {
         ret = app_usb_reader_close();
@@ -655,13 +660,17 @@ static void app_usb_gate_update(void)
 
 #if APP_USB_MSC_EN
 #if APP_UI_EN
-    /* UI 任务执行介质交接；主任务只负责等待上限，不等待卷清理。 */
-    if (s_usb_reader_pending) {
-        if ((uint32_t)(now - s_usb_reader_since_ms) >= APP_USB_READER_WAIT_MS) {
-            s_usb_reader_pending = 0u;
-            s_usb_reader_requested = 0u;
-            LOG_W("[USB] reader enumeration timed out");
-        }
+    /* UI 任务交接介质。主任务只撤销超过期限仍未完成枚举的请求。 */
+    if (s_usb_reader_pending && usb_device_mode() == USB_DEVICE_MODE_DATA &&
+        usb_device_host_configured() != ERR_OK &&
+        (uint32_t)(now - s_usb_reader_since_ms) >= APP_USB_READER_WAIT_MS) {
+        uint8_t state = USB_DEVICE_STATE_DISCONNECTED;
+        int status = usb_device_get_state(&state);
+
+        s_usb_reader_pending = 0u;
+        s_usb_reader_requested = 0u;
+        LOG_W("[USB] reader enumeration timed out: state=%u rc=%d",
+              (unsigned)state, status);
     }
 #else
     (void)app_usb_reader_update();
@@ -715,6 +724,62 @@ uint8_t app_usb_reader_poll(void)
     return 0u;
 }
 #endif /* APP_USB_EN */
+
+#if APP_UI_EN && APP_POWER_EN && APP_IDLE_LOW_POWER_EN
+#if APP_AUDIO0_DEV_EN
+/* 由 UI 任务维护，跨 RTC 分段休眠保留。 */
+static uint8_t s_audio_resume_pending;
+#endif
+
+int app_system_idle_stop(uint16_t max_ms, uint8_t *key_wake)
+{
+    int ret = ERR_OK;
+#if APP_AUDIO0_DEV_EN
+    uint8_t resume_was_pending = s_audio_resume_pending;
+#endif
+#if APP_USB_EN
+    /* 调用方已持有播放器和卷的空闲锁，尝试获取 USB 锁时不能阻塞。 */
+    if (!s_usb_lock || os_svc_mutex_lock(s_usb_lock, OS_NO_WAIT) != ERR_OK) return ERR_BUSY;
+    if (s_usb_started) ret = ERR_BUSY;
+#if APP_USB_AUDIO_EN
+    if (s_usb_audio_requested) ret = ERR_BUSY;
+#endif
+#if APP_USB_MSC_EN
+    if (s_usb_reader_requested) ret = ERR_BUSY;
+#endif
+#endif
+#if APP_AUDIO0_DEV_EN
+    if (ret == ERR_OK && s_codec.base.status == AUDIO_DEV_STAT_READY) {
+        s_audio_resume_pending = 1u;
+        ret = es8388_set_standby(&s_codec, 1u);
+    }
+#endif
+    if (ret == ERR_OK) ret = time_svc_stop(max_ms, key_wake);
+#if APP_USB_EN
+    os_svc_mutex_unlock(s_usb_lock);
+#endif
+#if APP_AUDIO0_DEV_EN
+    /* 首次进入 Stop 失败时撤销音频待机。 */
+    if (ret != ERR_OK && !resume_was_pending && s_audio_resume_pending) {
+        int wake_ret = app_system_idle_resume();
+        if (wake_ret != ERR_OK) return wake_ret;
+    }
+#endif
+    return ret;
+}
+
+int app_system_idle_resume(void)
+{
+#if APP_AUDIO0_DEV_EN
+    if (s_audio_resume_pending) {
+        int ret = es8388_set_standby(&s_codec, 0u);
+        if (ret != ERR_OK) return ret;
+        s_audio_resume_pending = 0u;
+    }
+#endif
+    return ERR_OK;
+}
+#endif
 
 /* 报告启动结果，调用方继续决定是否启动依赖功能。 */
 static int app_boot_result(const char *name, int ret)

@@ -108,7 +108,6 @@ uint8_t app_player_take_timed_stop(void)
 static struct {
     uint32_t seconds;
     uint32_t position_ms;
-    uint32_t pause_ms;
     uint16_t remainder_ms;
     uint8_t tracking;
     uint8_t dirty;
@@ -1114,14 +1113,11 @@ int app_player_get_stop_result(int *result)
     return rc;
 }
 
-/* 由现有应用循环检查定时与统计保存；暂停到期不自动恢复播放。 */
-void app_player_update(void)
+/* 在快照锁内处理到期的定时停止，仅播放中可等当前曲目播完。 */
+static void player_check_stop_timer(void)
 {
     audio_state_t state;
 
-    if (!s_initialized) return;
-    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
-    player_listening_sync();
     if (s_busy && !s_cancel && player_timer_expired()) {
         audio_svc_get_state(&state);
         if (!s_stop_timer.finish_track || state != AUDIO_STATE_PLAYING) {
@@ -1129,11 +1125,16 @@ void app_player_update(void)
             player_stop_locked();
         }
     }
-    /* 暂停后等待缓冲尾部消耗；连播切歌间隙不保存。 */
-    audio_svc_get_state(&state);
-    if (s_listening.save_pending && (!s_busy ||
-        (state == AUDIO_STATE_PAUSED && !s_snapshot.seeking &&
-         (uint32_t)(os_svc_get_tick_ms() - s_listening.pause_ms) >= 250u))) {
+}
+
+/* 听歌时长在播放会话结束后统一保存。 */
+void app_player_update(void)
+{
+    if (!s_initialized) return;
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    player_listening_sync();
+    player_check_stop_timer();
+    if (s_listening.save_pending && !s_busy) {
         int rc = player_listening_save();
         s_listening.save_pending = 0u;
         if (rc != ERR_OK) LOG_W("save listening time failed: %d", rc);
@@ -1226,23 +1227,19 @@ int app_player_prev(void)
     return player_request_switch(-1);
 }
 
-/* 与统计落盘共用快照锁，避免暂停保存期间重新启动输出。 */
+/* 暂停、恢复和定时停止共用快照锁。 */
 static int player_change_pause(uint8_t paused, uint8_t toggle)
 {
     audio_state_t state;
     int rc = ERR_NOT_READY;
 
     if (!s_initialized) return ERR_NOT_READY;
-    app_player_update();
     os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    player_check_stop_timer();
     audio_svc_get_state(&state);
     if (state == AUDIO_STATE_PLAYING && (paused || toggle)) {
         rc = audio_svc_pause();
-        if (rc == ERR_OK) {
-            player_listening_sync();
-            s_listening.pause_ms = os_svc_get_tick_ms();
-            s_listening.save_pending = 1u;
-        }
+        if (rc == ERR_OK) player_listening_sync();
     } else if (state == AUDIO_STATE_PAUSED && (!paused || toggle)) {
         rc = audio_svc_resume();
     } else if (state == AUDIO_STATE_PLAYING || state == AUDIO_STATE_PAUSED) {
