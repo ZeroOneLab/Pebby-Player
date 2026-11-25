@@ -21,7 +21,7 @@ typedef enum {
 
 typedef enum {
     USB_DEVICE_MODE_DATA = 0, /**< 常规 CDC / MSC */
-    USB_DEVICE_MODE_AUDIO,   /**< 独立 UAC 播放设备 */
+    USB_DEVICE_MODE_AUDIO,   /**< UAC 播放及编译启用的 CDC */
 } usb_device_mode_t;
 
 /**

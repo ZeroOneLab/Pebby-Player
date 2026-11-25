@@ -45,6 +45,14 @@ static int cdc_ready(void)
     return s_enabled && s_initialized && s_active && usb_device_ready();
 }
 
+static uint8_t cdc_class_id(void)
+{
+#if APP_USB_AUDIO_EN
+    if (usb_device_mode() == USB_DEVICE_MODE_AUDIO) return USB_AUDIO_CDC_CLASS_ID;
+#endif
+    return USB_CDC_CLASS_ID;
+}
+
 /* 只在 USB ISR 或屏蔽该 IRQ 的任务临界区内调用。每次最多复制 64 字节。 */
 static void cdc_tx_kick(void)
 {
@@ -60,8 +68,9 @@ static void cdc_tx_kick(void)
 
     s_tx_inflight = 1u;
 #ifdef USE_USBD_COMPOSITE
-    if (USBD_CDC_SetTxBuffer(&g_usb_device, packet, count, USB_CDC_CLASS_ID) != USBD_OK ||
-        USBD_CDC_TransmitPacket(&g_usb_device, USB_CDC_CLASS_ID) != USBD_OK ||
+    uint8_t class_id = cdc_class_id();
+    if (USBD_CDC_SetTxBuffer(&g_usb_device, packet, count, class_id) != USBD_OK ||
+        USBD_CDC_TransmitPacket(&g_usb_device, class_id) != USBD_OK ||
 #else
     if (USBD_CDC_SetTxBuffer(&g_usb_device, packet, count) != USBD_OK ||
         USBD_CDC_TransmitPacket(&g_usb_device) != USBD_OK ||
@@ -83,7 +92,7 @@ static void cdc_rx_rearm(void)
     if (!s_initialized || !s_active || !usb_device_ready() || s_rx_armed ||
         CDC_RX_SIZE - (s_rx_write - s_rx_read) < CDC_PACKET_SIZE) return;
     class_id = g_usb_device.classId;
-    g_usb_device.classId = USB_CDC_CLASS_ID;
+    g_usb_device.classId = cdc_class_id();
     if (USBD_CDC_ReceivePacket(&g_usb_device) == USBD_OK &&
         !usb_device_faulted())
         s_rx_armed = 1u;
@@ -113,7 +122,7 @@ static int8_t cdc_class_init(void)
     if (!s_initialized) return (int8_t)USBD_FAIL;
     (void)USBD_CDC_SetRxBuffer(&g_usb_device, (uint8_t *)s_rx_packet);
 #ifdef USE_USBD_COMPOSITE
-    (void)USBD_CDC_SetTxBuffer(&g_usb_device, (uint8_t *)s_tx_packet, 0u, USB_CDC_CLASS_ID);
+    (void)USBD_CDC_SetTxBuffer(&g_usb_device, (uint8_t *)s_tx_packet, 0u, g_usb_device.classId);
 #else
     (void)USBD_CDC_SetTxBuffer(&g_usb_device, (uint8_t *)s_tx_packet, 0u);
 #endif

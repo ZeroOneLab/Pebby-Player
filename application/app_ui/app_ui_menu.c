@@ -259,7 +259,7 @@ GAME_HELP_ENTRY(s_snake_help, m_game_snake, &m_game_snake_scores, "贪吃蛇", "
 GAME_HELP_ENTRY(s_tetris_help, m_game_tetris, &m_game_tetris_scores, "方块", "Tetris");
 GAME_HELP_ENTRY(s_sokoban_help, m_game_sokoban, &m_game_sokoban_scores, "推箱子", "Sokoban");
 GAME_HELP_ENTRY(s_2048_help, m_game_2048, &m_game_2048_scores, "2048", "2048");
-GAME_HELP_ENTRY(s_breakout_help, m_game_breakout, &m_game_breakout_clear, "打砖块", "Breakout");
+GAME_HELP_ENTRY(s_breakout_help, m_game_breakout, &m_game_breakout_scores, "打砖块", "Breakout");
 #undef GAME_HELP_ENTRY
 
 menu_t m_game_snake = {
@@ -475,11 +475,24 @@ menu_t m_game_breakout_play = {
     },
 };
 
+menu_t m_game_breakout_scores = {
+    .fatherMenu = &m_game_breakout,
+    .nextMenu = &m_game_breakout_clear,
+    .titel = { .str_zh_CN = "历史榜单", .str_en_US = "Best Lives" },
+    .discribe = { .str_zh_CN = "3.历史榜单", .str_en_US = "3.Best Lives" },
+    .menuType = mPorgram,
+    .menuPar.mPorgram_Par = {
+        .begin_fun = app_ui_game_records_begin,
+        .quit_fun = app_ui_game_records_quit,
+        .refresh_fun = app_ui_game_records_refresh,
+    },
+};
+
 menu_t m_game_breakout_clear = {
     .fatherMenu = &m_game_breakout,
     .subMenu = &s_game_clear_confirm,
     .titel = { .str_zh_CN = "清除记录?", .str_en_US = "Clear Records?" },
-    .discribe = { .str_zh_CN = "3.清除记录", .str_en_US = "3.Clear Records" },
+    .discribe = { .str_zh_CN = "4.清除记录", .str_en_US = "4.Clear Records" },
     .menuType = mList,
     .menuPar.mList_Par = { .begin_fun = wegui_wait_key_release },
 };

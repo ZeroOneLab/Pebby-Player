@@ -1,6 +1,6 @@
 /**
  * @file    usbd_desc.c
- * @brief   FS USB 设备描述符。VID/PID 为 ST 示例开发标识，非本产品的量产授权。
+ * @brief   FS USB 设备描述符。开发标识使用 ST VID。
  */
 #include "app_config.h"
 #if APP_USB_EN
@@ -9,26 +9,39 @@
 #include "usbd_ctlreq.h"
 #include "bsp_system.h"
 
-/* ST 示例开发标识；正式发布前须换成项目有权使用的 VID/PID。 */
+/* 正式发布前须换成项目有权使用的 VID/PID。 */
 #define USBD_VID                   0x0483u
 #define USBD_LANGID_STRING         0x0409u
 #define USBD_MANUFACTURER_STRING   "Pebby"
 #define USBD_PID                   0x5740u
+#if APP_USB_VCP_EN
+#define USBD_AUDIO_PID             0x5731u
+#define USBD_AUDIO_CLASS           0xefu, 0x02u, 0x01u
+#define USBD_AUDIO_CONFIG_STRING   "USB Audio + CDC"
+#else
 #define USBD_AUDIO_PID             0x5730u
+#define USBD_AUDIO_CLASS           0x00u, 0x00u, 0x00u
+#define USBD_AUDIO_CONFIG_STRING   "USB Audio"
+#endif
 #define USBD_AUDIO_STRING          "USB Audio"
-#ifdef USE_USBD_COMPOSITE
+#if APP_USB_VCP_EN && APP_USB_MSC_EN
 #define USBD_FUNCTION_STRING       "CDC + SD Reader"
-#define USBD_DEVICE_CLASS          0xefu, 0x02u, 0x01u  /* IAD 复合设备 */
 #elif APP_USB_VCP_EN
 #define USBD_FUNCTION_STRING       "CDC ACM"
-#define USBD_DEVICE_CLASS          0x02u, 0x02u, 0x00u
 #else
 #define USBD_FUNCTION_STRING       "SD Reader"
+#endif
+#ifdef USE_USBD_COMPOSITE
+#define USBD_DEVICE_CLASS          0xefu, 0x02u, 0x01u  /* IAD 复合设备 */
+#elif APP_USB_VCP_EN
+#define USBD_DEVICE_CLASS          0x02u, 0x02u, 0x00u
+#else
 #define USBD_DEVICE_CLASS          0x00u, 0x00u, 0x00u
 #endif
 
 #if APP_USB_AUDIO_EN
 static const uint8_t s_data_class[] = { USBD_DEVICE_CLASS };
+static const uint8_t s_audio_class[] = { USBD_AUDIO_CLASS };
 #endif
 
 static uint8_t s_device_desc[USB_LEN_DEV_DESC] = {
@@ -53,7 +66,7 @@ static uint8_t *device_desc(USBD_SpeedTypeDef speed, uint16_t *len)
     (void)speed;
 #if APP_USB_AUDIO_EN
     if (usb_device_mode() == USB_DEVICE_MODE_AUDIO) {
-        memset(&s_device_desc[4], 0, sizeof(s_data_class));
+        memcpy(&s_device_desc[4], s_audio_class, sizeof(s_audio_class));
         s_device_desc[10] = LOBYTE(USBD_AUDIO_PID);
         s_device_desc[11] = HIBYTE(USBD_AUDIO_PID);
     } else {
@@ -100,7 +113,7 @@ static uint8_t *configuration_desc(USBD_SpeedTypeDef speed, uint16_t *len)
     (void)speed;
 #if APP_USB_AUDIO_EN
     if (usb_device_mode() == USB_DEVICE_MODE_AUDIO)
-        return string_desc(USBD_AUDIO_STRING, len);
+        return string_desc(USBD_AUDIO_CONFIG_STRING, len);
 #endif
     return string_desc(USBD_FUNCTION_STRING, len);
 }

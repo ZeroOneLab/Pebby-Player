@@ -25,7 +25,9 @@ static usb_device_mode_t s_mode;
 #endif
 #ifdef USE_USBD_COMPOSITE
 static uint8_t s_cdc_endpoints[] = { CDC_IN_EP, CDC_OUT_EP, CDC_CMD_EP };
+#if APP_USB_MSC_EN
 static uint8_t s_msc_endpoints[] = { MSC_EPIN_ADDR, MSC_EPOUT_ADDR };
+#endif
 #endif
 
 #if APP_USB_MSC_EN
@@ -97,7 +99,7 @@ int usb_device_init(usb_device_mode_t mode)
 #endif
     /* CDC 缓冲和同步对象在主机枚举前准备好。 */
 #if APP_USB_VCP_EN
-    if (mode == USB_DEVICE_MODE_DATA) {
+    {
         int port_ret = usb_cdc_if_init();
         if (port_ret != ERR_OK) return port_ret;
     }

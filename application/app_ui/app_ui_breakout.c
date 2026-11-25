@@ -54,6 +54,7 @@ static const struct {
 
 #define LEVEL_COUNT (sizeof(s_levels) / sizeof(s_levels[0]))
 
+typedef char breakout_level_count_matches[(LEVEL_COUNT == APP_BREAKOUT_LEVELS) ? 1 : -1];
 typedef char breakout_records_fit[(2u * LEVEL_COUNT < 32u) ? 1 : -1];
 
 typedef struct {
@@ -74,8 +75,9 @@ typedef struct {
 typedef char breakout_state_fits_budget[(sizeof(breakout_t) <= APP_UI_GAME_BYTES) ? 1 : -1];
 static breakout_t *s_game;
 
-static int breakout_load_records(void)
+static int breakout_load_records(uint32_t *records)
 {
+    *records = 0u;
 #if APP_STORAGE_PARAM_EN
     uint32_t value;
     nvs_store_t *store = nvs_svc_store_find(APP_STORAGE_PARAM_STORE_NAME);
@@ -86,8 +88,21 @@ static int breakout_load_records(void)
     if (rc == ERR_NOT_FOUND) return ERR_OK;
     if (rc != ERR_OK) return rc;
     if (value >> (2u * LEVEL_COUNT)) return ERR_FS_CORRUPT;
-    s_game->best_lives = value;
+    *records = value;
 #endif
+    return ERR_OK;
+}
+
+int app_breakout_ui_read_records(uint32_t *best)
+{
+    uint32_t records;
+    int ret;
+
+    if (!best) return ERR_PARAM;
+    ret = breakout_load_records(&records);
+    if (ret != ERR_OK) return ret;
+    for (uint8_t i = 0u; i < APP_BREAKOUT_LEVELS; i++)
+        best[i] = (records >> (2u * i)) & 3u;
     return ERR_OK;
 }
 
@@ -254,7 +269,7 @@ void app_breakout_ui_begin(void)
     s_game = app_ui_game_acquire(sizeof(*s_game));
     if (!s_game) return;
     memset(s_game, 0, sizeof(*s_game));
-    s_game->record_error = breakout_load_records();
+    s_game->record_error = breakout_load_records(&s_game->best_lives);
     if (s_game->record_error != ERR_OK)
         LOG_W("level records unavailable: %d", s_game->record_error);
     s_game->left = key_dev_registry_find(APP_KEY1_DEV_NAME);

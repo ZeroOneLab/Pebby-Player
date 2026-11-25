@@ -6,7 +6,7 @@
 #include "app_ui.h"
 
 #include "app_config.h"
-#include "app_main.h"
+#include "app_usb.h"
 #include "error_code.h"
 #define LOG_TAG "app_ui"
 #include "log_svc.h"
@@ -359,7 +359,8 @@ static const game_record_menu_t s_game_record_menus[] = {
       app_sokoban_ui_read_records, app_sokoban_ui_reset_progress, APP_SOKOBAN_LEVELS },
     { &m_game_2048_scores, &m_game_2048_clear,
       app_2048_ui_read_scores, app_2048_ui_reset_scores, APP_UI_GAME_TOP_COUNT },
-    { .clear_menu = &m_game_breakout_clear, .clear = app_breakout_ui_reset_records },
+    { &m_game_breakout_scores, &m_game_breakout_clear,
+      app_breakout_ui_read_records, app_breakout_ui_reset_records, APP_BREAKOUT_LEVELS },
 };
 
 static const game_record_menu_t *s_active_game_records;
@@ -405,8 +406,8 @@ uint8_t app_ui_game_records_refresh(uint8_t frames, uint16_t time_count)
 {
     const game_record_menu_t *entry = s_active_game_records;
     uint8_t chinese = wegui.setting.language == zh_CN;
-    uint8_t levels = wegui.menu == &m_game_sokoban_scores;
-    char *title = chinese ? "历史榜单" : (levels ? "Best Moves" : "Top 5");
+    uint8_t levels = wegui.menu == &m_game_sokoban_scores ||
+                     wegui.menu == &m_game_breakout_scores;
     char label[16], value[12];
     int16_t value_center = SCREEN_WIDTH / 2;
 
@@ -418,7 +419,8 @@ uint8_t app_ui_game_records_refresh(uint8_t frames, uint16_t time_count)
     lcd_clear_gram();
     lcd_set_driver_mode(write_1);
     lcd_draw_utf8_string(1, 0, chinese ? "<返回" : "<Back");
-    app_ui_draw_centered_text(0, title);
+    app_ui_draw_centered_text(0, chinese ? entry->scores_menu->titel.str_zh_CN :
+                                          entry->scores_menu->titel.str_en_US);
     lcd_draw_line(0, 12, SCREEN_WIDTH - 1, 12);
     if (s_game_records_error != ERR_OK) {
         char *message = s_game_records_error == ERR_NO_MEM ?

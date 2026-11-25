@@ -5,6 +5,9 @@
  */
 #include "app_config.h"
 #if APP_USB_EN
+#if APP_USB_AUDIO_EN
+#include "usb_audio_svc.h"
+#endif
 #include "usb_device.h"
 #include "usbd_cdc_if.h"
 #include "bsp_usb.h"
@@ -24,7 +27,22 @@ static USBD_CDC_HandleTypeDef s_cdc_pool;
 #endif
 #if APP_USB_MSC_EN
 static uint8_t s_msc_pool_used;
-static USBD_MSC_BOT_HandleTypeDef s_msc_pool;
+#endif
+#if APP_USB_MSC_EN || APP_USB_AUDIO_EN
+/* 端点和描述符的存储随 USB 配置使用，和耳机播放任务的生命周期独立。 */
+static union {
+#if APP_USB_MSC_EN
+    USBD_MSC_BOT_HandleTypeDef msc;
+#endif
+#if APP_USB_AUDIO_EN
+    struct {
+        uint32_t packet[USB_AUDIO_MAX_PACKET / sizeof(uint32_t)];
+#if APP_USB_VCP_EN
+        uint8_t config[USB_AUDIO_CONFIG_BUF_SIZE];
+#endif
+    } audio;
+#endif
+} s_storage;
 #endif
 #if APP_USB_VCP_EN && APP_USB_MSC_EN
 /* ST 分配回调只提供大小；升级类结构后仍须能区分两个静态池。 */
@@ -41,9 +59,10 @@ void *usb_device_static_alloc(uint32_t size)
     }
 #endif
 #if APP_USB_MSC_EN
-    if (size == sizeof(s_msc_pool) && !s_msc_pool_used) {
+    if (size == sizeof(s_storage.msc) && !s_msc_pool_used &&
+        usb_device_mode() == USB_DEVICE_MODE_DATA) {
         s_msc_pool_used = 1u;
-        return &s_msc_pool;
+        return &s_storage.msc;
     }
 #endif
     return NULL;
@@ -55,9 +74,23 @@ void usb_device_static_free(void *ptr)
     if (ptr == &s_cdc_pool) s_cdc_pool_used = 0u;
 #endif
 #if APP_USB_MSC_EN
-    if (ptr == &s_msc_pool) s_msc_pool_used = 0u;
+    if (ptr == &s_storage.msc) s_msc_pool_used = 0u;
 #endif
 }
+
+#if APP_USB_AUDIO_EN && APP_USB_VCP_EN
+uint8_t *usb_device_audio_config_buffer(void)
+{
+    return s_storage.audio.config;
+}
+#endif
+
+#if APP_USB_AUDIO_EN
+uint8_t *usb_device_audio_rx_buffer(void)
+{
+    return (uint8_t *)s_storage.audio.packet;
+}
+#endif
 
 static USBD_StatusTypeDef usb_ll_result(HAL_StatusTypeDef ret)
 {
@@ -92,7 +125,7 @@ USBD_StatusTypeDef USBD_LL_Init(USBD_HandleTypeDef *pdev)
     if (HAL_PCDEx_SetRxFiFo(&s_pcd, 128u) != HAL_OK ||
         HAL_PCDEx_SetTxFiFo(&s_pcd, 0u, 64u) != HAL_OK)
         return USBD_FAIL;
-#if APP_USB_AUDIO_EN
+#if APP_USB_AUDIO_EN && !APP_USB_VCP_EN
     /* 声卡只需要 EP1 IN 反馈；RX FIFO 可容纳两个最大 196 B 音频包。 */
     if (usb_device_mode() == USB_DEVICE_MODE_AUDIO)
         return HAL_PCDEx_SetTxFiFo(&s_pcd, 1u, 32u) == HAL_OK ? USBD_OK : USBD_FAIL;
@@ -100,7 +133,8 @@ USBD_StatusTypeDef USBD_LL_Init(USBD_HandleTypeDef *pdev)
     if (HAL_PCDEx_SetTxFiFo(&s_pcd, 1u, 48u) != HAL_OK ||
         HAL_PCDEx_SetTxFiFo(&s_pcd, 2u, 16u) != HAL_OK)
         return USBD_FAIL;
-#if APP_USB_MSC_EN
+#if APP_USB_MSC_EN || (APP_USB_AUDIO_EN && APP_USB_VCP_EN)
+    /* EP3 在数据模式用于 MSC，在复合声卡模式用于反馈。 */
     if (HAL_PCDEx_SetTxFiFo(&s_pcd, 3u, 32u) != HAL_OK) return USBD_FAIL;
 #endif
     return USBD_OK;
@@ -216,11 +250,24 @@ void HAL_PCD_SOFCallback(PCD_HandleTypeDef *hpcd)
 }
 void HAL_PCD_ISOINIncompleteCallback(PCD_HandleTypeDef *hpcd, uint8_t epnum)
 {
-    (void)USBD_LL_IsoINIncomplete(hpcd->pData, epnum);
+    USBD_HandleTypeDef *dev = hpcd->pData;
+    uint32_t class_id = dev->classId;
+
+    /* ST Core 的 incomplete 回调使用当前类，CDC 刚处理完时也须送给音频类。 */
+    if (usb_device_mode() != USB_DEVICE_MODE_AUDIO) return;
+    dev->classId = USB_AUDIO_CLASS_ID;
+    (void)USBD_LL_IsoINIncomplete(dev, epnum);
+    dev->classId = class_id;
 }
 void HAL_PCD_ISOOUTIncompleteCallback(PCD_HandleTypeDef *hpcd, uint8_t epnum)
 {
-    (void)USBD_LL_IsoOUTIncomplete(hpcd->pData, epnum);
+    USBD_HandleTypeDef *dev = hpcd->pData;
+    uint32_t class_id = dev->classId;
+
+    if (usb_device_mode() != USB_DEVICE_MODE_AUDIO) return;
+    dev->classId = USB_AUDIO_CLASS_ID;
+    (void)USBD_LL_IsoOUTIncomplete(dev, epnum);
+    dev->classId = class_id;
 }
 #endif
 void HAL_PCD_ResetCallback(PCD_HandleTypeDef *hpcd)

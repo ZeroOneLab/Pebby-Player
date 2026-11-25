@@ -41,8 +41,8 @@ int usb_cdc_if_is_initialized(void);
  * @retval  ERR_OK       成功
  * @retval  ERR_PARAM    超出 0/1
  * @retval  ERR_WRONG_CONTEXT  ISR 调用
- * @note    丢弃软件收发队列；在途发送包仍可完成。保留 CDC 枚举及 MSC，
- *          关闭期间收到的 OUT 包直接丢弃；总线复位不改变开关。
+ * @note    丢弃软件收发队列；在途发送包仍可完成。已枚举的接口和其他 USB
+ *          功能继续运行，关闭期间收到的 OUT 包直接丢弃；总线复位不改变开关。
  */
 int usb_cdc_if_set_enabled(uint8_t enabled);
 

@@ -440,6 +440,11 @@
               </FileOption>
             </File>
             <File>
+              <FileName>app_usb.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\application\app_usb.c</FilePath>
+            </File>
+            <File>
               <FileName>main.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\..\application\main.c</FilePath>

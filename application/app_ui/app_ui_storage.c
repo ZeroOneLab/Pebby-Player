@@ -6,7 +6,7 @@
 #include "app_ui_storage.h"
 
 #include "app_config.h"
-#include "app_main.h"
+#include "app_usb.h"
 #include "app_settings_usb.h"
 #include "app_ui_menu.h"
 #if APP_UI_EN && APP_PLAYER_EN

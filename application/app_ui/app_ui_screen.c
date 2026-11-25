@@ -9,6 +9,7 @@
 
 #include "app_config.h"
 #include "app_main.h"
+#include "app_usb.h"
 #include "app_ui_system.h"
 #include "app_ui_menu.h"
 #include "app_settings_ui.h"
