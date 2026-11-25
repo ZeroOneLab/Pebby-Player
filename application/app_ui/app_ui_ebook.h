@@ -15,9 +15,6 @@ enum { BOOK_AUTO, BOOK_UTF8, BOOK_GBK, BOOK_UTF16_LE, BOOK_UTF16_BE, BOOK_ENCODI
 extern int16_t g_app_ebook_percent;
 extern uint8_t g_app_ebook_encoding_selected[BOOK_ENCODING_COUNT];
 
-/** @brief 显示阅读按键或文本格式说明弹窗。 */
-void app_ebook_ui_show_controls(void);
-void app_ebook_ui_show_formats(void);
 /** @brief 进入或恢复 TXT 文件浏览。 @param 无 @retval 无 */
 void app_ebook_ui_browser_begin(void);
 /** @brief 检查介质并执行延后的阅读跳转。 @param 无 @retval 无 */

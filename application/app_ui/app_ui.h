@@ -38,6 +38,10 @@ void app_ui_game_records_quit(void);
 uint8_t app_ui_game_records_refresh(uint8_t frames, uint16_t time_count);
 void app_ui_game_clear_records(void);
 
+/** @brief 进入或绘制共用的只读说明页。 */
+void app_ui_help_begin(void);
+uint8_t app_ui_help_refresh(uint8_t frames, uint16_t time_count);
+
 /**
  * @brief   创建 UI 任务，LCD 与设置在任务内初始化
  * @param   无

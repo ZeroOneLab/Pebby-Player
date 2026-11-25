@@ -14,7 +14,7 @@
 #include "board_config.h"
 
 /* 固件标识 */
-#define APP_FIRMWARE_VERSION            "0.14.1"
+#define APP_FIRMWARE_VERSION            "0.14.2"
 #define APP_PRODUCT_MODEL               "Pebby-Player"
 
 /* 通用基础功能 */

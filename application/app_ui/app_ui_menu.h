@@ -9,6 +9,8 @@
 
 extern menu_t m_main;
 
+const wegui_string_t *app_ui_help_pages(menu_t *menu, uint8_t *count);
+
 /* ── 电子书与游戏 ── */
 extern menu_t m_ebook;
 extern menu_t m_ebook_browse;
@@ -20,6 +22,8 @@ extern menu_t m_ebook_chapters;
 extern menu_t m_ebook_read;
 extern menu_t m_games;
 extern menu_t m_game_breakout;
+extern menu_t m_game_breakout_play;
+extern menu_t m_game_breakout_clear;
 extern menu_t m_game_snake;
 extern menu_t m_game_snake_play;
 extern menu_t m_game_snake_scores;
@@ -143,6 +147,5 @@ extern menu_t m_sys_voltage;
 extern menu_t m_sys_reboot;
 extern menu_t m_sys_reboot_confirm;
 extern menu_t m_sys_factory_reset;
-extern menu_t m_sys_factory_reset_confirm;
 
 #endif /* APP_UI_MENU_H */

@@ -698,7 +698,8 @@ static uint8_t tetris_overlay(void)
     if (s_tetris) s_tetris->had_overlay = visible;
     if (app_ui_screen_is_obscured()) {
         tetris_popup(wegui.setting.language == zh_CN ?
-                     "即将熄屏\n任意键\n取消" : "Screen\noff soon\nAny key\ncancels");
+                     "即将熄屏\n任意键\n取消\n熄屏后\n任意键\n点亮" :
+                     "Screen\noff soon\nAny key\ncancels\nOff: any\nkey wakes");
     } else if (wegui.tip.state != FREE && wegui.tip.string) {
         tetris_popup(wegui.tip.string);
     } else if (wegui.setting.debug_windows_en && s_tetris &&

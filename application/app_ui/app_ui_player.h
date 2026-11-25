@@ -59,30 +59,6 @@ void app_player_ui_stop(void);
 void app_player_ui_listening_time(void);
 
 /**
- * @brief   显示 MP3 的四行只读格式说明
- * @param   无
- * @retval  无
- * @note    仅 UI 任务调用，8 秒自动关闭；码率指常规 Layer III 上限，位宽指解码输出。
- */
-void app_player_ui_mp3_info(void);
-
-/**
- * @brief   显示 FLAC 的四行只读格式说明
- * @param   无
- * @retval  无
- * @note    仅 UI 任务调用，8 秒自动关闭；压缩码率随内容变化，16/24-bit 源统一输出 16-bit。
- */
-void app_player_ui_flac_info(void);
-
-/**
- * @brief   显示 WAV PCM16 的四行只读格式说明
- * @param   无
- * @retval  无
- * @note    仅 UI 任务调用，8 秒自动关闭；码率为采样率乘位宽乘声道数，不是压缩码率。
- */
-void app_player_ui_wav_info(void);
-
-/**
  * @brief   进入音乐设置时同步控件与播放器状态
  * @param   无
  * @retval  无

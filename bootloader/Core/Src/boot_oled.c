@@ -307,6 +307,13 @@ void boot_oled_versions(uint32_t current, uint32_t next)
     oled_center(2u, line);
 }
 
+/* 只更新阶段标题，保留版本信息及已绘制的进度。 */
+void boot_oled_stage(const char *stage)
+{
+    oled_clear_page(4u);
+    oled_center(4u, stage);
+}
+
 /* 用 100% 的最大宽度覆盖数字区，保留原先的居中对齐。 */
 static void oled_progress_text(uint8_t percent)
 {
@@ -330,10 +337,7 @@ void boot_oled_progress(uint8_t percent)
 
     if (percent > 100u) percent = 100u;
     if (percent == previous) return;
-    if (previous == OLED_PROGRESS_UNDRAWN) {
-        oled_center(4u, "UPGRADING");
-        previous = 0u;
-    }
+    if (previous == OLED_PROGRESS_UNDRAWN) previous = 0u;
 
     oled_progress_text(percent);
     width = (uint8_t)((uint16_t)percent * OLED_WIDTH / 100u);

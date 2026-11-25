@@ -51,6 +51,24 @@ void app_ui_draw_options_hint(void)
     lcd_draw_line(0, 12, SCREEN_WIDTH - 1, 12);
 }
 
+uint8_t app_sys_factory_reset_refresh(uint8_t frames, uint16_t time_count)
+{
+    uint8_t chinese = wegui.setting.language == zh_CN;
+
+    (void)frames;
+    (void)time_count;
+    if (!app_ui_screen_is_on()) return 0u;
+
+    lcd_clear_gram();
+    app_ui_draw_text_row(0, chinese ? "<取消" : "<Cancel", NULL,
+                         chinese ? "恢复并重启>" : "Reset>");
+    lcd_draw_line(0, 12, SCREEN_WIDTH - 1, 12);
+    app_ui_draw_centered_text(17, chinese ? "已保存的设置" : "Saved settings");
+    app_ui_draw_centered_text(30, chinese ? "将恢复为默认值" : "return to defaults");
+    app_ui_draw_centered_text(45, chinese ? "部分使用记录将清除" : "Some records erased");
+    return 1u;
+}
+
 void app_ui_draw_text_row(int16_t y, char *left, char *center, char *right)
 {
     lcd_set_driver_mode(write_1);
@@ -341,6 +359,7 @@ static const game_record_menu_t s_game_record_menus[] = {
       app_sokoban_ui_read_records, app_sokoban_ui_reset_progress, APP_SOKOBAN_LEVELS },
     { &m_game_2048_scores, &m_game_2048_clear,
       app_2048_ui_read_scores, app_2048_ui_reset_scores, APP_UI_GAME_TOP_COUNT },
+    { .clear_menu = &m_game_breakout_clear, .clear = app_breakout_ui_reset_records },
 };
 
 static const game_record_menu_t *s_active_game_records;
@@ -351,6 +370,7 @@ static uint8_t s_game_records_dirty;
 
 static const game_record_menu_t *game_records_menu(menu_t *menu)
 {
+    if (!menu) return NULL;
     for (size_t i = 0u; i < sizeof(s_game_record_menus) / sizeof(s_game_record_menus[0]); i++) {
         const game_record_menu_t *entry = &s_game_record_menus[i];
         if (entry->scores_menu == menu || entry->clear_menu == menu) return entry;
@@ -362,7 +382,7 @@ void app_ui_game_records_begin(void)
 {
     const game_record_menu_t *entry = game_records_menu(wegui.menu);
 
-    if (!entry) return;
+    if (!entry || !entry->read) return;
     s_active_game_records = entry;
     s_game_records_top = 0u;
     s_game_records_dirty = 1u;
@@ -472,16 +492,86 @@ int app_ui_init(void)
     return ERR_OK;
 }
 
+/* 所有说明页共用翻页状态。 */
+static uint8_t s_help_page;
+static uint8_t s_help_had_tip;
+
+void app_ui_help_begin(void)
+{
+    s_help_page = 0u;
+    s_help_had_tip = 0u;
+    wegui.redraw = 1u;
+}
+
+uint8_t app_ui_help_refresh(uint8_t frames, uint16_t time_count)
+{
+    uint8_t count;
+    const wegui_string_t *pages;
+    uint8_t tip = wegui.tip.state != FREE || app_ui_screen_is_obscured();
+    char navigation[12];
+
+    (void)frames;
+    (void)time_count;
+    if (!app_ui_screen_is_on() || (!wegui.redraw && !tip && !s_help_had_tip)) return 0u;
+    pages = app_ui_help_pages(wegui.menu, &count);
+    if (!pages) return 0u;
+    s_help_had_tip = tip;
+    if (count > 1u)
+        snprintf(navigation, sizeof(navigation), "%u/%u", (unsigned)s_help_page + 1u, (unsigned)count);
+
+    lcd_clear_gram();
+    app_ui_draw_text_row(0, wegui.setting.language == zh_CN ? "<返回" : "<Back",
+                         wegui_get_string(wegui.menu->titel, wegui.setting.language),
+                         count > 1u ? navigation : NULL);
+    if (count > 1u) {
+        int16_t x = (int16_t)(SCREEN_WIDTH - 16 - lcd_get_utf8_string_xlen(navigation));
+
+        lcd_draw_line(x, 7, x + 2, 5);
+        lcd_draw_line(x + 2, 5, x + 4, 7);
+        lcd_draw_line(x + 6, 5, x + 8, 7);
+        lcd_draw_line(x + 8, 7, x + 10, 5);
+    }
+    lcd_draw_line(0, 12, SCREEN_WIDTH - 1, 12);
+    lcd_draw_utf8_string(4, 14, wegui_get_string(pages[s_help_page], wegui.setting.language));
+    return 1u;
+}
+
+static void help_key(uint8_t key, Key_return_t event)
+{
+    uint8_t count;
+
+    if (event != start_short_press) return;
+    if (key == 2u) {
+        (void)wegui_mlist_Back_menu();
+        wegui_wait_key_release();
+        return;
+    }
+    if (key != 1u && key != 3u) return;
+    if (!app_ui_help_pages(wegui.menu, &count)) return;
+    if (key == 1u && s_help_page > 0u) s_help_page--;
+    else if (key == 3u && s_help_page + 1u < count) s_help_page++;
+    else return;
+    wegui.redraw = 1u;
+}
+
 /* 按当前页面分发五键事件。 */
 static void app_ui_program_key(uint8_t key, Key_return_t ev)
 {
-    if (wegui.menu == &m_clock_show)
+    if (wegui.menu->menuType == mPorgram &&
+        wegui.menu->menuPar.mPorgram_Par.refresh_fun == app_ui_help_refresh)
+        help_key(key, ev);
+    else if (wegui.menu == &m_clock_show)
         app_clock_user_key(key, ev);
     else if (wegui.menu == &m_clock_stopwatch || wegui.menu == &m_clock_countdown)
         app_clock_tools_key(key, ev);
     else if (wegui.menu == &m_clock_alarm)
         app_clock_alarm_key(key, ev);
-    else if (wegui.menu == &m_sys_screen_light && ev == start_short_press) {
+    else if (wegui.menu == &m_sys_factory_reset && ev == start_short_press) {
+        if (key == 2u) (void)wegui_mlist_Back_menu();
+        else if (key == 4u) app_sys_factory_reset();
+        else return;
+        wegui_wait_key_release();
+    } else if (wegui.menu == &m_sys_screen_light && ev == start_short_press) {
         (void)wegui_mlist_Back_menu();
         wegui_wait_key_release();
     } else if (wegui.menu == &m_ebook_read)
@@ -496,7 +586,7 @@ static void app_ui_program_key(uint8_t key, Key_return_t ev)
         app_sokoban_ui_key(key, ev);
     else if (wegui.menu == &m_game_2048_play)
         app_2048_ui_key(key, ev);
-    else if (wegui.menu == &m_game_breakout)
+    else if (wegui.menu == &m_game_breakout_play)
         app_breakout_ui_key(key, ev);
 #if APP_PLAYER_EN
     else if (wegui.menu == &m_music_play || wegui.menu == &m_music_favorites ||

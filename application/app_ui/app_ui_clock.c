@@ -452,7 +452,8 @@ uint8_t app_clock_tools_refresh(uint8_t frames, uint16_t time_count)
         seconds = (uint32_t)(s_edit_minutes ? s_edit_minutes : s_countdown_minutes) * 60u;
         value = seconds;
         title = s_edit_minutes ? (chinese ? "自定义" : "Custom") : (chinese ? "倒计时" : "Countdown");
-        if (s_edit_minutes) status = chinese ? "上下调分钟" : "Up/Down";
+        status = s_edit_minutes ? (chinese ? "上下调分钟" : "Up/Down") :
+                                  (chinese ? "到点亮屏" : "Lights up");
         right = s_edit_minutes ? NULL : (chinese ? "编辑>" : "Edit>");
     } else {
         seconds = (countdown_remaining(now_ms) + 999u) / 1000u;
@@ -564,7 +565,7 @@ uint8_t app_clock_alarm_refresh(uint8_t frames, uint16_t time_count)
     (void)time_count;
     if (!app_ui_screen_is_on() || (!wegui.redraw && wegui.tip.state == FREE)) return 0u;
     lcd_clear_gram();
-    app_ui_draw_text_row(0, chinese ? "闹钟" : "Alarm", NULL, s_alarm_field ?
+    app_ui_draw_text_row(0, chinese ? "亮屏闹钟" : "Visual alarm", NULL, s_alarm_field ?
                          (chinese ? "上下调整" : "Up/Down") :
                          enabled ? (chinese ? "已开启" : "On") : (chinese ? "已关闭" : "Off"));
     lcd_draw_line(1, 12, SCREEN_WIDTH - 2, 12);

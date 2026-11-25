@@ -19,7 +19,7 @@
 
 #define FW_READ_CHUNK   1024u
 #define FW_PROGRESS_STEP 4096u
-#define FW_WRITE_DELAY_MS 25u   /* 限制写入速度，让进度和结果对用户可见 */
+#define FW_WRITE_DELAY_MS 5u    /* 每块写入后短暂停留，便于观察进度 */
 
 static FATFS s_fs;
 static uint8_t s_mounted;
@@ -249,13 +249,14 @@ int boot_fw_perform_update(const boot_app_info_t *current, const fw_meta_t *file
     UINT br;
     uint32_t written = 0;
     uint32_t crc;
-    uint8_t last_percent = 0xFFu;
 
     if (!file_meta) return -1;
 
     if (boot_fw_mount() != BOOT_UPDATE_NONE) return -1;
     if (boot_fw_open_update(&fp, &meta) != 0) return -2;
 
+    boot_oled_versions(current ? current->version : 0u, meta.version);
+    boot_oled_stage("CHECKING FILE");
     /* 先完整校验文件 CRC，再擦 App；文件坏不破坏旧 App */
     if (boot_fw_verify_file_crc(&fp, &meta) != 0) {
         (void)f_close(&fp);
@@ -264,8 +265,7 @@ int boot_fw_perform_update(const boot_app_info_t *current, const fw_meta_t *file
     }
     (void)f_close(&fp);
 
-    boot_oled_versions(current ? current->version : 0u, meta.version);
-    boot_oled_progress(0u);
+    boot_oled_stage("ERASING");
     boot_puts("[BOOT] erase app...\r\n");
     if (boot_flash_erase_app() != 0) {
         boot_oled_msg("UPDATE FAILED", "ERASE");
@@ -273,8 +273,13 @@ int boot_fw_perform_update(const boot_app_info_t *current, const fw_meta_t *file
     }
 
     /* 重新打开；boot_fw_open_update 已读过 16B 头，文件指针就在 payload 起点 */
-    if (boot_fw_open_update(&fp, &meta) != 0) return -3;
+    if (boot_fw_open_update(&fp, &meta) != 0) {
+        boot_oled_msg("UPDATE FAILED", "READ");
+        return -3;
+    }
 
+    boot_oled_stage("WRITING");
+    boot_oled_progress(0u);
     while (written < meta.size) {
         UINT want = (meta.size - written > FW_READ_CHUNK) ?
                     FW_READ_CHUNK : (UINT)(meta.size - written);
@@ -296,10 +301,7 @@ int boot_fw_perform_update(const boot_app_info_t *current, const fw_meta_t *file
 
         if ((written % FW_PROGRESS_STEP) == 0u || written == meta.size) {
             uint8_t percent = (uint8_t)(((uint64_t)written * 100u) / meta.size);
-            if (percent != last_percent) {
-                boot_oled_progress(percent);
-                last_percent = percent;
-            }
+            boot_oled_progress(percent);
         }
     }
     (void)f_close(&fp);
@@ -309,6 +311,7 @@ int boot_fw_perform_update(const boot_app_info_t *current, const fw_meta_t *file
         return -4;
     }
 
+    boot_oled_stage("VERIFYING");
     boot_flash_flush();
     crc = crc32_flash(BOOT_APP_START, meta.size);
     if (crc != meta.crc32) {

@@ -148,20 +148,6 @@ static void ebook_tip(char *zh, char *en)
     wegui_push_message_tip(0, wegui.setting.language == zh_CN ? zh : en, 2000u);
 }
 
-void app_ebook_ui_show_controls(void)
-{
-    wegui_push_message_tip(4, wegui.setting.language == zh_CN ?
-                          "方向键翻页\n短按中键保存\n长按中键回书籍菜单\n菜单左退右进" :
-                          "Arrows: turn page\nTap OK: save\nHold OK: book menu\nMenu: L back R OK", 8000u);
-}
-
-void app_ebook_ui_show_formats(void)
-{
-    wegui_push_message_tip(4, wegui.setting.language == zh_CN ?
-                          "TXT: UTF-8 / GBK\nGB2312及UTF-16 BOM\n书籍菜单可选编码\nEPUB/PDF请转TXT" :
-                          "TXT: UTF-8 / GBK\nGB2312, UTF-16 BOM\nEncoding: book menu\nEPUB/PDF: to TXT", 8000u);
-}
-
 static void ebook_seek(uint32_t offset)
 {
     uint32_t start = s_book.position - s_book.read_pos;

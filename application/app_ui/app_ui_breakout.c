@@ -7,11 +7,19 @@
 #include "app_ui.h"
 #include "app_ui_menu.h"
 #include "app_ui_screen.h"
+#include "error_code.h"
 #include "key_dev.h"
 #include "lcd_driver.h"
 #include "lcd_wegui_driver.h"
 #include "lcd_wegui_menu_mlist.h"
+#include "lcd_wegui_tip.h"
 #include "os_svc.h"
+#if APP_STORAGE_PARAM_EN
+#include "nvs_svc.h"
+#endif
+
+#define LOG_TAG "app_breakout"
+#include "log_svc.h"
 
 #define BALL_UNIT        256
 #define BALL_EDGE        2
@@ -27,6 +35,8 @@
 #define BRICK_Y_PITCH    5
 #define COLS             16
 #define ROWS             5
+#define START_LIVES      3u
+#define RECORD_KEY       "game.breakout.lives"
 
 enum { SELECT_LEVEL, SERVE, PLAY, PAUSE, OPTIONS, REVIEW, RESULT };
 
@@ -44,10 +54,14 @@ static const struct {
 
 #define LEVEL_COUNT (sizeof(s_levels) / sizeof(s_levels[0]))
 
+typedef char breakout_records_fit[(2u * LEVEL_COUNT < 32u) ? 1 : -1];
+
 typedef struct {
     key_base_t *left;
     key_base_t *right;
     uint32_t last_step;
+    uint32_t best_lives; /**< 每关两位，0 表示未通关，1～3 为通关时最佳剩余命数。 */
+    int record_error;
     int32_t x, y;
     int16_t vx, vy;
     int16_t paddle_x2; /**< 半像素单位，按住时每步移动 1.5px。 */
@@ -59,6 +73,62 @@ typedef struct {
 
 typedef char breakout_state_fits_budget[(sizeof(breakout_t) <= APP_UI_GAME_BYTES) ? 1 : -1];
 static breakout_t *s_game;
+
+static int breakout_load_records(void)
+{
+#if APP_STORAGE_PARAM_EN
+    uint32_t value;
+    nvs_store_t *store = nvs_svc_store_find(APP_STORAGE_PARAM_STORE_NAME);
+    int rc;
+
+    if (!store) return ERR_NOT_READY;
+    rc = nvs_svc_get_u32(store, RECORD_KEY, &value, 0u);
+    if (rc == ERR_NOT_FOUND) return ERR_OK;
+    if (rc != ERR_OK) return rc;
+    if (value >> (2u * LEVEL_COUNT)) return ERR_FS_CORRUPT;
+    s_game->best_lives = value;
+#endif
+    return ERR_OK;
+}
+
+int app_breakout_ui_reset_records(void)
+{
+#if APP_STORAGE_PARAM_EN
+    nvs_store_t *store = nvs_svc_store_find(APP_STORAGE_PARAM_STORE_NAME);
+    int rc;
+
+    if (!store) return ERR_NOT_READY;
+    rc = nvs_svc_del(store, RECORD_KEY);
+    if (rc != ERR_OK && rc != ERR_NOT_FOUND) return rc;
+#endif
+    if (s_game) {
+        s_game->best_lives = 0u;
+        s_game->record_error = ERR_OK;
+        s_game->dirty = 1u;
+    }
+    return ERR_OK;
+}
+
+static int breakout_save_record(void)
+{
+    unsigned shift = 2u * s_game->level;
+    uint32_t mask = 3u << shift;
+    uint32_t result = (uint32_t)s_game->lives << shift;
+
+    if (s_game->record_error != ERR_OK) return s_game->record_error;
+    if (result <= (s_game->best_lives & mask)) return ERR_OK;
+    result |= s_game->best_lives & ~mask;
+#if APP_STORAGE_PARAM_EN
+    nvs_store_t *store = nvs_svc_store_find(APP_STORAGE_PARAM_STORE_NAME);
+    int rc;
+
+    if (!store) return ERR_NOT_READY;
+    rc = nvs_svc_set_u32(store, RECORD_KEY, result);
+    if (rc != ERR_OK) return rc;
+#endif
+    s_game->best_lives = result;
+    return ERR_OK;
+}
 
 static int32_t paddle_center(void)
 {
@@ -84,7 +154,7 @@ static void start_level(void)
             s_game->bricks_left++;
     }
     s_game->score = 0u;
-    s_game->lives = 3u;
+    s_game->lives = START_LIVES;
     s_game->won = 0u;
     serve();
 }
@@ -95,6 +165,15 @@ static void result(uint8_t won)
     s_game->focus = 0u;
     s_game->phase = REVIEW;
     s_game->center_down = 0u;
+    if (won) {
+        int rc = breakout_save_record();
+
+        if (rc != ERR_OK) {
+            LOG_W("level record not saved: %d", rc);
+            wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
+                                   "成绩未保存" : "Record not saved", 2000u);
+        }
+    }
     wegui_wait_key_release();
 }
 
@@ -175,6 +254,9 @@ void app_breakout_ui_begin(void)
     s_game = app_ui_game_acquire(sizeof(*s_game));
     if (!s_game) return;
     memset(s_game, 0, sizeof(*s_game));
+    s_game->record_error = breakout_load_records();
+    if (s_game->record_error != ERR_OK)
+        LOG_W("level records unavailable: %d", s_game->record_error);
     s_game->left = key_dev_registry_find(APP_KEY1_DEV_NAME);
     s_game->right = key_dev_registry_find(APP_KEY3_DEV_NAME);
     s_game->dirty = 1u;
@@ -273,14 +355,25 @@ uint8_t app_breakout_ui_refresh(uint8_t frames, uint16_t time_count)
         app_ui_draw_text_row(52, chinese ? "<返回" : "<Back", NULL, NULL);
         return 1u;
     }
-    s_game->dirty = 0u;
+    s_game->dirty = wegui.tip.state != FREE;
     if (s_game->phase == SELECT_LEVEL) {
-        app_ui_draw_text_row(0, chinese ? "选择关卡" : "Select level", NULL, NULL);
+        unsigned best = (unsigned)((s_game->best_lives >> (2u * s_game->level)) & 3u);
+
+        app_ui_draw_text_row(0, chinese ? "选择关卡" : "Select level", NULL,
+                             chinese ? "上下选关" : "Up/Down");
         lcd_draw_line(1, 12, SCREEN_WIDTH - 2, 12);
         snprintf(text, sizeof(text), chinese ? "关卡 %02u/%02u" : "Level %02u/%02u",
                  (unsigned)s_game->level + 1u, (unsigned)LEVEL_COUNT);
-        app_ui_draw_centered_text(19, text);
-        app_ui_draw_centered_text(34, chinese ? "上下选关" : "Up/Down: level");
+        app_ui_draw_centered_text(15, text);
+        if (s_game->record_error != ERR_OK)
+            app_ui_draw_centered_text(33, chinese ? "记录不可用" : "Record unavailable");
+        else if (!best)
+            app_ui_draw_centered_text(33, chinese ? "未通关" : "Not cleared");
+        else {
+            snprintf(text, sizeof(text), chinese ? "最佳剩 %u 命" : "Best lives: %u", best);
+            app_ui_draw_centered_text(27, chinese ? "已通关" : "Cleared");
+            app_ui_draw_centered_text(39, text);
+        }
         app_ui_draw_text_row(52, chinese ? "<返回" : "<Back", NULL, chinese ? "开始>" : "Play>");
     } else if (s_game->phase == OPTIONS || s_game->phase == RESULT) {
         uint8_t finished = s_game->phase == RESULT;

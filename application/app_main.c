@@ -130,6 +130,15 @@ static adc_temperature_t s_temp;
 #include "es8388.h"
 static es8388_t s_codec;
 
+#if APP_UI_EN && APP_PLAYER_EN
+static app_player_startup_status_t s_player_startup_status = APP_PLAYER_STARTUP_FAILED;
+
+app_player_startup_status_t app_player_startup_status(void)
+{
+    return s_player_startup_status;
+}
+#endif
+
 static int app_audio_init(void)
 {
     int ret = es8388_create(&s_codec, APP_AUDIO0_DEV_NAME,
@@ -898,6 +907,10 @@ static void app_main_task(void *arg)
         int ret = codec_ret;
         if (ret == ERR_OK) ret = audio_svc_init();
         if (ret == ERR_OK) ret = app_player_init(&s_codec.base, APP_SD0_DRIVE);
+#if APP_UI_EN
+        if (codec_ret != ERR_OK) s_player_startup_status = APP_PLAYER_STARTUP_AUDIO_FAILED;
+        else if (ret == ERR_OK) s_player_startup_status = APP_PLAYER_STARTUP_OK;
+#endif
         if (ret != ERR_OK) LOG_E("[BOOT] player init failed: %d", ret);
 #if APP_STORAGE_PARAM_EN
         else if (app_settings_player_init() != ERR_OK)
@@ -1045,7 +1058,7 @@ void app_main(void)
     ret = bsp_system_tick_start();
     if (ret != ERR_OK) bsp_system_boot_fail("system time init failed", ret);
 
-    task = os_svc_task_create("app_main", app_main_task, NULL, 224u, OS_PRIO_NORMAL);
+    task = os_svc_task_create("app_main", app_main_task, NULL, 320u, OS_PRIO_NORMAL);
     if (!task) bsp_system_boot_fail("app_main task create failed", ERR_NO_MEM);
 
     os_svc_start_scheduler();

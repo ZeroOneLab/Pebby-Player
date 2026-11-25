@@ -149,6 +149,7 @@ void app_sys_show_chip_id(void);
  * @retval  无
  */
 void app_sys_factory_reset(void);
+uint8_t app_sys_factory_reset_refresh(uint8_t frames, uint16_t time_count);
 
 /**
  * @brief   重启——停止后保存听歌时长再软件复位；占用或保存失败时返回

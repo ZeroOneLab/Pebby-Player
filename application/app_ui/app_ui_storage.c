@@ -278,7 +278,7 @@ void app_storage_browse_loop(void)
     (void)app_usb_reader_get(&usb_on);
 #endif
     if (usb_on) {
-        tip = chinese ? "关USB读卡器" : "Turn off\nUSB reader";
+        tip = chinese ? "请从电脑\n安全弹出SD卡" : "Safely eject SD\non the computer";
     } else {
         int rc = fs_svc_get_generation(APP_SD0_DRIVE, &generation);
 
@@ -292,7 +292,11 @@ void app_storage_browse_loop(void)
             }
             return;
         }
-        tip = chinese ? "SD卡未就绪" : "SD not ready";
+        uint8_t present, ready;
+        if (fs_vol_svc_get_state(APP_SD0_DRIVE, &present, &ready) == ERR_OK && !present)
+            tip = chinese ? "请插入SD卡" : "Insert SD card";
+        else
+            tip = chinese ? "SD卡未就绪" : "SD not ready";
     }
 
     (void)wegui_mlist_Back_menu();

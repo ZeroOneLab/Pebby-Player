@@ -8,6 +8,7 @@
 #include "app_ui_tetris.h"
 #include "app_ui_sokoban.h"
 #include "app_ui_2048.h"
+#include "app_ui_breakout.h"
 
 #include "app_config.h"
 
@@ -236,6 +237,8 @@ void app_sys_factory_reset(void)
     if (ret == ERR_OK) ret = sokoban_ret;
     int game_2048_ret = app_2048_ui_reset_scores();
     if (ret == ERR_OK) ret = game_2048_ret;
+    int breakout_ret = app_breakout_ui_reset_records();
+    if (ret == ERR_OK) ret = breakout_ret;
 #if APP_USB_VCP_EN || APP_USB_AUDIO_EN
     int usb_ret = app_settings_usb_reset();
     if (ret == ERR_OK) ret = usb_ret;

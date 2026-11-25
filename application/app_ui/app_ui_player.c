@@ -13,6 +13,7 @@
 #define LOG_TAG "app_ui_player"
 #include "log_svc.h"
 #include "app_config.h"
+#include "app_main.h"
 #include "app_player.h"
 #include "app_favorites.h"
 #include "app_lyric.h"
@@ -585,7 +586,7 @@ void app_player_ui_mode_change(void)
     }
 }
 
-/* 范围是独立维度，但单曲循环和随机暂不跨目录。 */
+/* 保留所选范围；随机仅在当前文件夹内选歌。 */
 void app_player_ui_scope_change(void)
 {
     app_player_scope_t scope = (app_player_scope_t)APP_PLAYER_SCOPE_DEFAULT;
@@ -861,6 +862,20 @@ uint8_t app_player_ui_require_stopped(void)
     return 0u;
 }
 
+static char *player_startup_error_text(void)
+{
+    uint8_t chinese = wegui.setting.language == zh_CN;
+
+    switch (app_player_startup_status()) {
+    case APP_PLAYER_STARTUP_AUDIO_FAILED:
+        return chinese ? "音频芯片\n初始化失败" : "Audio chip\ninit failed";
+    case APP_PLAYER_STARTUP_FAILED:
+        return chinese ? "播放器未就绪" : "Player not ready";
+    default:
+        return NULL;
+    }
+}
+
 /* 动态提示在 UI 任务的静态缓冲中保留，直到下一次错误提示。 */
 char *app_player_ui_error_text(int rc, const audio_reject_info_t *rejection)
 {
@@ -895,11 +910,24 @@ char *app_player_ui_error_text(int rc, const audio_reject_info_t *rejection)
     switch (rc) {
     case ERR_NOT_SUPPORT: return chinese ? "暂不支持此格式" : "Unsupported format";
     case ERR_BUSY: return chinese ? "播放器忙" : "Player busy";
+    case ERR_ACK: return chinese ? "音频芯片无响应" : "Audio chip\nnot responding";
 #if APP_USB_AUDIO_EN
     case ERR_LOCKED: return chinese ? "请先关声卡" : "Turn off USB audio";
 #endif
     case ERR_RANGE: return chinese ? "文件路径过长" : "Path too long";
-    case ERR_NOT_READY: return chinese ? "SD卡未就绪" : "SD not ready";
+    case ERR_NOT_READY: {
+        app_player_media_t media;
+        char *startup_error = player_startup_error_text();
+
+        if (startup_error) return startup_error;
+        if (app_player_get_media(&media) == ERR_OK) {
+            if (media == APP_PLAYER_MEDIA_ABSENT)
+                return chinese ? "请插入SD卡" : "Insert SD card";
+            if (media == APP_PLAYER_MEDIA_PENDING)
+                return chinese ? "SD卡未就绪" : "SD not ready";
+        }
+        return chinese ? "播放未就绪" : "Playback not ready";
+    }
     case ERR_NO_MEM: return chinese ? "内存不足" : "Out of memory";
     case ERR_NOT_FOUND:
     case ERR_FS_NOENT: return chinese ? "文件不存在" : "File not found";
@@ -936,11 +964,15 @@ static void player_file_selected(const char *path)
 void app_player_ui_now_playing(void)
 {
     if (!app_player_is_busy()) {
-        app_player_get_snapshot(&s_view);
-        wegui_push_message_tip(0, s_view.state == APP_PLAYER_ERROR ?
-                               app_player_ui_error_text(s_view.error, &s_view.meta.rejection) :
-                               (wegui.setting.language == zh_CN ? "暂无播放" : "No playback"),
-                               PLAYER_UI_TIP_MS);
+        char *text = player_startup_error_text();
+
+        if (!text) {
+            app_player_get_snapshot(&s_view);
+            text = s_view.state == APP_PLAYER_ERROR ?
+                app_player_ui_error_text(s_view.error, &s_view.meta.rejection) :
+                (wegui.setting.language == zh_CN ? "暂无播放" : "No playback");
+        }
+        wegui_push_message_tip(0, text, PLAYER_UI_TIP_MS);
         return;
     }
     /* 串口可从任意页面打开播放页，返回路径从音乐菜单重新开始。 */
@@ -1303,7 +1335,7 @@ void app_player_ui_browser_begin(void)
         fb_begin();
         s_browser_started = 1u;
         wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
-                               "关USB读卡器" : "Turn off\nUSB reader", PLAYER_UI_TIP_MS);
+                               "请从电脑\n安全弹出SD卡" : "Safely eject SD\non the computer", PLAYER_UI_TIP_MS);
     }
 #endif
 }
@@ -1312,18 +1344,22 @@ void app_player_ui_browser_begin(void)
 void app_player_ui_browser_loop(void)
 {
     app_player_media_t media;
+    char *text;
     uint32_t generation;
     uint8_t navigation;
     int rc;
     if (s_browser_blocked) return;
 
-    rc = app_player_get_media(&media);
-    if (rc == ERR_BUSY) return;
-    if (rc != ERR_OK || media != APP_PLAYER_MEDIA_READY) {
-        uint8_t absent = rc == ERR_OK && media == APP_PLAYER_MEDIA_ABSENT;
-        char *text = wegui.setting.language == zh_CN ?
-            (absent ? "未插入SD卡" : "SD卡未就绪") :
-            (absent ? "No SD card" : "SD not ready");
+    text = player_startup_error_text();
+    if (!text) {
+        rc = app_player_get_media(&media);
+        if (rc == ERR_BUSY) return;
+        if (rc != ERR_OK || media == APP_PLAYER_MEDIA_PENDING)
+            text = wegui.setting.language == zh_CN ? "SD卡未就绪" : "SD not ready";
+        else if (media == APP_PLAYER_MEDIA_ABSENT)
+            text = wegui.setting.language == zh_CN ? "请插入SD卡" : "Insert SD card";
+    }
+    if (text) {
         s_error_notice = ERR_OK;
         if (s_browser_kind >= PLAYER_BROWSER_CATALOG) player_playlist_leave_media();
         else wegui_enter_menu(&m_music);
@@ -2206,33 +2242,6 @@ static void player_seek_key(uint8_t key, Key_return_t event)
             wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
                                    "当前不可定位" : "Seek unavailable", PLAYER_UI_TIP_MS);
     }
-}
-
-/* 按当前语言显示四行格式说明，统一弹窗位置和停留时间。 */
-static void player_show_format_info(char *zh, char *en)
-{
-    wegui_push_message_tip(4, wegui.setting.language == zh_CN ? zh : en, 8000u);
-}
-
-/* 显示 MP3 格式说明，码率字段采用常规 Layer III 上限。 */
-void app_player_ui_mp3_info(void)
-{
-    player_show_format_info("MP3 <=320kbps\n采样 <=48kHz\n位宽 输出16bit\n声道 单/双声道",
-                            "MP3 <=320kbps\nRate: <=48kHz\nBits: 16bit out\nCh: mono/stereo");
-}
-
-/* 显示 FLAC 格式说明，区分源位宽和 16-bit 输出位宽。 */
-void app_player_ui_flac_info(void)
-{
-    player_show_format_info("FLAC 可变码率\n采样 <=48kHz\n位宽 16/24转16bit\n声道 单/双声道",
-                            "FLAC variable kbps\nRate: <=48kHz\nBits:16/24->16bit\nCh: mono/stereo");
-}
-
-/* 显示 WAV PCM16 格式说明，码率字段为未压缩 PCM 数据率。 */
-void app_player_ui_wav_info(void)
-{
-    player_show_format_info("WAV <=3072kbps\n采样 <=96kHz\n位宽 PCM16bit\n声道 单/双声道",
-                            "WAV <=3072kbps\nRate: <=96kHz\nBits: PCM16bit\nCh: mono/stereo");
 }
 
 static void player_list_key(uint8_t key, Key_return_t event)

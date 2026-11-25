@@ -78,8 +78,8 @@ static const param_item_t s_ui_settings[] = {
     PARAM_I16("sys.brightness", wegui.setting.brightness, APP_UI_BRIGHTNESS_DEFAULT, 1,  255, bright_apply),
     PARAM_I16("sys.screen_fps", wegui.setting.screen_fps, APP_UI_SCREEN_FPS_DEFAULT,   30, 120, NULL),
     PARAM_I16("sys.ui_fps",     wegui.setting.ui_fps,     APP_UI_FPS_DEFAULT,   30, 120, NULL),
-    PARAM_I16("sys.dim_min",    g_app_sys_dim_minutes, 0, 0, APP_UI_SCREEN_DIM_MAX_MINUTES, NULL),
-    PARAM_I16("sys.off_min",    g_app_sys_off_minutes, 0, 0, APP_UI_SCREEN_OFF_MAX_MINUTES, NULL),
+    PARAM_I16("sys.dim_min",    g_app_sys_dim_minutes, 3, 0, APP_UI_SCREEN_DIM_MAX_MINUTES, NULL),
+    PARAM_I16("sys.off_min",    g_app_sys_off_minutes, 5, 0, APP_UI_SCREEN_OFF_MAX_MINUTES, NULL),
     PARAM_U8 ("sys.menu_loop",  wegui.setting.menu_loop_en, APP_UI_MENU_LOOP_DEFAULT, 0, 1, NULL),
     PARAM_U8 ("game.tetris.dir", g_app_tetris_direction, APP_TETRIS_SCREEN_LEFT,
               APP_TETRIS_SCREEN_LEFT, APP_TETRIS_SCREEN_RIGHT, tetris_direction_apply),
@@ -89,7 +89,7 @@ static const param_item_t s_ui_settings[] = {
     PARAM_U8 ("sys.wake_sd", g_app_screen_wake_sd, APP_UI_WAKE_SD_DEFAULT, 0, 1, NULL),
     PARAM_U8 ("sys.manual_guard", g_app_screen_manual_guard, 0, 0, 1, NULL),
     PARAM_I16("sys.alarm", g_app_clock_alarm, 7 * 60 * 2, 0, 2879, alarm_apply),
-    PARAM_I16("sys.sleep_min", g_app_screen_sleep_minutes, 0, 0, APP_UI_SCREEN_OFF_MAX_MINUTES, NULL),
+    PARAM_I16("sys.sleep_min", g_app_screen_sleep_minutes, 10, 0, APP_UI_SCREEN_OFF_MAX_MINUTES, NULL),
     PARAM_U8 ("sys.timer_sleep", g_app_screen_timer_sleep, 0, 0, 1, NULL),
 };
 

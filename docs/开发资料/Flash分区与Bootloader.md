@@ -76,10 +76,10 @@ tools\UPDATE.BIN
 2. 读 SD 卡检测 PC6；没卡直接跳 App；
 3. 打开 `0:/UPDATE.BIN`，读 16B 文件头；
 4. App 有效且文件版本 <= 当前版本：跳 App；
-5. 需要升级时：初始化 OLED，显示 CUR/NEW；
-6. 先完整校验文件 CRC，再擦除 App 区；
-7. 分块写入、显示进度、回读 CRC；
-8. 最后写 16B trailer；跳新 App。
+5. 需要升级时初始化 OLED，显示 CUR/NEW 和 `CHECKING FILE`，完整校验文件 CRC。
+6. 校验通过后，显示 `ERASING` 并擦除 App 区。
+7. 显示 `WRITING` 和写入百分比，每 1 KiB 等待 5 ms，每 4 KiB 或文件结束时更新进度。
+8. 显示 `VERIFYING` 并回读 Flash 校验 CRC。写入 16B trailer 后，再回读校验升级元数据与整包 CRC。成功提示停留 1 秒后启动新 App。
 
 ## Bootloader 入口
 

@@ -17,7 +17,7 @@
 /* 升级模式等待 / 强制模式无文件超时 */
 #define BOOT_UPGRADE_WAIT_MS    30000u
 #define BOOT_RETRY_PERIOD_MS    1000u
-#define BOOT_SUCCESS_HOLD_MS    3000u
+#define BOOT_SUCCESS_HOLD_MS    1000u
 #define BOOT_FAIL_HOLD_MS       2000u
 
 /* App 向量表校验 */

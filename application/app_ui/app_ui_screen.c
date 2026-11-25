@@ -152,13 +152,14 @@ static uint8_t screen_draw_notice(void)
 
     if (s_state != SCREEN_NOTICE) return 0u;
     if (wegui.setting.language == zh_CN)
-        text = s_notice_late ? "即将熄屏\n按任意键取消" : "5秒后熄屏\n按任意键取消";
+        text = s_notice_late ? "即将熄屏\n按任意键取消\n熄屏后任意键点亮" :
+                               "5秒后熄屏\n按任意键取消\n熄屏后任意键点亮";
     else
-        text = s_notice_late ? "Screen off soon\nAny key cancels" :
-                               "Screen off in 5s\nAny key cancels";
+        text = s_notice_late ? "Screen off soon\nAny key cancels\nOff: any key wakes" :
+                               "Screen off in 5s\nAny key cancels\nOff: any key wakes";
 
     width = (int16_t)(lcd_get_utf8_string_xlen(text) + 8);
-    height = (int16_t)(lcd_driver.fonts_ASCII->high * 2u + 8u);
+    height = (int16_t)(lcd_driver.fonts_ASCII->high * 3u + 8u);
     x = (int16_t)((SCREEN_WIDTH - width) / 2);
     y = (int16_t)((SCREEN_HIGH - height) / 2);
     lcd_set_driver_mode(write_0);
@@ -341,10 +342,13 @@ void app_ui_screen_idle(void)
     uint32_t now = os_svc_get_tick_ms();
     uint32_t budget;
     uint8_t key_wake = 0u;
-    uint8_t due = g_app_screen_sleep_minutes > 0 &&
+    /* 自动休眠接在熄屏之后；定时停止后的休眠允许主动关屏。 */
+    uint8_t due = s_state == SCREEN_OFF && g_app_screen_sleep_minutes > 0 &&
         now - s_last_input_ms >= (uint32_t)g_app_screen_sleep_minutes * 60000u;
     int rc;
 #if APP_PLAYER_EN
+    uint8_t player_ready = app_player_startup_status() == APP_PLAYER_STARTUP_OK;
+
     if (app_player_take_timed_stop()) s_timer_sleep_due = g_app_screen_timer_sleep;
     if (s_prev_any || !g_app_screen_timer_sleep || s_event_pending) s_timer_sleep_due = 0u;
     due |= s_timer_sleep_due;
@@ -369,7 +373,7 @@ void app_ui_screen_idle(void)
     budget = app_clock_countdown_sleep_budget(now, 2000u);
     if (budget < 20u) return;
 #if APP_PLAYER_EN
-    if (app_player_hold_idle() != ERR_OK) return;
+    if (player_ready && app_player_hold_idle() != ERR_OK) return;
 #endif
 #if APP_SD0_DEV_EN
     rc = fs_vol_svc_hold_idle();
@@ -382,7 +386,7 @@ void app_ui_screen_idle(void)
     }
 #endif
 #if APP_PLAYER_EN
-    app_player_release_idle();
+    if (player_ready) app_player_release_idle();
 #endif
     if (key_wake) {
         screen_event_wake(os_svc_get_tick_ms());
