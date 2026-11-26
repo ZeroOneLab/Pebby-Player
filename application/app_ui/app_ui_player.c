@@ -39,6 +39,9 @@
 #if APP_SHELL_EN
 #include "bsp_i2s.h"
 #include "shell.h"
+#if APP_USB_AUDIO_EN
+#include "usb_audio_svc.h"
+#endif
 #endif
 
 #if APP_UI_EN && APP_PLAYER_EN
@@ -245,6 +248,24 @@ static void player_perf(int argc, char *argv[])
     shellPrint(shellGetCurrent(), "audio: fs wait=%lu ms, I2S gaps=%lu max=%lu ms\r\n",
                (unsigned long)app_player_read_wait_max(0u),
                (unsigned long)gaps, (unsigned long)gap_ms);
+#if APP_USB_AUDIO_EN
+    usb_audio_stats_t usb;
+    usb_audio_svc_get_stats(&usb);
+    shellPrint(shellGetCurrent(), "usb audio: enabled=%u host=%u output=%u rx=%lu frames=%lu\r\n",
+               (unsigned)usb.enabled, (unsigned)usb.host_active, (unsigned)usb.output_on,
+               (unsigned long)usb.rx_packets, (unsigned long)usb.rx_frames);
+    if (usb.enabled) {
+        shellPrint(shellGetCurrent(), "usb faults: underruns=%lu overruns=%lu out_incomplete=%lu invalid=%lu\r\n",
+                   (unsigned long)usb.underruns, (unsigned long)usb.overruns,
+                   (unsigned long)usb.out_incomplete, (unsigned long)usb.invalid_packets);
+        shellPrint(shellGetCurrent(), "usb ring: now=%lu min_at_read=%lu max=%lu bytes\r\n",
+                   (unsigned long)usb.fill_bytes, (unsigned long)usb.min_read_bytes,
+                   (unsigned long)usb.max_fill_bytes);
+        shellPrint(shellGetCurrent(), "usb feedback: sent=%lu done=%lu incomplete=%lu q14=%lu\r\n",
+                   (unsigned long)usb.feedback_sent, (unsigned long)usb.feedback_done,
+                   (unsigned long)usb.feedback_incomplete, (unsigned long)usb.feedback_q14);
+    }
+#endif
 }
 
 SHELL_EXPORT_CMD(SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) |

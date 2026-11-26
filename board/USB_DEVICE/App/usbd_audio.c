@@ -16,6 +16,7 @@
 #define UAC_STREAM_INTERFACE     1u
 #define UAC_FEEDBACK_BYTES       3u
 #define UAC_FEEDBACK_REFRESH     4u
+#define UAC_FEEDBACK_PERIOD      (1u << UAC_FEEDBACK_REFRESH)
 #define UAC_CONTROL_BYTES        30u
 #if APP_USB_VCP_EN
 #define AUDIO_CONFIG_BYTES       183u
@@ -87,7 +88,7 @@ typedef char audio_config_buffer_check[sizeof(s_config_desc) <= USB_AUDIO_CONFIG
 #endif
 
 static uint8_t s_alt;
-static uint8_t s_feedback_frame;
+static uint8_t s_feedback_wait;
 static uint8_t s_feedback_pending;
 /* OTG FIFO 按字访问；三个线上字节占一个对齐的字。 */
 static uint32_t s_feedback_packet;
@@ -129,7 +130,7 @@ static USBD_StatusTypeDef open_stream(USBD_HandleTypeDef *pdev)
     pdev->ep_out[USB_AUDIO_DATA_EP].is_used = 1u;
     pdev->ep_in[USB_AUDIO_FEEDBACK_EP & 0x7fu].is_used = 1u;
     s_alt = 1u;
-    s_feedback_frame = 0u;
+    s_feedback_wait = 0u;
     ret = prepare_receive(pdev);
     if (ret != USBD_OK) close_stream(pdev);
     else usb_audio_svc_set_active(1u);
@@ -202,15 +203,30 @@ static uint8_t audio_out_incomplete(USBD_HandleTypeDef *pdev, uint8_t ep)
 static uint8_t audio_feedback_done(USBD_HandleTypeDef *pdev, uint8_t ep)
 {
     (void)pdev;
-    if (ep == (USB_AUDIO_FEEDBACK_EP & 0x7fu)) s_feedback_pending = 0u;
+    if (ep == (USB_AUDIO_FEEDBACK_EP & 0x7fu) && s_feedback_pending) {
+        s_feedback_pending = 0u;
+        usb_audio_svc_feedback_result(1u);
+    }
+    return USBD_OK;
+}
+
+static uint8_t audio_feedback_incomplete(USBD_HandleTypeDef *pdev, uint8_t ep)
+{
+    (void)pdev;
+    if (ep == (USB_AUDIO_FEEDBACK_EP & 0x7fu) && s_feedback_pending) {
+        s_feedback_pending = 0u;
+        /* 错过主机轮询后将下一次发送推迟一帧，逐帧寻找新的轮询相位。 */
+        s_feedback_wait++;
+        usb_audio_svc_feedback_result(0u);
+    }
     return USBD_OK;
 }
 
 static uint8_t audio_sof(USBD_HandleTypeDef *pdev)
 {
     if (s_alt == 0u) return USBD_OK;
-    if (s_feedback_frame != 0u) {
-        s_feedback_frame--;
+    if (s_feedback_wait != 0u) {
+        s_feedback_wait--;
         return USBD_OK;
     }
     if (s_feedback_pending) return USBD_OK;
@@ -219,7 +235,8 @@ static uint8_t audio_sof(USBD_HandleTypeDef *pdev)
     if (USBD_LL_Transmit(pdev, USB_AUDIO_FEEDBACK_EP, (uint8_t *)&s_feedback_packet,
                          UAC_FEEDBACK_BYTES) == USBD_OK) {
         s_feedback_pending = 1u;
-        s_feedback_frame = (1u << UAC_FEEDBACK_REFRESH) - 1u;
+        s_feedback_wait = UAC_FEEDBACK_PERIOD - 1u;
+        usb_audio_svc_feedback_sent(s_feedback_packet);
     }
     return USBD_OK;
 }
@@ -245,7 +262,7 @@ void usbd_audio_bus_resumed(void)
 {
     if (s_alt != 0u) {
         s_feedback_pending = 0u;
-        s_feedback_frame = 0u;
+        s_feedback_wait = 0u;
         usb_audio_svc_set_active(1u);
     }
 }
@@ -257,7 +274,7 @@ static USBD_ClassTypeDef s_audio_class = {
     .DataIn = audio_feedback_done,
     .DataOut = audio_out,
     .SOF = audio_sof,
-    .IsoINIncomplete = audio_feedback_done,
+    .IsoINIncomplete = audio_feedback_incomplete,
     .IsoOUTIncomplete = audio_out_incomplete,
     .GetFSConfigDescriptor = audio_config_desc
 };

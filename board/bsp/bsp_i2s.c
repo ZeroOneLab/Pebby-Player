@@ -25,6 +25,9 @@
 
 #include "stm32f4xx_hal.h"
 
+/* DMA 完成时要立即接续下一块，优先于 USB（6），且须允许调用 FreeRTOS ISR API。 */
+#define BSP_I2S_DMA_IRQ_PRIORITY  5u
+
 /* ================================================================
  *  通道配置表（逻辑通道 → 硬件 I2S / 引脚 / DMA 流）
  *  本表定义硬件绑定与通道级配置，初始化时应用配置。
@@ -243,8 +246,7 @@ int bsp_i2s_init(uint8_t idx)
     /* I2S 句柄与 DMA 句柄双向绑定（HAL 在 Transmit_DMA 内部据此找到 DMA） */
     __HAL_LINKDMA(&ch->hdl, hdmatx, ch->hdma);
 
-    /* ── NVIC：DMA 完成中断（优先级 10，落在 FreeRTOS"安全区"5~15，可安全调用 ISR API）── */
-    HAL_NVIC_SetPriority(ch->dma_irqn, 10, 0);
+    HAL_NVIC_SetPriority(ch->dma_irqn, BSP_I2S_DMA_IRQ_PRIORITY, 0u);
     HAL_NVIC_EnableIRQ(ch->dma_irqn);
 
     /* ── 运行期资源：DMA 完成信号量（已创建则复用，避免重复初始化时泄漏内核对象） ── */

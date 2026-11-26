@@ -31,6 +31,15 @@ typedef struct {
     volatile uint32_t out_incomplete;
     volatile uint32_t overruns;
     uint32_t underruns;
+    volatile uint32_t rx_packets;
+    volatile uint32_t rx_frames;
+    volatile uint32_t invalid_packets;
+    volatile uint32_t max_fill_bytes;
+    uint32_t min_read_bytes;
+    volatile uint32_t feedback_sent;
+    volatile uint32_t feedback_done;
+    volatile uint32_t feedback_incomplete;
+    volatile uint32_t feedback_q14;
     int32_t feedback_error;
     int stop_result;
     uint32_t pcm[2][USB_AUDIO_BLOCK_BYTES / sizeof(uint32_t)];
@@ -50,6 +59,7 @@ static uint32_t ring_fill(const usb_audio_stream_t *stream)
 static int read_block(usb_audio_stream_t *stream, uint32_t generation,
                       uint8_t *block)
 {
+    uint32_t fill;
     uint32_t offset;
     uint32_t first;
 
@@ -58,10 +68,12 @@ static int read_block(usb_audio_stream_t *stream, uint32_t generation,
         os_svc_exit_critical();
         return ERR_AGAIN;
     }
-    if (ring_fill(stream) < USB_AUDIO_BLOCK_BYTES) {
+    fill = ring_fill(stream);
+    if (fill < stream->min_read_bytes) stream->min_read_bytes = fill;
+    if (fill < USB_AUDIO_BLOCK_BYTES) {
+        stream->underruns++;
         os_svc_exit_critical();
         memset(block, 0, USB_AUDIO_BLOCK_BYTES);
-        stream->underruns++;
         return ERR_OK;
     }
 
@@ -183,6 +195,7 @@ int usb_audio_svc_start(audio_dev_base_t *dev)
     if (!stream) return ERR_NO_MEM;
     memset(stream, 0, sizeof(*stream));
     stream->dev = dev;
+    stream->min_read_bytes = UINT32_MAX;
     stream->wake = os_svc_semaphore_create(1u, 0u);
     stream->stopped = os_svc_semaphore_create(1u, 0u);
     if (!stream->wake || !stream->stopped ||
@@ -244,12 +257,19 @@ void usb_audio_svc_set_active(uint8_t active)
 void usb_audio_svc_received(const uint8_t *packet, uint16_t bytes)
 {
     usb_audio_stream_t *stream = s_stream;
+    uint32_t fill;
     uint32_t offset;
     uint32_t first;
 
-    if (!stream || !stream->active || bytes == 0u || bytes > USB_AUDIO_MAX_PACKET ||
-        bytes % USB_AUDIO_FRAME_BYTES != 0u) return;
-    if (bytes > USB_AUDIO_RING_BYTES - ring_fill(stream)) {
+    if (!stream || !stream->active) return;
+    if (bytes == 0u || bytes > USB_AUDIO_MAX_PACKET || bytes % USB_AUDIO_FRAME_BYTES != 0u) {
+        stream->invalid_packets++;
+        return;
+    }
+    stream->rx_packets++;
+    stream->rx_frames += bytes / USB_AUDIO_FRAME_BYTES;
+    fill = ring_fill(stream);
+    if (bytes > USB_AUDIO_RING_BYTES - fill) {
         stream->overruns++;
         return;
     }
@@ -260,7 +280,37 @@ void usb_audio_svc_received(const uint8_t *packet, uint16_t bytes)
     memcpy(stream->ring + offset, packet, first);
     memcpy(stream->ring, packet + first, bytes - first);
     stream->write_pos += bytes;
+    fill += bytes;
+    if (fill > stream->max_fill_bytes) stream->max_fill_bytes = fill;
     os_svc_semaphore_give_isr(stream->wake);
+}
+
+void usb_audio_svc_get_stats(usb_audio_stats_t *stats)
+{
+    usb_audio_stream_t *stream;
+
+    memset(stats, 0, sizeof(*stats));
+    os_svc_enter_critical();
+    stats->host_active = s_host_active;
+    stream = s_stream;
+    if (stream) {
+        stats->enabled = 1u;
+        stats->output_on = stream->output_on;
+        stats->rx_packets = stream->rx_packets;
+        stats->rx_frames = stream->rx_frames;
+        stats->invalid_packets = stream->invalid_packets;
+        stats->out_incomplete = stream->out_incomplete;
+        stats->overruns = stream->overruns;
+        stats->underruns = stream->underruns;
+        stats->fill_bytes = ring_fill(stream);
+        stats->min_read_bytes = stream->min_read_bytes == UINT32_MAX ? 0u : stream->min_read_bytes;
+        stats->max_fill_bytes = stream->max_fill_bytes;
+        stats->feedback_sent = stream->feedback_sent;
+        stats->feedback_done = stream->feedback_done;
+        stats->feedback_incomplete = stream->feedback_incomplete;
+        stats->feedback_q14 = stream->feedback_q14;
+    }
+    os_svc_exit_critical();
 }
 
 void usb_audio_svc_out_incomplete(void)
@@ -268,6 +318,25 @@ void usb_audio_svc_out_incomplete(void)
     usb_audio_stream_t *stream = s_stream;
 
     if (stream && stream->active) stream->out_incomplete++;
+}
+
+void usb_audio_svc_feedback_sent(uint32_t value)
+{
+    usb_audio_stream_t *stream = s_stream;
+
+    if (stream) {
+        stream->feedback_sent++;
+        stream->feedback_q14 = value;
+    }
+}
+
+void usb_audio_svc_feedback_result(uint8_t completed)
+{
+    usb_audio_stream_t *stream = s_stream;
+
+    if (!stream) return;
+    if (completed) stream->feedback_done++;
+    else stream->feedback_incomplete++;
 }
 
 uint32_t usb_audio_svc_feedback(void)
