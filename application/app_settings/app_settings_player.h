@@ -1,11 +1,10 @@
 /**
  * @file    app_settings_player.h
- * @brief   播放器参数组 —— 音量、音效、显示与播放模式
+ * @brief   本地播放模式、显示与听歌统计持久化
  *
- * 存储键：player.volume / player.mode / player.scope / player.display_flags / player.lyric_offset
- *         player.stereo_strength（缺失时默认关闭）
+ * 存储键：player.mode / player.scope / player.display_flags / player.lyric_offset
  * 只读统计键：player.listen_seconds；停稳后独立保存，不随普通设置写入。
- * 保存时机：设置确认、离开音乐设置或退出播放页时由 UI 调用。
+ * 保存时机：设置确认或离开音乐设置时由 UI 调用。
  */
 
 #ifndef APP_SETTINGS_PLAYER_H
@@ -25,7 +24,7 @@
 int app_settings_player_init(void);
 
 /**
- * @brief   读取当前播放器音量、音效、显示与模式并保存
+ * @brief   读取当前播放模式与显示设置并保存
  * @retval  ERR_OK 成功（含值未变化）；其他见 settings_svc_save
  */
 int app_settings_player_save(void);
@@ -45,7 +44,7 @@ int app_settings_player_save_listening(uint32_t seconds);
 int app_settings_player_reset_listening(void);
 
 /**
- * @brief   恢复播放器参数组出厂值（包括音量、音效、显示与模式）
+ * @brief   恢复播放器显示与播放模式的出厂值
  * @retval  ERR_OK 成功；其他见 settings_svc_reset_all
  */
 int app_settings_player_reset(void);

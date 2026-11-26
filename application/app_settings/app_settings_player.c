@@ -1,6 +1,6 @@
 /**
  * @file    app_settings_player.c
- * @brief   播放器参数组 —— 音量、音效、显示与播放模式持久化
+ * @brief   本地播放模式、显示与听歌统计持久化
  */
 
 #include "app_settings_player.h"
@@ -16,22 +16,14 @@
 
 #if APP_STORAGE_PARAM_EN && APP_PLAYER_EN
 
-static uint8_t          s_volume = APP_PLAYER_VOLUME_DEFAULT;
 static uint8_t          s_mode = APP_PLAYER_MODE_DEFAULT;
 static uint8_t          s_scope = APP_PLAYER_SCOPE_DEFAULT;
 static uint8_t          s_display_flags = APP_PLAYER_DISPLAY_LYRIC;
 static int16_t          s_lyric_offset_ms;
-static uint8_t          s_stereo_strength;
 static settings_group_t s_player_group;
 static uint8_t s_listening_ready;
 
 #define PLAYER_LISTENING_KEY "player.listen_seconds"
-
-static void volume_apply(const param_item_t *item)
-{
-    int ret = app_player_set_volume(*(const uint8_t *)item->var);
-    if (ret != ERR_OK) LOG_E("apply player volume failed: %d", ret);
-}
 
 static void mode_apply(const param_item_t *item)
 {
@@ -57,23 +49,13 @@ static void lyric_offset_apply(const param_item_t *item)
     if (ret != ERR_OK) LOG_E("apply lyric offset failed: %d", ret);
 }
 
-static void stereo_strength_apply(const param_item_t *item)
-{
-    int ret = app_player_set_stereo_strength(*(const uint8_t *)item->var);
-    if (ret != ERR_OK) LOG_E("apply stereo strength failed: %d", ret);
-}
-
 static const param_item_t s_player_settings[] = {
-    PARAM_U8("player.volume", s_volume, APP_PLAYER_VOLUME_DEFAULT,
-             0, AUDIO_DEV_VOLUME_MAX, volume_apply),
     PARAM_U8("player.mode", s_mode, APP_PLAYER_MODE_DEFAULT,
              0, APP_PLAYER_MODE_COUNT - 1, mode_apply),
     PARAM_U8("player.scope", s_scope, APP_PLAYER_SCOPE_DEFAULT,
              0, APP_PLAYER_SCOPE_COUNT - 1, scope_apply),
     PARAM_U8("player.display_flags", s_display_flags, APP_PLAYER_DISPLAY_LYRIC,
              0, APP_PLAYER_DISPLAY_MASK, display_apply),
-    PARAM_U8("player.stereo_strength", s_stereo_strength, 0u,
-             0, AUDIO_DEV_STEREO_STRENGTH_MAX, stereo_strength_apply),
     PARAM_I16("player.lyric_offset", s_lyric_offset_ms, 0,
               -APP_PLAYER_LYRIC_OFFSET_MAX_MS, APP_PLAYER_LYRIC_OFFSET_MAX_MS,
               lyric_offset_apply),
@@ -123,10 +105,7 @@ int app_settings_player_save(void)
 {
     app_player_mode_t mode;
     app_player_scope_t scope;
-    int ret = app_player_get_volume(&s_volume);
-
-    if (ret != ERR_OK) return ret;
-    ret = app_player_get_mode(&mode);
+    int ret = app_player_get_mode(&mode);
     if (ret != ERR_OK) return ret;
     s_mode = (uint8_t)mode;
     ret = app_player_get_scope(&scope);
@@ -135,8 +114,6 @@ int app_settings_player_save(void)
     ret = app_player_get_display_flags(&s_display_flags);
     if (ret != ERR_OK) return ret;
     ret = app_player_get_lyric_offset(&s_lyric_offset_ms);
-    if (ret != ERR_OK) return ret;
-    ret = app_player_get_stereo_strength(&s_stereo_strength, NULL, NULL);
     if (ret != ERR_OK) return ret;
     return settings_svc_save_all(&s_player_group);
 }

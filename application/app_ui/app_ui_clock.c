@@ -11,6 +11,13 @@
 #include "app_ui_screen.h"
 #include "app_settings_ui.h"
 
+#if APP_AUDIO_EN
+#include "audio_svc.h"
+#endif
+#if APP_PLAYER_EN
+#include "app_ui_player.h"
+#endif
+
 #if APP_POWER_EN
 #include "app_power.h"
 #endif
@@ -37,6 +44,43 @@ static char rtc_time_str[20] = {0};
 
 static uint8_t s_clock_dirty = 1u;
 static uint32_t s_last_update_ms;
+
+#if APP_AUDIO_EN
+#define CLOCK_VOLUME_TIP_MS 1000u
+
+static uint32_t s_clock_volume_update_ms;
+static uint8_t s_clock_volume_visible;
+static uint8_t s_clock_volume_changed;
+static uint8_t s_clock_volume;
+
+static void clock_adjust_volume(int8_t step)
+{
+    uint8_t volume;
+
+    (void)audio_svc_get_volume(&volume);
+    int16_t target = (int16_t)volume + step;
+    if (target >= 0 && target <= (int16_t)AUDIO_DEV_VOLUME_MAX) {
+        (void)audio_svc_set_volume((uint8_t)target);
+        volume = (uint8_t)target;
+        s_clock_volume_changed = 1u;
+    }
+    s_clock_volume = volume;
+    s_clock_volume_update_ms = os_svc_get_tick_ms();
+    s_clock_volume_visible = 1u;
+    s_clock_dirty = 1u;
+}
+
+/* 连按只更新内存，收起音量浮层时保存本轮调整。 */
+static void clock_close_volume_tip(void)
+{
+    s_clock_volume_visible = 0u;
+    s_clock_dirty = 1u;
+    if (s_clock_volume_changed) {
+        s_clock_volume_changed = 0u;
+        app_ui_audio_volume_save();
+    }
+}
+#endif
 
 /* 快捷入口沿用原来的 RTC 滑条，左键回到时钟画面。 */
 static menu_t s_clock_quick_settings = {
@@ -180,6 +224,9 @@ void app_clock_begin(void)
 /** @brief 退出时钟界面 */
 void app_clock_quit(void)
 {
+#if APP_AUDIO_EN
+    if (s_clock_volume_visible) clock_close_volume_tip();
+#endif
     lcd_clear_gram();
 }
 
@@ -188,6 +235,10 @@ void app_clock_loop(void)
 {
     uint32_t now = os_svc_get_tick_ms();
 
+#if APP_AUDIO_EN
+    if (s_clock_volume_visible && now - s_clock_volume_update_ms >= CLOCK_VOLUME_TIP_MS)
+        clock_close_volume_tip();
+#endif
     if (now - s_last_update_ms < 1000u) return;
     s_last_update_ms = now;
 
@@ -213,13 +264,23 @@ void app_clock_user_key(uint8_t key, Key_return_t key_value)
         wegui.menuHistoryRing.Lenght = 0u;
         wegui_enter_menu(&m_main);
         wegui_mlist_set_cursor_id(1u);
-    } else if ((key == 2u && key_value == start_short_press) ||
-               (key == 5u && key_value == start_long_press)) {
+    } else if (key == 2u && key_value == start_short_press) {
         /* 保留已有历史，给常规返回路径预留一条快捷入口记录。 */
         menu_history_t history = {0};
         Push_menu_historyPar(history);
         wegui_enter_menu(&s_clock_quick_settings);
         wegui_mlist_set_cursor_id(1u);
+#if APP_PLAYER_EN
+    } else if (key == 5u && key_value == start_long_press) {
+        app_player_ui_now_playing();
+#endif
+#if APP_AUDIO_EN
+    } else if ((key == 1u || key == 3u) &&
+               (key_value == start_short_press || key_value == start_long_press ||
+                key_value == long_press_trig || key_value == long_long_press_trig)) {
+        clock_adjust_volume(key == 1u ? 1 : -1);
+        return;
+#endif
     } else {
         return;
     }
@@ -652,6 +713,29 @@ uint8_t app_clock_refresh(uint8_t ui_farmes, uint16_t time_count)
 
     clock_draw_status();
 
+    const int16_t footer_margin = 2;
+    uint8_t chinese = wegui.setting.language == zh_CN;
+    char *left = chinese ? "<设置" : "<Set";
+    char *right = chinese ? "菜单>" : "Menu>";
+    int16_t right_x = SCREEN_WIDTH - footer_margin - (int16_t)lcd_get_utf8_string_xlen(right);
+
+    /* 音量浮层画在时钟页内，连续按键仍由时钟页处理。 */
+#if APP_AUDIO_EN
+    if (s_clock_volume_visible && wegui.tip.state == FREE) {
+        char volume_text[20];
+        const int16_t box_width = 60;
+        int16_t left_end = footer_margin + (int16_t)lcd_get_utf8_string_xlen(left);
+        int16_t box_left = left_end + (right_x - left_end - box_width) / 2;
+
+        snprintf(volume_text, sizeof(volume_text), chinese ?
+                 "音量%2u/%u" : "Vol %2u/%u", (unsigned)s_clock_volume, (unsigned)AUDIO_DEV_VOLUME_MAX);
+        int16_t text_x = box_left + (box_width - (int16_t)lcd_get_utf8_string_xlen(volume_text)) / 2;
+        lcd_fill_box(box_left, SCREEN_HIGH - 14, box_left + box_width - 1, SCREEN_HIGH - 1);
+        lcd_set_driver_mode(write_0);
+        lcd_draw_utf8_string(text_x, SCREEN_HIGH - 13, volume_text);
+        lcd_set_driver_mode(write_1);
+    } else
+#endif
     {
         static const char *const weekdays[] = {
             "星期?", "星期一", "星期二", "星期三",
@@ -666,15 +750,8 @@ uint8_t app_clock_refresh(uint8_t ui_farmes, uint16_t time_count)
                              SCREEN_HIGH - 12, weekday);
     }
 
-    {
-        uint8_t chinese = wegui.setting.language == zh_CN;
-        char *left = chinese ? "<设置" : "<Set";
-        char *right = chinese ? "菜单>" : "Menu>";
-        int16_t right_x = (int16_t)(SCREEN_WIDTH - 4 - lcd_get_utf8_string_xlen(right));
-
-        lcd_draw_utf8_string(2, SCREEN_HIGH - 12, left);
-        lcd_draw_utf8_string(right_x, SCREEN_HIGH - 12, right);
-    }
+    lcd_draw_utf8_string(footer_margin, SCREEN_HIGH - 12, left);
+    lcd_draw_utf8_string(right_x, SCREEN_HIGH - 12, right);
 
     return 1;
 }

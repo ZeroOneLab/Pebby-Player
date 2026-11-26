@@ -14,7 +14,6 @@
 
 /* 任务上下文。调用方串行管理播放会话与音频设备所有权。 */
 int usb_audio_svc_start(audio_dev_base_t *dev);
-void usb_audio_svc_set_volume(uint8_t volume);
 int usb_audio_svc_stop(void);
 
 typedef struct {

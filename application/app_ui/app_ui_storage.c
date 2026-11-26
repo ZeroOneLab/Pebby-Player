@@ -57,8 +57,6 @@ uint8_t g_app_storage_cdc_on = 1u;
 
 #if APP_USB_AUDIO_EN
 uint8_t g_app_storage_audio_on;
-int16_t g_app_storage_audio_volume = APP_USB_AUDIO_VOLUME_DEFAULT;
-static uint8_t s_audio_volume_dirty;
 
 void app_storage_set_audio_mode(void)
 {
@@ -89,26 +87,6 @@ void app_storage_set_audio_mode(void)
     wegui_push_message_tip(0, text, 2000u);
 }
 
-void app_storage_audio_volume_change(void)
-{
-    app_settings_usb_set_audio_volume((uint8_t)g_app_storage_audio_volume);
-    s_audio_volume_dirty = 1u;
-}
-
-void app_storage_audio_volume_save(void)
-{
-    int ret;
-
-    if (!s_audio_volume_dirty) return;
-    ret = app_settings_usb_save_audio_volume();
-    if (ret == ERR_OK) {
-        s_audio_volume_dirty = 0u;
-    } else {
-        LOG_W("USB audio volume save failed: %d", ret);
-        wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
-                               "保存失败" : "Save failed", 2000u);
-    }
-}
 #endif
 
 /* 通信开关可在离线时保存；写入失败回读原状态并提示。 */
@@ -249,9 +227,6 @@ static void storage_fill_flash(void)
 void app_storage_begin(void)
 {
     g_app_storage_cdc_on = app_settings_usb_get_enabled();
-#if APP_USB_AUDIO_EN
-    g_app_storage_audio_volume = app_settings_usb_get_audio_volume();
-#endif
     s_tick_ms = os_svc_get_tick_ms() - 2000u;
     app_storage_loop();
 }

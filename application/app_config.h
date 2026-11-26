@@ -14,7 +14,7 @@
 #include "board_config.h"
 
 /* 固件标识 */
-#define APP_FIRMWARE_VERSION            "0.14.5"
+#define APP_FIRMWARE_VERSION            "0.14.6"
 #define APP_PRODUCT_MODEL               "Pebby-Player"
 
 /* 通用基础功能 */
@@ -75,9 +75,9 @@
 /* 音频与播放器 */
 #define APP_AUDIO_EN                    (APP_AUDIO0_DEV_EN)
 #define APP_AUDIO0_DEV_EN               1
+#define APP_AUDIO_VOLUME_DEFAULT        10u             /**< 设备音量 0~33 */
 #define APP_AUDIO0_DEV_NAME             "es8388"
 #define APP_PLAYER_EN                   1
-#define APP_PLAYER_VOLUME_DEFAULT       10u             /**< 逻辑音量 0~33 */
 #define APP_PLAYER_MODE_DEFAULT         0u              /**< 目录循环 */
 #define APP_PLAYER_SCOPE_DEFAULT        0u              /**< 0=当前文件夹，1=全部（含子文件夹） */
 
@@ -115,7 +115,6 @@
 #define APP_USB_VCP_EN                  (APP_LOG_USB_CDC_EN || APP_SHELL_USB_CDC_EN)
 #define APP_USB_MSC_SD_EN               1
 #define APP_USB_AUDIO_EN                1               /**< 编译 USB 声卡，运行时由菜单开启 */
-#define APP_USB_AUDIO_VOLUME_DEFAULT    10u             /**< 声卡硬件音量 0~33 */
 #define APP_LOG_USB_CDC_EN              (APP_LOG_EN)
 #define APP_SHELL_USB_CDC_EN            (APP_SHELL_EN)
 #define APP_USB_BOOT_WAIT_MS            1000u           /**< 开机 USB 日志等待预算（ms）；0 不等待 */
@@ -212,8 +211,8 @@
 #if APP_PLAYER_EN && APP_PLAYER_SCOPE_DEFAULT > 1u
 #error "Default player scope must be 0 or 1"
 #endif
-#if APP_PLAYER_EN && APP_PLAYER_VOLUME_DEFAULT > 33u
-#error "Default player volume must be in 0..33"
+#if APP_AUDIO_EN && APP_AUDIO_VOLUME_DEFAULT > 33u
+#error "Default device volume must be in 0..33"
 #endif
 
 #endif /* APP_CONFIG_H */

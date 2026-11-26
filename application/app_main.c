@@ -20,6 +20,9 @@
 #include "app_player.h"
 #include "audio_svc.h"
 #endif
+#if APP_AUDIO_EN
+#include "app_settings_audio.h"
+#endif
 #if APP_UI_EN
 #include "app_ui.h"
 #include "app_ui_screen.h"
@@ -310,6 +313,8 @@ static void app_main_task(void *arg)
 #if APP_AUDIO0_DEV_EN
     int codec_ret = i2c_ret == SWI2C_OK ? app_audio_init() : ERR_NOT_READY;
     app_boot_result("audio init", codec_ret);
+    if (app_settings_audio_init() != ERR_OK)
+        LOG_W("[BOOT] audio settings unavailable; using defaults");
 #if APP_USB_AUDIO_EN
     if (codec_ret == ERR_OK) app_usb_set_audio_device(&s_codec.base);
 #endif

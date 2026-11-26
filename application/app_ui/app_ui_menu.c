@@ -1182,9 +1182,10 @@ menu_t m_music_volume = {
         {
             .min = 0,
             .max = AUDIO_DEV_VOLUME_MAX,
-            .pvalue = &g_app_player_volume,
-            .Change_Value_func = app_player_ui_volume_change,
-            .End_tip_func = app_player_ui_settings_save,
+            .pvalue = &g_app_ui_audio_volume,
+            .Push_tip_func = app_ui_audio_volume_begin,
+            .Change_Value_func = app_ui_audio_volume_change,
+            .End_tip_func = app_ui_audio_volume_save,
             .tip_string =
                 {
                     .str_zh_CN = "0静音",
@@ -1212,9 +1213,9 @@ menu_t m_music_stereo_strength = {
             .min = 0,
             .max = AUDIO_DEV_STEREO_STRENGTH_MAX,
             .step = 1,
-            .pvalue = &g_app_player_stereo_strength,
-            .Push_tip_func = app_player_ui_stereo_begin,
-            .End_tip_func = app_player_ui_stereo_save,
+            .pvalue = &g_app_ui_audio_stereo,
+            .Push_tip_func = app_ui_audio_stereo_begin,
+            .End_tip_func = app_ui_audio_stereo_save,
             .tip_string =
                 {
                     .str_zh_CN = "0关闭 7最强",
@@ -1862,6 +1863,7 @@ menu_t m_storage_sd_free = {
 #if APP_USB_AUDIO_EN
 static menu_t m_usb_audio;
 static menu_t m_usb_audio_volume;
+static menu_t m_usb_audio_stereo;
 #endif
 
 #if APP_USB_EN
@@ -1953,12 +1955,15 @@ menu_t m_usb_cdc = {
 #if APP_USB_MSC_EN && APP_USB_VCP_EN
 #define USB_AUDIO_MENU_NUMBER     "3."
 #define USB_VOLUME_MENU_NUMBER    "4."
+#define USB_STEREO_MENU_NUMBER    "5."
 #elif APP_USB_MSC_EN || APP_USB_VCP_EN
 #define USB_AUDIO_MENU_NUMBER     "2."
 #define USB_VOLUME_MENU_NUMBER    "3."
+#define USB_STEREO_MENU_NUMBER    "4."
 #else
 #define USB_AUDIO_MENU_NUMBER     "1."
 #define USB_VOLUME_MENU_NUMBER    "2."
+#define USB_STEREO_MENU_NUMBER    "3."
 #endif
 
 static menu_t m_usb_audio = {
@@ -1976,18 +1981,37 @@ static menu_t m_usb_audio = {
 
 static menu_t m_usb_audio_volume = {
     .fatherMenu = &m_usb,
-    .nextMenu = &s_usb_help,
-    .titel = { .str_zh_CN = "声卡音量", .str_en_US = "USB Volume" },
-    .discribe = { .str_zh_CN = USB_VOLUME_MENU_NUMBER "声卡音量",
-                  .str_en_US = USB_VOLUME_MENU_NUMBER "USB Volume" },
+    .nextMenu = &m_usb_audio_stereo,
+    .titel = { .str_zh_CN = "设备音量", .str_en_US = "Volume" },
+    .discribe = { .str_zh_CN = USB_VOLUME_MENU_NUMBER "设备音量",
+                  .str_en_US = USB_VOLUME_MENU_NUMBER "Volume" },
     .menuType = wSlider,
     .menuPar.wSliderTip_Par = {
         .min = 0,
         .max = AUDIO_DEV_VOLUME_MAX,
-        .pvalue = &g_app_storage_audio_volume,
-        .Change_Value_func = app_storage_audio_volume_change,
-        .End_tip_func = app_storage_audio_volume_save,
+        .pvalue = &g_app_ui_audio_volume,
+        .Push_tip_func = app_ui_audio_volume_begin,
+        .Change_Value_func = app_ui_audio_volume_change,
+        .End_tip_func = app_ui_audio_volume_save,
         .tip_string = { .str_zh_CN = "0静音", .str_en_US = "0=mute" },
+    },
+};
+
+static menu_t m_usb_audio_stereo = {
+    .fatherMenu = &m_usb,
+    .nextMenu = &s_usb_help,
+    .titel = { .str_zh_CN = "立体声增强", .str_en_US = "Stereo Boost" },
+    .discribe = { .str_zh_CN = USB_STEREO_MENU_NUMBER "立体声增强",
+                  .str_en_US = USB_STEREO_MENU_NUMBER "Stereo Boost" },
+    .menuType = wSlider,
+    .menuPar.wSliderTip_Par = {
+        .min = 0,
+        .max = AUDIO_DEV_STEREO_STRENGTH_MAX,
+        .step = 1,
+        .pvalue = &g_app_ui_audio_stereo,
+        .Push_tip_func = app_ui_audio_stereo_begin,
+        .End_tip_func = app_ui_audio_stereo_save,
+        .tip_string = { .str_zh_CN = "0关闭 7最强", .str_en_US = "0=off 7=max" },
     },
 };
 #endif /* APP_USB_AUDIO_EN */
@@ -2062,6 +2086,15 @@ static const wegui_string_t s_breakout_help_pages[] = {
 static const wegui_string_t s_clock_help_pages[] = {
     { .str_zh_CN = "时钟首页\n左键打开时间设置\n右键进入主菜单\n改完时间后保存",
       .str_en_US = "Clock face\nLeft: time settings\nRight: main menu\nSave after editing" },
+#if APP_AUDIO_EN
+#if APP_PLAYER_EN
+    { .str_zh_CN = "时钟首页\n长按中键返回播放\n上键加音量\n下键减音量",
+      .str_en_US = "Clock face\nHold OK: now playing\nUp: volume up\nDown: volume down" },
+#else
+    { .str_zh_CN = "时钟首页\n上键加音量\n下键减音量",
+      .str_en_US = "Clock face\nUp: volume up\nDown: volume down" },
+#endif
+#endif
     { .str_zh_CN = "秒表\n中键开始或暂停\n再按继续计时\n右键清零",
       .str_en_US = "Stopwatch\nCenter: start/pause\nTap again to resume\nRight: clear" },
     { .str_zh_CN = "倒计时\n上下选时间 右编辑\n中键开始或暂停\n到点亮屏提醒",
@@ -2116,8 +2149,8 @@ static const wegui_string_t s_usb_help_pages[] = {
 #if APP_USB_AUDIO_EN
     { .str_zh_CN = "USB声卡\n先停音乐并关读卡器\n连接电脑后开启声卡\n在电脑选本机输出",
       .str_en_US = "USB audio\nStop music & reader\nConnect PC; enable\nSelect Pebby on PC" },
-    { .str_zh_CN = "耳机插本机耳机口\n声卡音量独立调节\n退出声卡后\n可恢复本地播放",
-      .str_en_US = "Plug headphones here\nUSB volume separate\nTurn off USB audio\nfor local playback" },
+    { .str_zh_CN = "耳机插本机耳机口\n音量与音效共用\n退出声卡后\n可恢复本地播放",
+      .str_en_US = "Plug headphones here\nShared volume/effect\nTurn off USB audio\nfor local playback" },
 #endif
 #if APP_USB_VCP_EN
     { .str_zh_CN = "虚拟串口\n供电脑查看日志\n使用USB数据线\n开启后在电脑连接",

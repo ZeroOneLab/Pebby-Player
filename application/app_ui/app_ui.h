@@ -50,6 +50,15 @@ uint8_t app_ui_help_refresh(uint8_t frames, uint16_t time_count);
  */
 int app_ui_init(void);
 
+/* 音乐和 USB 菜单共用的音量、立体声增强滑条。 */
+extern int16_t g_app_ui_audio_volume;
+extern int16_t g_app_ui_audio_stereo;
+void app_ui_audio_volume_begin(void);
+void app_ui_audio_volume_change(void);
+void app_ui_audio_volume_save(void);
+void app_ui_audio_stereo_begin(void);
+void app_ui_audio_stereo_save(void);
+
 /**
  * @brief   绘制右上角电源状态（电池 / USB / 问号）
  * @param   [in] x:       电池位图左上角 x

@@ -862,8 +862,6 @@ int app_player_init(audio_dev_base_t *dev, const char *drive)
     if (s_initialized) return ERR_OK;
     if (!dev || !drive || !drive[0] || strlen(drive) >= sizeof(s_drive)) return ERR_PARAM;
     if (dev->status != AUDIO_DEV_STAT_READY) return ERR_NOT_READY;
-    rc = audio_svc_set_stereo_strength(0u);
-    if (rc != ERR_OK) return rc;
     s_snapshot_mutex = os_svc_mutex_create();
     if (!s_snapshot_mutex) return ERR_NO_MEM;
     s_dev = dev;
@@ -874,7 +872,6 @@ int app_player_init(audio_dev_base_t *dev, const char *drive)
         s_snapshot_mutex = NULL;
         return rc;
     }
-    audio_svc_set_volume(APP_PLAYER_VOLUME_DEFAULT);
     rc = app_favorites_init();
     if (rc != ERR_OK) LOG_W("favorites unavailable: %d", rc);
     s_initialized = 1u;

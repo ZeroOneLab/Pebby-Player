@@ -21,9 +21,7 @@ extern uint8_t g_app_player_scope_selected[APP_PLAYER_SCOPE_COUNT];
 extern uint8_t g_app_player_inline_selected;
 extern uint8_t g_app_player_lyric_selected;
 extern uint8_t g_app_player_spectrum_selected;
-extern int16_t g_app_player_volume;
 extern int16_t g_app_player_lyric_offset;
-extern int16_t g_app_player_stereo_strength; /**< 音效滑条临时值，取消时不提交 */
 
 extern int16_t g_app_player_timer_minutes;
 extern uint8_t g_app_player_finish_track;
@@ -101,32 +99,11 @@ void app_player_ui_display_change(void);
 void app_player_ui_lyric_offset_change(void);
 
 /**
- * @brief   将音量滑条变化应用到播放器
+ * @brief   在 UI 任务处理异步播放器操作结果。
  * @param   无
  * @retval  无
  */
-void app_player_ui_volume_change(void);
-
-/**
- * @brief   进入增强滑条时复制确认值；不访问硬件。
- * @param   无
- * @retval  无
- */
-void app_player_ui_stereo_begin(void);
-
-/**
- * @brief   确认增强滑条后提交，异步结果由 UI 周期检查。
- * @param   无
- * @retval  无
- */
-void app_player_ui_stereo_save(void);
-
-/**
- * @brief   在 UI 任务处理音效设置和异步播放器操作结果。
- * @param   无
- * @retval  无
- */
-void app_player_ui_effects_update(void);
+void app_player_ui_results_update(void);
 
 /**
  * @brief   初始化音乐浏览页面的导航状态

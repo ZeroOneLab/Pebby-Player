@@ -6,6 +6,7 @@
 #if APP_USB_AUDIO_EN
 #define LOG_TAG                  "usb_audio"
 #include "usb_audio_svc.h"
+#include "audio_svc.h"
 #include "error_code.h"
 #include "log_svc.h"
 #include "os_svc.h"
@@ -48,7 +49,6 @@ typedef struct {
 
 static usb_audio_stream_t * volatile s_stream;
 static volatile uint8_t s_host_active;
-static volatile uint8_t s_volume = APP_USB_AUDIO_VOLUME_DEFAULT;
 
 static uint32_t ring_fill(const usb_audio_stream_t *stream)
 {
@@ -95,8 +95,12 @@ static int start_output(usb_audio_stream_t *stream, uint8_t volume)
     int ret = audio_dev_config(stream->dev, &config);
 
     if (ret == ERR_OK) ret = audio_dev_set_volume(stream->dev, volume);
-    if (ret == ERR_OK) ret = audio_dev_enable(stream->dev, 1u);
+    if (ret != ERR_OK) return ret;
+    audio_svc_set_usb_output_active(1u);
+    audio_svc_apply_stereo_strength(stream->dev, 1u);
+    ret = audio_dev_enable(stream->dev, 1u);
     if (ret == ERR_OK) stream->output_on = 1u;
+    else audio_svc_set_usb_output_active(0u);
     return ret;
 }
 
@@ -106,6 +110,7 @@ static int stop_output(usb_audio_stream_t *stream)
 
     if (!stream->output_on) return ERR_OK;
     ret = audio_dev_enable(stream->dev, 0u);
+    audio_svc_set_usb_output_active(0u);
     stream->output_on = 0u;
     LOG_I("stream totals: underruns=%lu overruns=%lu out_incomplete=%lu",
           (unsigned long)stream->underruns, (unsigned long)stream->overruns,
@@ -133,7 +138,9 @@ static void stream_task(void *arg)
         }
         if (ret == ERR_OK && stream->active && !failed &&
             stream->generation == generation) {
-            uint8_t volume = s_volume;
+            uint8_t volume;
+
+            audio_svc_get_volume(&volume);
 
             if (!stream->output_on) {
                 uint8_t ready;
@@ -146,9 +153,12 @@ static void stream_task(void *arg)
                     ret = start_output(stream, volume);
                     if (ret == ERR_OK) applied_volume = volume;
                 }
-            } else if (volume != applied_volume) {
-                ret = audio_dev_set_volume(stream->dev, volume);
-                if (ret == ERR_OK) applied_volume = volume;
+            } else {
+                audio_svc_apply_stereo_strength(stream->dev, 0u);
+                if (volume != applied_volume) {
+                    ret = audio_dev_set_volume(stream->dev, volume);
+                    if (ret == ERR_OK) applied_volume = volume;
+                }
             }
             while (ret == ERR_OK && stream->output_on) {
                 uint8_t *block = (uint8_t *)stream->pcm[next];
@@ -177,11 +187,6 @@ static void stream_task(void *arg)
     stream->stop_result = stop_output(stream);
     os_svc_semaphore_give(stream->stopped);
     os_svc_task_delete(NULL);
-}
-
-void usb_audio_svc_set_volume(uint8_t volume)
-{
-    if (volume <= AUDIO_DEV_VOLUME_MAX) s_volume = volume;
 }
 
 int usb_audio_svc_start(audio_dev_base_t *dev)

@@ -4,6 +4,7 @@
  */
 
 #include "app_ui_player.h"
+#include "app_settings_audio.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -481,11 +482,7 @@ uint8_t g_app_player_scope_selected[APP_PLAYER_SCOPE_COUNT];
 uint8_t g_app_player_inline_selected;
 uint8_t g_app_player_lyric_selected;
 uint8_t g_app_player_spectrum_selected;
-int16_t g_app_player_volume = APP_PLAYER_VOLUME_DEFAULT;
 int16_t g_app_player_lyric_offset;
-int16_t g_app_player_stereo_strength;
-static uint8_t s_effect_save_pending; /**< UI 确认请求等待音频任务结果 */
-static int s_effect_error_notice;
 int16_t g_app_player_timer_minutes;
 uint8_t g_app_player_finish_track;
 static int16_t s_timer_edit_initial; /**< 打开滑条时的剩余时间 */
@@ -527,7 +524,6 @@ void app_player_ui_settings_begin(void)
     app_player_mode_t mode = (app_player_mode_t)APP_PLAYER_MODE_DEFAULT;
     app_player_scope_t scope = (app_player_scope_t)APP_PLAYER_SCOPE_DEFAULT;
     uint8_t display = APP_PLAYER_DISPLAY_LYRIC;
-    uint8_t volume;
     int rc;
 
     rc = app_player_get_mode(&mode);
@@ -541,9 +537,6 @@ void app_player_ui_settings_begin(void)
     player_settings_error("read display mode", rc);
     rc = app_player_get_lyric_offset(&g_app_player_lyric_offset);
     player_settings_error("read lyric offset", rc);
-    rc = app_player_get_volume(&volume);
-    if (rc == ERR_OK) g_app_player_volume = volume;
-    player_settings_error("read player volume", rc);
 }
 
 /* 只读弹窗，不绑定滑条，也不提供普通清零入口。 */
@@ -691,39 +684,6 @@ void app_player_ui_lyric_offset_change(void)
     player_settings_error("set lyric offset", rc);
 }
 
-void app_player_ui_volume_change(void)
-{
-    uint8_t previous;
-    int rc = app_player_set_volume((uint8_t)g_app_player_volume);
-
-    if (rc != ERR_OK && app_player_get_volume(&previous) == ERR_OK)
-        g_app_player_volume = previous;
-    player_settings_error("set player volume", rc);
-}
-
-/* 通用滑条只修改临时值；每次打开都覆盖上次取消留下的编辑值。 */
-void app_player_ui_stereo_begin(void)
-{
-    uint8_t strength;
-    int rc = app_player_get_stereo_strength(&strength, NULL, NULL);
-
-    if (rc == ERR_OK) {
-        g_app_player_stereo_strength = strength;
-        wegui.tip.show_Value = strength;
-    }
-    player_settings_error("read stereo strength", rc);
-}
-
-void app_player_ui_stereo_save(void)
-{
-    int rc = app_player_set_stereo_strength((uint8_t)g_app_player_stereo_strength);
-
-    if (rc == ERR_OK) {
-        s_effect_save_pending = 1u;
-        s_effect_error_notice = ERR_OK;
-    } else player_settings_error("submit stereo strength", rc);
-}
-
 static void player_show_stop_result(int result)
 {
     uint8_t chinese = wegui.setting.language == zh_CN;
@@ -744,13 +704,12 @@ static void player_poll_stop_notice(void)
     player_show_stop_result(result);
 }
 
-/* 只在 UI 任务访问提示和持久化，不从解码任务写 Flash 或操作界面。 */
-void app_player_ui_effects_update(void)
+/* 播放器的异步结果由 UI 任务显示。 */
+void app_player_ui_results_update(void)
 {
-    uint8_t strength, pending, id;
+    uint8_t pending, id;
     app_playlist_action_t action;
     int result;
-    int rc;
 
     if (app_favorites_result(&pending, &result) == ERR_OK) {
         s_favorite_track_id = 0u;
@@ -797,21 +756,6 @@ void app_player_ui_effects_update(void)
         }
         wegui_push_message_tip(0, tip, action == APP_PLAYLIST_ADD && result == ERR_OK ?
                                500u : PLAYER_UI_TIP_MS);
-    }
-    rc = app_player_get_stereo_strength(&strength, &pending, &result);
-
-    if (rc == ERR_OK && !pending) {
-        if (s_effect_save_pending) {
-            s_effect_save_pending = 0u;
-            if (result == ERR_OK) app_player_ui_settings_save();
-        }
-        if (result != ERR_OK && result != s_effect_error_notice) {
-            if (result == ERR_HW) {
-                LOG_W("stereo strength restore unconfirmed; hardware state unknown");
-                wegui_push_message_tip(0, "SE state unknown", PLAYER_UI_TIP_MS);
-            } else player_settings_error("apply stereo strength", result);
-        }
-        s_effect_error_notice = result;
     }
     player_poll_stop_notice();
 #if APP_SHELL_EN
@@ -1917,9 +1861,9 @@ void app_player_ui_play_quit(void)
 #endif
 #if APP_STORAGE_PARAM_EN
     if (s_play_volume_dirty) {
-        int rc = app_settings_player_save();
+        int rc = app_settings_audio_save_volume();
         if (rc == ERR_OK) s_play_volume_dirty = 0u;
-        else LOG_W("player settings save failed: %d", rc);
+        else LOG_W("audio volume save failed: %d", rc);
     }
 #endif
     lcd_clear_gram();
@@ -2329,7 +2273,6 @@ static void player_return_to_music(void)
 
 void app_player_ui_key(uint8_t key, Key_return_t event)
 {
-    uint8_t volume = s_view.volume;
     uint32_t now;
 
     /* 空扫描不算其他按键操作，不能清除中键的单击/双击等待。 */
@@ -2394,6 +2337,8 @@ void app_player_ui_key(uint8_t key, Key_return_t event)
     }
     if (event != start_short_press && event != start_long_press &&
         event != long_press_trig && event != long_long_press_trig) return;
+    uint8_t volume;
+    if (app_player_get_volume(&volume) != ERR_OK) return;
     if (key == 1u && volume < AUDIO_DEV_VOLUME_MAX) volume++;
     else if (key == 3u && volume > 0u) volume--;
     else return;

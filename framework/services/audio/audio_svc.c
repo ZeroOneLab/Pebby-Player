@@ -38,12 +38,13 @@ static audio_reject_info_t s_rejection;             /**< 当前请求的格式�
 static volatile audio_state_t s_state;             /**< 播放生命周期 */
 static volatile uint32_t s_pos_ms;                 /**< 播放位置 */
 static volatile uint8_t s_volume;                  /**< 逻辑音量 */
-/* 目标与结果只在临界区交接；硬件访问仍由解码任务独占。 */
+/* 设置在临界区交接，寄存器由当前输出任务写入。 */
 static uint8_t s_stereo_strength;
 static uint8_t s_stereo_target;
 static uint8_t s_stereo_pending;
 static uint8_t s_stereo_applying;
 static int s_stereo_result;
+static uint8_t s_usb_output_active;
 static volatile uint8_t s_info_ready;              /**< 元数据可读标志 */
 static volatile uint8_t s_seek_pending;            /**< 待处理定位请求 */
 static volatile uint8_t s_seeking;                 /**< 定位请求尚未完成 */
@@ -72,7 +73,7 @@ static const audio_codec_ops_t *resolve_codec(const audio_play_config_t *cfg)
 }
 
 /* 每次启播重新应用；运行期只消费一次已确认请求，失败不退出解码循环。 */
-static void apply_stereo_strength(audio_dev_base_t *dev, uint8_t force)
+void audio_svc_apply_stereo_strength(audio_dev_base_t *dev, uint8_t force)
 {
     uint8_t strength;
     int ret;
@@ -92,6 +93,23 @@ static void apply_stereo_strength(audio_dev_base_t *dev, uint8_t force)
     s_stereo_result = ret;
     s_stereo_pending = 0u;
     s_stereo_applying = 0u;
+    os_svc_exit_critical();
+}
+
+/* 调用方持有临界区。停流时将未处理的档位留给下一次输出。 */
+static void retain_pending_stereo_strength(void)
+{
+    if (!s_stereo_pending) return;
+    s_stereo_strength = s_stereo_target;
+    s_stereo_pending = 0u;
+    s_stereo_result = ERR_OK;
+}
+
+void audio_svc_set_usb_output_active(uint8_t active)
+{
+    os_svc_enter_critical();
+    s_usb_output_active = active;
+    if (!active && s_state == AUDIO_STATE_IDLE) retain_pending_stereo_strength();
     os_svc_exit_critical();
 }
 
@@ -159,7 +177,7 @@ static int prepare_playback(const audio_play_config_t *cfg,
     if (rc != ERR_OK) return rc;
     rc = audio_dev_set_volume(cfg->dev, s_volume);
     if (rc != ERR_OK) return rc;
-    apply_stereo_strength(cfg->dev, 1u);
+    audio_svc_apply_stereo_strength(cfg->dev, 1u);
     rc = audio_dev_enable(cfg->dev, 1u);
     if (rc != ERR_OK) return rc;
 
@@ -217,7 +235,7 @@ static int play_frames(const audio_play_config_t *cfg,
     int rc;
 
     while (s_state == AUDIO_STATE_PLAYING || s_state == AUDIO_STATE_PAUSED) {
-        apply_stereo_strength(cfg->dev, 0u);
+        audio_svc_apply_stereo_strength(cfg->dev, 0u);
         if (applied_volume != s_volume) {
             applied_volume = s_volume;
             rc = audio_dev_set_volume(cfg->dev, applied_volume);
@@ -309,11 +327,7 @@ static void decode_task(void *arg)
         s_seeking = 0u;
         s_info_ready = 0u;
         /* 停止或准备失败期间提交的设置留给下一次启播，不丢失用户确认值。 */
-        if (s_stereo_pending) {
-            s_stereo_strength = s_stereo_target;
-            s_stereo_pending = 0u;
-            s_stereo_result = ERR_OK;
-        }
+        retain_pending_stereo_strength();
         s_state = AUDIO_STATE_IDLE;
         os_svc_exit_critical();
         if (event == AUDIO_EVT_STOPPED && rc != ERR_OK) LOG_W("stop output failed: %d", rc);
@@ -378,7 +392,7 @@ int audio_svc_play(const audio_play_config_t *cfg)
     if (!cfg || !cfg->read || !cfg->dev || !cfg->on_event) return ERR_PARAM;
     if (!s_task || s_shutdown) return ERR_NOT_READY;
     os_svc_enter_critical();
-    if (s_state != AUDIO_STATE_IDLE) {
+    if (s_state != AUDIO_STATE_IDLE || s_usb_output_active) {
         os_svc_exit_critical();
         return ERR_BUSY;
     }
@@ -513,16 +527,12 @@ int audio_svc_set_stereo_strength(uint8_t strength)
 {
     if (strength > AUDIO_DEV_STEREO_STRENGTH_MAX) return ERR_RANGE;
     os_svc_enter_critical();
-    if (!s_task || s_shutdown) {
-        os_svc_exit_critical();
-        return ERR_NOT_READY;
-    }
     if (s_stereo_pending || s_stereo_applying) {
         os_svc_exit_critical();
         return ERR_BUSY;
     }
     s_stereo_result = ERR_OK;
-    if (s_state == AUDIO_STATE_IDLE) s_stereo_strength = strength;
+    if (s_state == AUDIO_STATE_IDLE && !s_usb_output_active) s_stereo_strength = strength;
     else {
         s_stereo_target = strength;
         s_stereo_pending = 1u;
@@ -536,10 +546,6 @@ int audio_svc_get_stereo_strength(uint8_t *strength, uint8_t *pending, int *resu
 {
     if (!strength) return ERR_PARAM;
     os_svc_enter_critical();
-    if (!s_task || s_shutdown) {
-        os_svc_exit_critical();
-        return ERR_NOT_READY;
-    }
     *strength = s_stereo_strength;
     if (pending) *pending = s_stereo_pending || s_stereo_applying;
     if (result) *result = s_stereo_result;
@@ -547,7 +553,7 @@ int audio_svc_get_stereo_strength(uint8_t *strength, uint8_t *pending, int *resu
     return ERR_OK;
 }
 
-/* 缓存逻辑音量，由解码任务串行写入设备 */
+/* 缓存设备音量，由当前输出任务串行写入设备。 */
 int audio_svc_set_volume(uint8_t vol)
 {
     if (vol > AUDIO_DEV_VOLUME_MAX) return ERR_RANGE;

@@ -174,7 +174,7 @@ int audio_svc_get_volume(uint8_t *vol);
  * @param   [in] vol:  音量值（0=静音, 33=最大）
  * @retval  ERR_OK         成功
  * @retval  ERR_RANGE      超出音量范围
- * @note    音量在解码任务中写入硬件，暂停期间也会更新。
+ * @note    本地播放与 USB 声卡共用，硬件由当前输出任务更新。
  */
 int audio_svc_set_volume(uint8_t vol);
 
@@ -182,8 +182,7 @@ int audio_svc_set_volume(uint8_t vol);
  * @brief   提交硬件立体声增强设置，不改变播放位置或暂停状态
  * @param   [in] strength: 0 关闭，1~7 逐级增强，步长 1；不是 dB
  * @retval  ERR_OK 已接受；ERR_BUSY 上次更新尚未完成；ERR_RANGE 越界
- * @retval  ERR_NOT_READY 服务未就绪
- * @note    播放中由解码任务应用；空闲时仅记录，启播前应用。
+ * @note    播放中由当前输出任务应用；空闲时仅记录，启播前应用。
  *          已接受不等于硬件成功，结果通过 get_stereo_strength 查询。
  */
 int audio_svc_set_stereo_strength(uint8_t strength);
@@ -193,9 +192,15 @@ int audio_svc_set_stereo_strength(uint8_t strength);
  * @param   [out] strength: 已确认等级；更新失败时保持上次确认值
  * @param   [out] pending: 可为 NULL；非 0 表示任务尚在处理，result 暂不可判定
  * @param   [out] result: 可为 NULL；最近硬件更新错误码，ERR_HW 表示恢复未确认
- * @retval  ERR_OK 已取得快照；ERR_PARAM strength 为空；ERR_NOT_READY 服务未就绪
+ * @retval  ERR_OK 已取得快照；ERR_PARAM strength 为空
  * @note    空闲确认值尚未写硬件；启播时会重新应用。更新错误不终止播放。
  */
 int audio_svc_get_stereo_strength(uint8_t *strength, uint8_t *pending, int *result);
+
+/** @brief 在 USB 输出任务中标记硬件输出开始或结束，用于路由音效更新。 */
+void audio_svc_set_usb_output_active(uint8_t active);
+
+/** @brief 由当前输出任务串行应用增强设置。启播时 force=1，运行时 force=0。 */
+void audio_svc_apply_stereo_strength(audio_dev_base_t *dev, uint8_t force);
 
 #endif /* AUDIO_SVC_H */

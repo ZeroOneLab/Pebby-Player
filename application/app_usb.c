@@ -456,7 +456,7 @@ done:
 
 void app_usb_init(void)
 {
-#if APP_USB_VCP_EN || APP_USB_AUDIO_EN
+#if APP_USB_VCP_EN
     int ret = app_settings_usb_init();
     if (ret != ERR_OK) LOG_E("[BOOT] USB settings load failed: %d", ret);
 #endif

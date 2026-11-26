@@ -13,7 +13,10 @@
 #include "app_config.h"
 
 #include "app_settings_ui.h"
-#if APP_USB_VCP_EN || APP_USB_AUDIO_EN
+#if APP_AUDIO_EN
+#include "app_settings_audio.h"
+#endif
+#if APP_USB_VCP_EN
 #include "app_settings_usb.h"
 #endif
 #if APP_PLAYER_EN
@@ -242,19 +245,19 @@ void app_sys_factory_reset(void)
     if (ret == ERR_OK) ret = game_2048_ret;
     int breakout_ret = app_breakout_ui_reset_records();
     if (ret == ERR_OK) ret = breakout_ret;
-#if APP_USB_VCP_EN || APP_USB_AUDIO_EN
+#if APP_USB_VCP_EN
     int usb_ret = app_settings_usb_reset();
     if (ret == ERR_OK) ret = usb_ret;
+#endif
+#if APP_AUDIO_EN
+    int audio_ret = app_settings_audio_reset();
+    if (ret == ERR_OK) ret = audio_ret;
 #endif
 #if APP_PLAYER_EN
 #if APP_STORAGE_PARAM_EN
     int player_ret = app_settings_player_reset();
 #else
-    int player_ret = app_player_set_volume(APP_PLAYER_VOLUME_DEFAULT);
-    int mode_ret = app_player_set_mode((app_player_mode_t)APP_PLAYER_MODE_DEFAULT);
-    int effect_ret = app_player_set_stereo_strength(0u);
-    if (player_ret == ERR_OK) player_ret = mode_ret;
-    if (player_ret == ERR_OK) player_ret = effect_ret;
+    int player_ret = app_player_set_mode((app_player_mode_t)APP_PLAYER_MODE_DEFAULT);
 #endif
     int timer_ret = app_player_set_stop_timer(0u, 0u);
     int listening_ret = app_player_reset_listening_time();

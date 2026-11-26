@@ -42,6 +42,88 @@
 
 #include "app_settings_ui.h"
 
+#if APP_AUDIO_EN
+#include "app_settings_audio.h"
+#include "audio_svc.h"
+
+int16_t g_app_ui_audio_volume = APP_AUDIO_VOLUME_DEFAULT;
+int16_t g_app_ui_audio_stereo;
+static uint8_t s_stereo_save_pending;
+static int s_stereo_error_notice;
+
+static void audio_settings_error(const char *operation, int rc)
+{
+    if (rc == ERR_OK) return;
+    LOG_W("%s failed: %d", operation, rc);
+    wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
+                           "设置失败" : "Settings failed", 2000u);
+}
+
+void app_ui_audio_volume_begin(void)
+{
+    uint8_t volume;
+
+    (void)audio_svc_get_volume(&volume);
+    g_app_ui_audio_volume = volume;
+    wegui.tip.show_Value = volume;
+}
+
+void app_ui_audio_volume_change(void)
+{
+    (void)audio_svc_set_volume((uint8_t)g_app_ui_audio_volume);
+}
+
+void app_ui_audio_volume_save(void)
+{
+    audio_settings_error("save audio volume", app_settings_audio_save_volume());
+}
+
+void app_ui_audio_stereo_begin(void)
+{
+    uint8_t strength;
+
+    (void)audio_svc_get_stereo_strength(&strength, NULL, NULL);
+    g_app_ui_audio_stereo = strength;
+    wegui.tip.show_Value = strength;
+}
+
+void app_ui_audio_stereo_save(void)
+{
+    int rc = audio_svc_set_stereo_strength((uint8_t)g_app_ui_audio_stereo);
+
+    if (rc == ERR_OK) {
+        s_stereo_save_pending = 1u;
+        s_stereo_error_notice = ERR_OK;
+    } else {
+        audio_settings_error("submit stereo strength", rc);
+    }
+}
+
+/* 两种输出任务只报告硬件结果，保存与提示仍由 UI 处理。 */
+static void audio_effects_update(void)
+{
+    uint8_t strength, pending;
+    int result;
+
+    (void)audio_svc_get_stereo_strength(&strength, &pending, &result);
+    if (pending) return;
+    if (s_stereo_save_pending) {
+        s_stereo_save_pending = 0u;
+        if (result == ERR_OK)
+            audio_settings_error("save stereo strength", app_settings_audio_save_stereo());
+    }
+    if (result != ERR_OK && result != s_stereo_error_notice) {
+        if (result == ERR_HW) {
+            LOG_W("stereo strength restore unconfirmed; hardware state unknown");
+            wegui_push_message_tip(0, "SE state unknown", 2000u);
+        } else {
+            audio_settings_error("apply stereo strength", result);
+        }
+    }
+    s_stereo_error_notice = result;
+}
+#endif
+
 void app_ui_draw_options_hint(void)
 {
     char *back = wegui.setting.language == zh_CN ? "<返回" : "<Back";
@@ -311,7 +393,10 @@ static void ui_app_task(void *arg)
         }
 #endif
 #if APP_PLAYER_EN
-        app_player_ui_effects_update();
+        app_player_ui_results_update();
+#endif
+#if APP_AUDIO_EN
+        audio_effects_update();
 #endif
         app_ui_screen_events_poll(os_svc_get_tick_ms());
 
