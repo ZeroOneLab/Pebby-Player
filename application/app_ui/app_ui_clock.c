@@ -22,7 +22,7 @@
 #include <stdio.h>
 #include <string.h>
 
-int16_t g_app_clock_year = 2026;
+int16_t g_app_clock_year = 2000;
 int16_t g_app_clock_month = 1;
 int16_t g_app_clock_day = 1;
 int16_t g_app_clock_hour = 0;

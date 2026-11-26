@@ -14,7 +14,7 @@
 #include "board_config.h"
 
 /* 固件标识 */
-#define APP_FIRMWARE_VERSION            "0.14.4"
+#define APP_FIRMWARE_VERSION            "0.14.5"
 #define APP_PRODUCT_MODEL               "Pebby-Player"
 
 /* 通用基础功能 */
@@ -26,7 +26,7 @@
 
 /* 时间服务 */
 #define APP_TIME_EN                     1
-#define APP_TIME_DEFAULT_EPOCH          1767225600ul    /**< 2026-01-01 00:00:00 */
+#define APP_TIME_DEFAULT_EPOCH          946684800ul     /**< 2000-01-01 00:00:00 */
 
 /* OS 资源与总线 */
 #define APP_OS_TICK_HZ                  1000u

@@ -144,7 +144,7 @@ void app_sys_show_project_url(void);
 void app_sys_show_chip_id(void);
 
 /**
- * @brief   恢复出厂确认回调——恢复 UI/播放器设置及统计，成功后复位
+ * @brief   恢复出厂确认回调——恢复默认设置和时钟、清除相关记录，成功后复位
  * @param   无
  * @retval  无
  */

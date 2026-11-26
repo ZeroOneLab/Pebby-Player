@@ -135,17 +135,13 @@ static uint8_t app_usb_needed(void)
     return 0u;
 }
 
-/* 串口与声卡共用一个 USB 会话，只有导出 SD 时才切到数据配置。 */
+/* 串口和读卡器使用数据配置；声卡只在用户启用时枚举。 */
 static usb_device_mode_t app_usb_requested_mode(void)
 {
 #if APP_USB_AUDIO_EN
-#if APP_USB_MSC_EN
-    if (s_usb_reader_requested) return USB_DEVICE_MODE_DATA;
+    if (s_usb_audio_requested) return USB_DEVICE_MODE_AUDIO;
 #endif
-    return USB_DEVICE_MODE_AUDIO;
-#else
     return USB_DEVICE_MODE_DATA;
-#endif
 }
 
 #if APP_USB_AUDIO_EN

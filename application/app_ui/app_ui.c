@@ -63,7 +63,11 @@ uint8_t app_sys_factory_reset_refresh(uint8_t frames, uint16_t time_count)
     app_ui_draw_text_row(0, chinese ? "<取消" : "<Cancel", NULL,
                          chinese ? "恢复并重启>" : "Reset>");
     lcd_draw_line(0, 12, SCREEN_WIDTH - 1, 12);
+#if APP_TIME_EN
+    app_ui_draw_centered_text(17, chinese ? "设置与时钟" : "Settings and clock");
+#else
     app_ui_draw_centered_text(17, chinese ? "已保存的设置" : "Saved settings");
+#endif
     app_ui_draw_centered_text(30, chinese ? "将恢复为默认值" : "return to defaults");
     app_ui_draw_centered_text(45, chinese ? "部分使用记录将清除" : "Some records erased");
     return 1u;

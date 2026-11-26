@@ -32,6 +32,9 @@
 #include "bsp_system.h"
 #include "error_code.h"
 #include "lcd_wegui_tip.h"
+#if APP_TIME_EN
+#include "time_svc.h"
+#endif
 
 #if APP_SENSOR_TEMP_EN
 #include "sensor_dev.h"
@@ -258,6 +261,10 @@ void app_sys_factory_reset(void)
     if (player_ret == ERR_OK) player_ret = timer_ret;
     if (player_ret == ERR_OK) player_ret = listening_ret;
     if (ret == ERR_OK) ret = player_ret;
+#endif
+#if APP_TIME_EN
+    int time_ret = time_svc_set_epoch(APP_TIME_DEFAULT_EPOCH);
+    if (ret == ERR_OK) ret = time_ret;
 #endif
     if (ret != ERR_OK) {
         LOG_W("factory reset incomplete: %d", ret);
