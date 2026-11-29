@@ -26,3 +26,6 @@ bootloader/MDK-ARM/*.uvguix.*
 
 # Python bytecode from local regression scripts
 __pycache__/
+
+# Original footage for README GIFs
+/docs/视频图片/*.mp4
