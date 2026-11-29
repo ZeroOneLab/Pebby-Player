@@ -2313,6 +2313,11 @@
               <FilePath>..\..\framework\services\audio\audio_svc.c</FilePath>
             </File>
             <File>
+              <FileName>audio_eq.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\framework\services\audio\audio_eq.c</FilePath>
+            </File>
+            <File>
               <FileName>audio_spectrum.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\..\framework\services\audio\audio_spectrum.c</FilePath>

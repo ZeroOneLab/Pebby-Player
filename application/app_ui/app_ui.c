@@ -48,8 +48,12 @@
 
 int16_t g_app_ui_audio_volume = APP_AUDIO_VOLUME_DEFAULT;
 int16_t g_app_ui_audio_stereo;
-static uint8_t s_stereo_save_pending;
-static int s_stereo_error_notice;
+int16_t g_app_ui_audio_eq[AUDIO_EQ_BANDS];
+uint8_t g_app_ui_audio_mono;
+uint8_t g_app_ui_audio_swap;
+enum { AUDIO_SAVE_STEREO = 1u, AUDIO_SAVE_CHANNEL_MODE = 2u };
+static uint8_t s_audio_save_pending;
+static int s_audio_effect_error_notice;
 
 static void audio_settings_error(const char *operation, int rc)
 {
@@ -87,40 +91,103 @@ void app_ui_audio_stereo_begin(void)
     wegui.tip.show_Value = strength;
 }
 
+static void audio_effects_update(void);
+
 void app_ui_audio_stereo_save(void)
 {
-    int rc = audio_svc_set_stereo_strength((uint8_t)g_app_ui_audio_stereo);
+    if (s_audio_save_pending) audio_effects_update();
+    int rc = s_audio_save_pending ? ERR_BUSY : audio_svc_set_stereo_strength((uint8_t)g_app_ui_audio_stereo);
 
     if (rc == ERR_OK) {
-        s_stereo_save_pending = 1u;
-        s_stereo_error_notice = ERR_OK;
+        s_audio_save_pending = AUDIO_SAVE_STEREO;
+        s_audio_effect_error_notice = ERR_OK;
     } else {
         audio_settings_error("submit stereo strength", rc);
     }
 }
 
+static void sync_channel_switches(uint8_t mode)
+{
+    g_app_ui_audio_mono = (mode & AUDIO_DEV_CHANNEL_MONO) != 0u;
+    g_app_ui_audio_swap = (mode & AUDIO_DEV_CHANNEL_SWAP) != 0u;
+}
+
+static void submit_channel_switch(uint8_t flag, uint8_t enabled)
+{
+    audio_dev_output_effects_t effects;
+
+    if (s_audio_save_pending) audio_effects_update();
+    (void)audio_svc_get_output_effects(&effects, NULL, NULL);
+    const uint8_t mode = enabled ? (effects.channel_mode | flag) : (effects.channel_mode & (uint8_t)~flag);
+    int rc = s_audio_save_pending ? ERR_BUSY : audio_svc_set_channel_mode(mode);
+    if (rc == ERR_OK) {
+        sync_channel_switches(mode);
+        s_audio_save_pending = AUDIO_SAVE_CHANNEL_MODE;
+        s_audio_effect_error_notice = ERR_OK;
+    } else {
+        sync_channel_switches(effects.channel_mode);
+        audio_settings_error("submit channel mode", rc);
+    }
+}
+
+void app_ui_audio_mono_change(void)
+{
+    submit_channel_switch(AUDIO_DEV_CHANNEL_MONO, g_app_ui_audio_mono);
+}
+
+void app_ui_audio_swap_change(void)
+{
+    submit_channel_switch(AUDIO_DEV_CHANNEL_SWAP, g_app_ui_audio_swap);
+}
+
+void app_ui_audio_eq_begin(void)
+{
+    const audio_eq_gains_t gains = audio_eq_get_gains();
+
+    for (unsigned i = 0u; i < AUDIO_EQ_BANDS; i++) g_app_ui_audio_eq[i] = gains.db[i];
+}
+
+void app_ui_audio_eq_edit_begin(void)
+{
+    wegui.tip.change_way = VALUE_DONE_AND_UPDATE;
+}
+
+void app_ui_audio_eq_save(void)
+{
+    audio_eq_gains_t gains;
+
+    for (unsigned i = 0u; i < AUDIO_EQ_BANDS; i++) gains.db[i] = (int8_t)g_app_ui_audio_eq[i];
+    int rc = audio_eq_set_gains(&gains);
+    if (rc == ERR_OK) rc = app_settings_audio_save_eq();
+    audio_settings_error("save equalizer", rc);
+}
+
 /* 两种输出任务只报告硬件结果，保存与提示仍由 UI 处理。 */
 static void audio_effects_update(void)
 {
-    uint8_t strength, pending;
+    audio_dev_output_effects_t effects;
+    uint8_t pending;
     int result;
 
-    (void)audio_svc_get_stereo_strength(&strength, &pending, &result);
+    (void)audio_svc_get_output_effects(&effects, &pending, &result);
     if (pending) return;
-    if (s_stereo_save_pending) {
-        s_stereo_save_pending = 0u;
-        if (result == ERR_OK)
-            audio_settings_error("save stereo strength", app_settings_audio_save_stereo());
-    }
-    if (result != ERR_OK && result != s_stereo_error_notice) {
+    sync_channel_switches(effects.channel_mode);
+    const uint8_t save = s_audio_save_pending;
+    s_audio_save_pending = 0u;
+    if (result == ERR_OK && save == AUDIO_SAVE_STEREO)
+        audio_settings_error("save stereo strength", app_settings_audio_save_stereo());
+    if (result == ERR_OK && save == AUDIO_SAVE_CHANNEL_MODE)
+        audio_settings_error("save channel mode", app_settings_audio_save_channel_mode());
+    if (result != ERR_OK && result != s_audio_effect_error_notice) {
         if (result == ERR_HW) {
-            LOG_W("stereo strength restore unconfirmed; hardware state unknown");
-            wegui_push_message_tip(0, "SE state unknown", 2000u);
+            LOG_W("audio effect restore unconfirmed; hardware state unknown");
+            wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
+                                   "音效状态未知" : "Effect state\nunknown", 2000u);
         } else {
-            audio_settings_error("apply stereo strength", result);
+            audio_settings_error("apply audio effects", result);
         }
     }
-    s_stereo_error_notice = result;
+    s_audio_effect_error_notice = result;
 }
 #endif
 

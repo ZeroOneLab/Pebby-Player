@@ -24,10 +24,14 @@
 #define ES8388_SETTLE_MS            50u    /**< OUT1 接通后保持静音的时间 */
 #define ES8388_IDLE_RATE_HZ         44100u /**< 空闲保持的 I2S 采样率，播放时按实际重配 */
 #define ES8388_DRAIN_MS             400u   /**< 含 8kHz 的两块 PCM 排队时间（ms） */
+#define ES8388_DAC_FORMAT_REG       0x17u
+#define ES8388_DAC_FORMAT_PCM16     0x18u
+#define ES8388_DAC_SWAP_MASK        0x80u
 #define ES8388_STEREO_REG           0x1Du
+#define ES8388_DAC_MONO_MASK        0x20u
 #define ES8388_STEREO_MASK          0x1Cu
 #define ES8388_STEREO_SHIFT         2u
-#define ES8388_STEREO_I2C_TIMEOUT_MS 0u    /**< 音效更新不等待其他总线使用者 */
+#define ES8388_EFFECT_I2C_TIMEOUT_MS 0u    /**< 音效更新不等待其他总线使用者 */
 #define ES8388_DAC_CONTROL3         0x19u
 #define ES8388_DAC_MUTED            0x26u
 #define ES8388_DAC_UNMUTED          0x22u
@@ -41,15 +45,8 @@ enum { ES8388_POWER_UNKNOWN, ES8388_POWER_AWAKE, ES8388_POWER_STANDBY };
  *  私有辅助 —— 寄存器访问与电源控制
  * ================================================================ */
 
-static int es8388_reg_write_timeout(es8388_t *dev, uint8_t reg, uint8_t val,
-                                    uint32_t timeout_ms)
+static int es8388_i2c_result(swi2c_status_t ret)
 {
-    if (!dev) return ERR_PARAM;
-
-    swi2c_status_t ret;
-
-    swi2c_set_speed(dev->i2c_ch, ES8388_I2C_SPEED_KHZ);
-    ret = swi2c_write_data(dev->i2c_ch, dev->addr, reg, &val, 1u, timeout_ms);
     switch (ret) {
     case SWI2C_OK:            return ERR_OK;
     case SWI2C_ERR_NACK:      return ERR_ACK;
@@ -58,6 +55,20 @@ static int es8388_reg_write_timeout(es8388_t *dev, uint8_t reg, uint8_t val,
     case SWI2C_ERR_NOT_READY: return ERR_NOT_READY;
     default:                 return ERR_IO;
     }
+}
+
+static int es8388_reg_write_timeout(es8388_t *dev, uint8_t reg, uint8_t val,
+                                    uint32_t timeout_ms)
+{
+    if (!dev) return ERR_PARAM;
+    swi2c_set_speed(dev->i2c_ch, ES8388_I2C_SPEED_KHZ);
+    return es8388_i2c_result(swi2c_write_data(dev->i2c_ch, dev->addr, reg, &val, 1u, timeout_ms));
+}
+
+static int es8388_reg_read(es8388_t *dev, uint8_t reg, uint8_t *value, uint32_t timeout_ms)
+{
+    swi2c_set_speed(dev->i2c_ch, ES8388_I2C_SPEED_KHZ);
+    return es8388_i2c_result(swi2c_read_data(dev->i2c_ch, dev->addr, reg, value, 1u, timeout_ms));
 }
 
 static int es8388_reg_write(es8388_t *dev, uint8_t reg, uint8_t val)
@@ -114,54 +125,68 @@ int es8388_set_standby(es8388_t *dev, uint8_t standby)
     return ret;
 }
 
-static int es8388_stereo_reg_read(es8388_t *dev, uint8_t *value)
+static int es8388_restore_effect_reg(es8388_t *dev, uint8_t reg, uint8_t previous)
 {
-    swi2c_status_t ret;
+    uint8_t actual;
 
-    swi2c_set_speed(dev->i2c_ch, ES8388_I2C_SPEED_KHZ);
-    ret = swi2c_read_data(dev->i2c_ch, dev->addr, ES8388_STEREO_REG, value, 1u,
-                          ES8388_STEREO_I2C_TIMEOUT_MS);
-    switch (ret) {
-    case SWI2C_OK:            return ERR_OK;
-    case SWI2C_ERR_NACK:      return ERR_ACK;
-    case SWI2C_ERR_PARAM:     return ERR_PARAM;
-    case SWI2C_ERR_BUSY:      return ERR_BUSY;
-    case SWI2C_ERR_NOT_READY: return ERR_NOT_READY;
-    default:                 return ERR_IO;
-    }
+    if (es8388_reg_write_timeout(dev, reg, previous, ES8388_EFFECT_I2C_TIMEOUT_MS) == ERR_OK &&
+        es8388_reg_read(dev, reg, &actual, ES8388_EFFECT_I2C_TIMEOUT_MS) == ERR_OK &&
+        actual == previous) return ERR_OK;
+    return ERR_HW;
 }
 
-/* ES8388 Datasheet Rev 5.0 §6.3.7：只改 SE[4:2]，保留置零、Mono 和 Vpp_scale。 */
-static int es8388_set_stereo_strength(audio_dev_base_t *base, uint8_t strength)
+static int es8388_update_effect_reg(es8388_t *dev, uint8_t reg, uint8_t previous, uint8_t value)
 {
-    es8388_t *dev;
-    uint8_t previous, value, actual;
-    int ret;
+    uint8_t actual;
 
-    if (!base) return ERR_PARAM;
-    if (strength > AUDIO_DEV_STEREO_STRENGTH_MAX) return ERR_RANGE;
-    dev = container_of(base, es8388_t, base);
-    ret = es8388_stereo_reg_read(dev, &previous);
-    if (ret != ERR_OK) return ret;
-    value = (uint8_t)((previous & (uint8_t)~ES8388_STEREO_MASK) |
-                      (uint8_t)(strength << ES8388_STEREO_SHIFT));
     if (value == previous) return ERR_OK;
-
-    ret = es8388_reg_write_timeout(dev, ES8388_STEREO_REG, value,
-                                   ES8388_STEREO_I2C_TIMEOUT_MS);
+    int ret = es8388_reg_write_timeout(dev, reg, value, ES8388_EFFECT_I2C_TIMEOUT_MS);
     /* 未获得总线时没有发生写入，不需要恢复。 */
     if (ret == ERR_BUSY || ret == ERR_NOT_READY || ret == ERR_PARAM) return ret;
     if (ret == ERR_OK) {
-        ret = es8388_stereo_reg_read(dev, &actual);
+        ret = es8388_reg_read(dev, reg, &actual, ES8388_EFFECT_I2C_TIMEOUT_MS);
         if (ret == ERR_OK && actual == value) return ERR_OK;
         if (ret == ERR_OK) ret = ERR_IO;
     }
     /* 写入或读回不确定时做一次恢复并核对，不无限重试或重启输出。 */
-    if (es8388_reg_write_timeout(dev, ES8388_STEREO_REG, previous,
-                                 ES8388_STEREO_I2C_TIMEOUT_MS) == ERR_OK &&
-        es8388_stereo_reg_read(dev, &actual) == ERR_OK && actual == previous)
-        return ret;
-    return ERR_HW;
+    return es8388_restore_effect_reg(dev, reg, previous) == ERR_OK ? ret : ERR_HW;
+}
+
+/* 单独设置 SE 时保留同寄存器内的 Mono、置零和 Vpp_scale。 */
+static int es8388_set_stereo_strength(audio_dev_base_t *base, uint8_t strength)
+{
+    if (!base) return ERR_PARAM;
+    if (strength > AUDIO_DEV_STEREO_STRENGTH_MAX) return ERR_RANGE;
+    es8388_t *dev = container_of(base, es8388_t, base);
+    uint8_t previous;
+    int ret = es8388_reg_read(dev, ES8388_STEREO_REG, &previous, ES8388_EFFECT_I2C_TIMEOUT_MS);
+    if (ret != ERR_OK) return ret;
+    const uint8_t value = (uint8_t)((previous & ~ES8388_STEREO_MASK) |
+                                    (strength << ES8388_STEREO_SHIFT));
+    return es8388_update_effect_reg(dev, ES8388_STEREO_REG, previous, value);
+}
+
+/* DAC Control 1[7] 互换声道；DAC Control 7[5] 将 (L+R)/2 送到左右 DAC。 */
+static int es8388_set_output_effects(audio_dev_base_t *base, const audio_dev_output_effects_t *effects)
+{
+    es8388_t *dev = container_of(base, es8388_t, base);
+    uint8_t previous_stereo, previous_format;
+    int ret = es8388_reg_read(dev, ES8388_STEREO_REG, &previous_stereo, ES8388_EFFECT_I2C_TIMEOUT_MS);
+    if (ret != ERR_OK) return ret;
+    ret = es8388_reg_read(dev, ES8388_DAC_FORMAT_REG, &previous_format, ES8388_EFFECT_I2C_TIMEOUT_MS);
+    if (ret != ERR_OK) return ret;
+
+    const uint8_t stereo = (uint8_t)((previous_stereo & ~(ES8388_STEREO_MASK | ES8388_DAC_MONO_MASK)) |
+                                    (effects->stereo_strength << ES8388_STEREO_SHIFT) |
+                                    (effects->channel_mode & AUDIO_DEV_CHANNEL_MONO ? ES8388_DAC_MONO_MASK : 0u));
+    const uint8_t format = (uint8_t)((previous_format & ~ES8388_DAC_SWAP_MASK) |
+                                    (effects->channel_mode & AUDIO_DEV_CHANNEL_SWAP ? ES8388_DAC_SWAP_MASK : 0u));
+    ret = es8388_update_effect_reg(dev, ES8388_STEREO_REG, previous_stereo, stereo);
+    if (ret != ERR_OK) return ret;
+    ret = es8388_update_effect_reg(dev, ES8388_DAC_FORMAT_REG, previous_format, format);
+    if (ret != ERR_OK && stereo != previous_stereo &&
+        es8388_restore_effect_reg(dev, ES8388_STEREO_REG, previous_stereo) != ERR_OK) return ERR_HW;
+    return ret;
 }
 
 /* ================================================================
@@ -201,7 +226,7 @@ static int es8388_init(audio_dev_base_t *base)
         {0x08, 0x00},  /**< I2S Slave 模式，MCLK 不分频 */
         {ES8388_DAC_POWER, ES8388_DAC_OUT1_OFF},  /**< 等 VMID 稳定后接通 */
         {0x00, 0x07},  /**< 使能参考与 5 kΩ VMID 快充，稳定后切回 500 kΩ */
-        {0x17, 0x18},  /**< DAC 数据格式：16-bit I2S */
+        {ES8388_DAC_FORMAT_REG, ES8388_DAC_FORMAT_PCM16},
         {0x18, 0x02},  /**< DAC 采样率：Single Speed, MCLK/LRCK = 256fs */
         {0x26, 0x00},  /**< 模拟混音输入选择；旁路由 Mixer 禁用 */
         {0x27, 0x80},  /**< 左混音器只接 DAC */
@@ -322,7 +347,11 @@ static int es8388_config(audio_dev_base_t *base, const audio_dev_config_t *cfg)
         return ERR_NOT_SUPPORT;
     }
 
-    int ret = es8388_reg_write(dev, 0x17, 0x18);
+    uint8_t format;
+    int ret = es8388_reg_read(dev, ES8388_DAC_FORMAT_REG, &format, ES8388_I2C_TIMEOUT_MS);
+    if (ret) return ret;
+    ret = es8388_reg_write(dev, ES8388_DAC_FORMAT_REG,
+                           (uint8_t)(ES8388_DAC_FORMAT_PCM16 | (format & ES8388_DAC_SWAP_MASK)));
     if (ret) return ret;
     ret = es8388_reg_write(dev, 0x18, cfg->sample_rate > 48000u ? 0x22u : 0x02u);
     if (ret) return ret;
@@ -421,6 +450,7 @@ static const audio_dev_ops_t s_es8388_ops = {
     .drain               = es8388_drain,
     .set_stereo_strength = es8388_set_stereo_strength,
     .wait_writable       = es8388_wait_writable,
+    .set_output_effects  = es8388_set_output_effects,
 };
 
 /* ================================================================

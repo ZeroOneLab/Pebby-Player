@@ -22,6 +22,10 @@
 /** @brief 立体声增强等级上限；0 关闭，7 最强，步长 1。 */
 #define AUDIO_DEV_STEREO_STRENGTH_MAX  7u
 
+#define AUDIO_DEV_CHANNEL_MONO  (1u << 0)
+#define AUDIO_DEV_CHANNEL_SWAP  (1u << 1)
+#define AUDIO_DEV_CHANNEL_MASK  (AUDIO_DEV_CHANNEL_MONO | AUDIO_DEV_CHANNEL_SWAP)
+
 /* ================================================================
  *  前置声明
  * ================================================================ */
@@ -49,6 +53,11 @@ typedef struct audio_dev_config {
     uint8_t  channels;     /**< 声道数 1/2  */
 } audio_dev_config_t;
 
+typedef struct {
+    uint8_t stereo_strength;
+    uint8_t channel_mode;  /**< AUDIO_DEV_CHANNEL_* 标志，可以组合。 */
+} audio_dev_output_effects_t;
+
 /** @brief 音频设备描述信息（只读） */
 typedef struct audio_dev_info {
     const char *vendor;  /**< 厂商名称                      */
@@ -75,6 +84,7 @@ typedef struct audio_dev_ops {
     int (*set_stereo_strength)(audio_dev_base_t *dev, uint8_t strength);      /**< 可选：硬件立体声增强；NULL 表示不支持 */
     int (*wait_writable)(audio_dev_base_t *dev, uint8_t buffer_count,
                          uint32_t timeout_ms);                             /**< 等待调用方的下一块 PCM 可改写 */
+    int (*set_output_effects)(audio_dev_base_t *dev, const audio_dev_output_effects_t *effects);
 } audio_dev_ops_t;
 
 /** @brief 基类——所有音频设备的公共字段 */
@@ -98,6 +108,9 @@ struct audio_dev_base {
  * @note    与设备配置、音量、启停串行调用；不能从 ISR 调用。
  */
 int audio_dev_set_stereo_strength(audio_dev_base_t *dev, uint8_t strength);
+
+/** @brief 由输出任务串行更新立体声增强与硬件声道设置。 */
+int audio_dev_set_output_effects(audio_dev_base_t *dev, const audio_dev_output_effects_t *effects);
 
 /**
  * @brief   初始化音频设备（上电 + 默认寄存器配置）

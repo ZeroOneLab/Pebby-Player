@@ -31,6 +31,19 @@ int audio_dev_set_stereo_strength(audio_dev_base_t *dev, uint8_t strength)
     return dev->ops->set_stereo_strength(dev, strength);
 }
 
+int audio_dev_set_output_effects(audio_dev_base_t *dev, const audio_dev_output_effects_t *effects)
+{
+    if (!dev || !dev->ops || !effects) return ERR_PARAM;
+    if (effects->stereo_strength > AUDIO_DEV_STEREO_STRENGTH_MAX ||
+        effects->channel_mode > AUDIO_DEV_CHANNEL_MASK) return ERR_RANGE;
+    if (!dev->ops->set_output_effects) {
+        if (effects->channel_mode) return ERR_NOT_SUPPORT;
+        return audio_dev_set_stereo_strength(dev, effects->stereo_strength);
+    }
+    if (dev->status != AUDIO_DEV_STAT_READY) return ERR_NOT_READY;
+    return dev->ops->set_output_effects(dev, effects);
+}
+
 /* 初始化音频设备：校验参数 → 转发到驱动层 init */
 int audio_dev_init(audio_dev_base_t *dev)
 {

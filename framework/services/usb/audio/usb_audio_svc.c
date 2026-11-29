@@ -6,6 +6,7 @@
 #if APP_USB_AUDIO_EN
 #define LOG_TAG                  "usb_audio"
 #include "usb_audio_svc.h"
+#include "audio_eq.h"
 #include "audio_svc.h"
 #include "error_code.h"
 #include "log_svc.h"
@@ -97,7 +98,7 @@ static int start_output(usb_audio_stream_t *stream, uint8_t volume)
     if (ret == ERR_OK) ret = audio_dev_set_volume(stream->dev, volume);
     if (ret != ERR_OK) return ret;
     audio_svc_set_usb_output_active(1u);
-    audio_svc_apply_stereo_strength(stream->dev, 1u);
+    audio_svc_apply_output_effects(stream->dev, 1u);
     ret = audio_dev_enable(stream->dev, 1u);
     if (ret == ERR_OK) stream->output_on = 1u;
     else audio_svc_set_usb_output_active(0u);
@@ -121,6 +122,7 @@ static int stop_output(usb_audio_stream_t *stream)
 static void stream_task(void *arg)
 {
     usb_audio_stream_t *stream = arg;
+    audio_eq_t eq = {0};
     uint32_t generation = 0u;
     uint8_t next = 0u;
     uint8_t failed = 0u;
@@ -132,6 +134,7 @@ static void stream_task(void *arg)
 
         if (current != generation) {
             ret = stop_output(stream);
+            audio_eq_reset(&eq);
             generation = current;
             next = 0u;
             failed = 0u;
@@ -154,7 +157,7 @@ static void stream_task(void *arg)
                     if (ret == ERR_OK) applied_volume = volume;
                 }
             } else {
-                audio_svc_apply_stereo_strength(stream->dev, 0u);
+                audio_svc_apply_output_effects(stream->dev, 0u);
                 if (volume != applied_volume) {
                     ret = audio_dev_set_volume(stream->dev, volume);
                     if (ret == ERR_OK) applied_volume = volume;
@@ -171,6 +174,11 @@ static void stream_task(void *arg)
                 if (ret != ERR_OK) break;
                 ret = read_block(stream, generation, block);
                 if (ret != ERR_OK) break;
+                audio_eq_process(&eq, USB_AUDIO_SAMPLE_RATE_HZ, block, USB_AUDIO_BLOCK_BYTES);
+                if (stream->generation != generation || stream->closing) {
+                    ret = ERR_AGAIN;
+                    break;
+                }
                 ret = audio_dev_write(stream->dev, block, USB_AUDIO_BLOCK_BYTES);
                 if (ret == ERR_OK) next ^= 1u;
             }

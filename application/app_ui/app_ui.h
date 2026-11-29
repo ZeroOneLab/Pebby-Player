@@ -9,6 +9,7 @@
 #include <stdint.h>
 
 #include "app_power.h"
+#include "audio_eq.h"
 
 #define APP_UI_POWER_X  112  /**< 右上角电源图标 x */
 #define APP_UI_POWER_Y  2    /**< 右上角电源图标 y */
@@ -50,14 +51,22 @@ uint8_t app_ui_help_refresh(uint8_t frames, uint16_t time_count);
  */
 int app_ui_init(void);
 
-/* 音乐和 USB 菜单共用的音量、立体声增强滑条。 */
+/* 音乐和 USB 菜单共用的音频滑条。 */
 extern int16_t g_app_ui_audio_volume;
 extern int16_t g_app_ui_audio_stereo;
+extern int16_t g_app_ui_audio_eq[AUDIO_EQ_BANDS];
+extern uint8_t g_app_ui_audio_mono;
+extern uint8_t g_app_ui_audio_swap;
 void app_ui_audio_volume_begin(void);
 void app_ui_audio_volume_change(void);
 void app_ui_audio_volume_save(void);
 void app_ui_audio_stereo_begin(void);
 void app_ui_audio_stereo_save(void);
+void app_ui_audio_mono_change(void);
+void app_ui_audio_swap_change(void);
+void app_ui_audio_eq_begin(void);
+void app_ui_audio_eq_edit_begin(void);
+void app_ui_audio_eq_save(void);
 
 /**
  * @brief   绘制右上角电源状态（电池 / USB / 问号）

@@ -197,10 +197,19 @@ int audio_svc_set_stereo_strength(uint8_t strength);
  */
 int audio_svc_get_stereo_strength(uint8_t *strength, uint8_t *pending, int *result);
 
+/** @brief 提交硬件声道模式，保留已确认的立体声增强档位。 */
+int audio_svc_set_channel_mode(uint8_t mode);
+
+/** @brief 同时提交两项硬件设置，用于初始化与恢复默认值。 */
+int audio_svc_set_output_effects(audio_dev_output_effects_t effects);
+
+/** @brief 原子读取已确认设置、处理状态与最近硬件结果。 */
+int audio_svc_get_output_effects(audio_dev_output_effects_t *effects, uint8_t *pending, int *result);
+
 /** @brief 在 USB 输出任务中标记硬件输出开始或结束，用于路由音效更新。 */
 void audio_svc_set_usb_output_active(uint8_t active);
 
-/** @brief 由当前输出任务串行应用增强设置。启播时 force=1，运行时 force=0。 */
-void audio_svc_apply_stereo_strength(audio_dev_base_t *dev, uint8_t force);
+/** @brief 由当前输出任务串行应用硬件音效设置。启播时 force=1，运行时 force=0。 */
+void audio_svc_apply_output_effects(audio_dev_base_t *dev, uint8_t force);
 
 #endif /* AUDIO_SVC_H */
