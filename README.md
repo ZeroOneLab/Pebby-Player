@@ -6,7 +6,15 @@ Pebby-Player 是一款便携 SD 卡音乐播放器，支持 MP3、WAV 和 FLAC �
 
 ![两台 Pebby-Player 实机，分别显示时钟首页和音乐播放界面](docs/视频图片/整机封面.jpg)
 
-[菜单一览](#菜单一览) · [实机演示](#功能简述) · [GitHub 源码](https://github.com/ZeroOneLab/Pebby-Player) · [固件发布页](https://github.com/ZeroOneLab/Pebby-Player/releases) · [快速开始](#快速开始) · [硬件设计](#硬件设计) · [复刻步骤](#复刻步骤)
+**[Pebby-Player GitHub 源码仓库](https://github.com/ZeroOneLab/Pebby-Player)**
+
+固件基于 **FreeRTOS**，源码按应用、服务和驱动分层，方便定位和修改功能。可以从源码里看到界面刷新和音频解码如何分给不同任务、事件怎样通过队列分发，以及文件访问如何用互斥锁协调。
+
+自己复刻或拿到成品后，可以从调整菜单、改按键交互或加一个小游戏入手，把修改后的固件刷入实机，亲手验证改动。
+
+[菜单一览](#菜单一览) · [实机演示](#功能简述) · [固件发布页](https://github.com/ZeroOneLab/Pebby-Player/releases) · [快速开始](#快速开始) · [硬件设计](#硬件设计) · [复刻步骤](#复刻步骤) · [成品购买](#成品购买)
+
+欢迎加入 QQ 交流群 `1063350748`，分享复刻经验，交流使用中遇到的问题。
 
 完整实机演示计划在 B 站发布。
 
@@ -221,3 +229,11 @@ Pebby-Player 是一款便携 SD 卡音乐播放器，支持 MP3、WAV 和 FLAC �
 #### 用 STM32CubeProgrammer 直接烧录 HEX
 
 在 STM32CubeProgrammer 中选择 **ST-LINK** 和 **SWD**，连接后进入 **Erasing & Programming**。选择对应的 HEX 文件，勾选烧录验证，再点击 **Start Programming**。烧录地址由 HEX 文件携带，按对应扇区处理即可。若用 SWD 烧入完整固件，先烧 `bootloader.hex`，再烧 `Project.hex`。 [STM32CubeProgrammer](https://www.st.com/en/development-tools/stm32cubeprog.html)
+
+## 成品购买
+
+Pebby-Player 手工成品 **79 元/台**，带外壳和电池，每台都已刷好固件并完成调试。
+
+目前由我小批量手工刷锡、贴片和焊接。售价包含物料和制作工时，其中人工是主要成本。
+
+需要成品可以在 QQ 交流群 `1063350748` 联系我。数量较多时可以另行沟通，视需求安排批量 SMT 机贴。
