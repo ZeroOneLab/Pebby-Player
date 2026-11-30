@@ -129,7 +129,7 @@ Pebby-Player 是一款便携 SD 卡音乐播放器，支持 MP3、WAV 和 FLAC �
 
 ## 快速开始
 
-1. 准备一张 FAT32 格式的 SD 卡，将仓库中的 [PEBBY_SYSTEM 文件夹](https://github.com/ZeroOneLab/Pebby-Player/tree/main/SD%E5%8D%A1%E6%A0%B9%E7%9B%AE%E5%BD%95%E6%96%87%E4%BB%B6/PEBBY_SYSTEM)复制到 SD 卡根目录，以加载中文字库。
+1. 准备一张 FAT32 格式的 SD 卡，将仓库中的 [PEBBY_SYSTEM 文件夹](https://github.com/ZeroOneLab/Pebby-Player/tree/main/docs/SD%E5%8D%A1%E6%A0%B9%E7%9B%AE%E5%BD%95%E6%96%87%E4%BB%B6/PEBBY_SYSTEM)复制到 SD 卡根目录，以加载中文字库。
 2. 将歌曲和 TXT 文件放入 SD 卡。配套歌词文件与歌曲放在同一目录。
 3. 插卡并开机，从「音乐 → 浏览音乐」选歌，或从「电子书 → 浏览书籍」打开 TXT 文件。
 
@@ -149,7 +149,7 @@ Pebby-Player 是一款便携 SD 卡音乐播放器，支持 MP3、WAV 和 FLAC �
 
 **硬件版本 v1.0** 采用 **STM32F401RET6** 主控和 **ES8388** 音频编解码器，配有 128×64 SSD1315 OLED 和五个实体按键。SD 卡通过 SDIO 接入，音频通过 3.5 mm 耳机口输出。
 
-[嘉立创 EDA 专业版工程（.epro2）](https://github.com/ZeroOneLab/Pebby-Player/blob/main/PCB%E6%96%87%E4%BB%B6/Pebby-Player-HW-v1.0-EDA.epro2) · [BOM 物料清单（Excel）](https://github.com/ZeroOneLab/Pebby-Player/blob/main/PCB%E6%96%87%E4%BB%B6/Pebby-Player-HW-v1.0-BOM.xlsx) · [原理图 PDF](https://github.com/ZeroOneLab/Pebby-Player/blob/main/PCB%E6%96%87%E4%BB%B6/Pebby-Player-HW-v1.0-Schematic.pdf)
+[嘉立创 EDA 专业版工程（.epro2）](https://github.com/ZeroOneLab/Pebby-Player/blob/main/docs/PCB%E6%96%87%E4%BB%B6/Pebby-Player-HW-v1.0-EDA.epro2) · [BOM 物料清单（Excel）](https://github.com/ZeroOneLab/Pebby-Player/blob/main/docs/PCB%E6%96%87%E4%BB%B6/Pebby-Player-HW-v1.0-BOM.xlsx) · [原理图 PDF](https://github.com/ZeroOneLab/Pebby-Player/blob/main/docs/PCB%E6%96%87%E4%BB%B6/Pebby-Player-HW-v1.0-Schematic.pdf)
 
 | PCB 正面 | PCB 背面 |
 | :---: | :---: |
@@ -159,7 +159,7 @@ Pebby-Player 是一款便携 SD 卡音乐播放器，支持 MP3、WAV 和 FLAC �
 
 整机尺寸为 **41.5 × 22.5 × 3.7 mm**（长 × 宽 × 高）。
 
-后壳、屏幕垫片、按键和前壳使用 **SolidWorks 2022** 设计，外壳使用 **M2×10** 螺丝组装。 [外壳模型（SolidWorks / STEP）](https://github.com/ZeroOneLab/Pebby-Player/tree/main/3D%E5%A4%96%E5%A3%B3%E6%A8%A1%E5%9E%8B)
+后壳、屏幕垫片、按键和前壳使用 **SolidWorks 2022** 设计，外壳使用 **M2×10** 螺丝组装。 [外壳模型（SolidWorks / STEP）](https://github.com/ZeroOneLab/Pebby-Player/tree/main/docs/3D%E5%A4%96%E5%A3%B3%E6%A8%A1%E5%9E%8B)
 
 ![SolidWorks 外壳分解动画，展示后壳、PCB、屏幕垫片、按键和前壳](docs/视频图片/外壳分解.gif)
 

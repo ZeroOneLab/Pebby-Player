@@ -16,8 +16,8 @@ build/*/listing/*
 tools/UPDATE.BIN
 
 # Preview from the SD font tool
-SD卡根目录文件/PEBBY_SYSTEM/FONT/FONT12.NEW.BIN
-SD卡根目录文件/PEBBY_SYSTEM/FONT/FONT12.NEW.LICENSE.txt
+docs/SD卡根目录文件/PEBBY_SYSTEM/FONT/FONT12.NEW.BIN
+docs/SD卡根目录文件/PEBBY_SYSTEM/FONT/FONT12.NEW.LICENSE.txt
 
 # Keil per-user debug/layout files
 board/MDK-ARM/*.uvguix.*
