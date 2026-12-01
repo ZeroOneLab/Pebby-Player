@@ -13,6 +13,7 @@
 #include "app_ui_system.h"
 #include "app_config.h"
 #if APP_PLAYER_EN
+#include "app_settings_player.h"
 #include "app_ui_player.h"
 #endif
 #if APP_USB_AUDIO_EN
@@ -1273,8 +1274,11 @@ static menu_t m_music_eq = {
     .menuPar.mList_Par = { .begin_fun = app_ui_audio_eq_begin },
 };
 
+static menu_t m_music_scroll_title_pace;
+
 menu_t m_music_display_inline = {
     .fatherMenu = &m_music_display,
+    .nextMenu = &m_music_scroll_title_pace,
     .titel =
         {
             .str_zh_CN = "歌名歌手同行",
@@ -1291,6 +1295,47 @@ menu_t m_music_display_inline = {
             .pstr = &g_app_player_inline_selected,
             .Change_Value = app_player_ui_display_change,
         },
+};
+
+static menu_t m_music_scroll_title_wait = {
+    .fatherMenu = &m_music_display,
+    .titel = { .str_zh_CN = "标题滚动等待", .str_en_US = "Title Wait" },
+    .discribe = { .str_zh_CN = "6.标题滚动等待", .str_en_US = "6.Title Wait" },
+    .menuType = wSlider,
+    .menuPar.wSliderTip_Par = {
+        .min = APP_PLAYER_SCROLL_WAIT_MIN_S, .max = APP_PLAYER_SCROLL_WAIT_MAX_S, .step = 1,
+        .pvalue = &g_app_player_scroll[APP_PLAYER_SCROLL_TITLE_WAIT],
+        .End_tip_func = app_player_ui_settings_save,
+        .tip_string = { .str_zh_CN = "等待 (秒)", .str_en_US = "Wait (s)" },
+    },
+};
+
+static menu_t m_music_scroll_lyric_pace = {
+    .fatherMenu = &m_music_display,
+    .nextMenu = &m_music_scroll_title_wait,
+    .titel = { .str_zh_CN = "歌词速度", .str_en_US = "Lyric Speed" },
+    .discribe = { .str_zh_CN = "5.歌词速度", .str_en_US = "5.Lyric Speed" },
+    .menuType = wSlider,
+    .menuPar.wSliderTip_Par = {
+        .min = APP_PLAYER_SCROLL_PACE_MIN_MS, .max = APP_PLAYER_SCROLL_PACE_MAX_MS, .step = 1,
+        .pvalue = &g_app_player_scroll[APP_PLAYER_SCROLL_LYRIC_PACE],
+        .End_tip_func = app_player_ui_settings_save,
+        .tip_string = { .str_zh_CN = "歌词 ms/px", .str_en_US = "Lyric ms/px" },
+    },
+};
+
+static menu_t m_music_scroll_title_pace = {
+    .fatherMenu = &m_music_display,
+    .nextMenu = &m_music_scroll_lyric_pace,
+    .titel = { .str_zh_CN = "标题速度", .str_en_US = "Title Speed" },
+    .discribe = { .str_zh_CN = "4.标题速度", .str_en_US = "4.Title Speed" },
+    .menuType = wSlider,
+    .menuPar.wSliderTip_Par = {
+        .min = APP_PLAYER_SCROLL_PACE_MIN_MS, .max = APP_PLAYER_SCROLL_PACE_MAX_MS, .step = 1,
+        .pvalue = &g_app_player_scroll[APP_PLAYER_SCROLL_TITLE_PACE],
+        .End_tip_func = app_player_ui_settings_save,
+        .tip_string = { .str_zh_CN = "标题 ms/px", .str_en_US = "Title ms/px" },
+    },
 };
 
 menu_t m_music_display_lyric = {

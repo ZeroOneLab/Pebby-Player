@@ -3,6 +3,7 @@
  * @brief   本地播放模式、显示与听歌统计持久化
  *
  * 存储键：player.mode / player.scope / player.display_flags / player.lyric_offset
+ *         player.title_scroll_ms / player.lyric_scroll_ms / player.title_tail_s
  * 只读统计键：player.listen_seconds；停稳后独立保存，不随普通设置写入。
  * 保存时机：设置确认或离开音乐设置时由 UI 调用。
  */
@@ -11,6 +12,23 @@
 #define APP_SETTINGS_PLAYER_H
 
 #include <stdint.h>
+
+typedef enum {
+    APP_PLAYER_SCROLL_TITLE_PACE,
+    APP_PLAYER_SCROLL_LYRIC_PACE,
+    APP_PLAYER_SCROLL_TITLE_WAIT,
+    APP_PLAYER_SCROLL_COUNT
+} app_player_scroll_setting_t;
+
+#define APP_PLAYER_SCROLL_PACE_DEFAULT_MS  60
+#define APP_PLAYER_SCROLL_PACE_MIN_MS      20
+#define APP_PLAYER_SCROLL_PACE_MAX_MS      100
+#define APP_PLAYER_SCROLL_WAIT_DEFAULT_S   10
+#define APP_PLAYER_SCROLL_WAIT_MIN_S       5
+#define APP_PLAYER_SCROLL_WAIT_MAX_S       15
+
+/* 播放器 UI 读取和编辑。速度项为毫秒/像素，标题开头等待为秒。 */
+extern int16_t g_app_player_scroll[APP_PLAYER_SCROLL_COUNT];
 
 /**
  * @brief   绑定并加载播放器参数组

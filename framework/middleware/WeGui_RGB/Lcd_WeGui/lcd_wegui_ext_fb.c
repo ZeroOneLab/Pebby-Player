@@ -729,6 +729,39 @@ uint8_t fb_select_visible_file(const char *dir, const char *name)
     return 0u;
 }
 
+/* 跨目录定位后，返回时再查各级父目录的光标位置。 */
+int fb_reveal_file(const char *root, const char *path)
+{
+    char directory[FB_PATH_LEN];
+    const char *separator;
+    size_t root_len, dir_len;
+    uint8_t depth = 0u;
+    int index;
+
+    if (!root || !root[0] || !path) return ERR_PARAM;
+    if (!fb_is_active() || s_list_source || s_text_list) return ERR_NOT_READY;
+    root_len = strlen(root);
+    if (strncmp(path, root, root_len) != 0 || path[root_len] != '/') return ERR_PARAM;
+    separator = strrchr(path, '/');
+    if (!separator[1]) return ERR_PARAM;
+    dir_len = (size_t)(separator - path);
+    if (dir_len >= sizeof(directory)) return ERR_RANGE;
+    memcpy(directory, path, dir_len);
+    directory[dir_len] = '\0';
+
+    if (fb_select_visible_file(directory, separator + 1)) return ERR_OK;
+    for (size_t i = root_len; i < dir_len; i++) {
+        if (directory[i] == '/' && ++depth > FB_MAX_DEPTH) return ERR_RANGE;
+    }
+    index = fs_svc_dir_get_index(directory, separator + 1);
+    if (index < 0) return index;
+    if (index > UINT16_MAX) return ERR_RANGE;
+
+    fb_set_cursor(directory, (uint16_t)index);
+    s_depth = depth;
+    return index ? ERR_OK : ERR_NOT_FOUND;
+}
+
 /* 将按键作用于实际目录序号。 */
 uint8_t fb_key_handler(uint8_t key, uint8_t allow_loop)
 {
@@ -768,16 +801,27 @@ uint8_t fb_key_handler(uint8_t key, uint8_t allow_loop)
         sync_cursor();
         return 1u;
     } else if (key == 2) {
+        const char *name;
+
         if (s_text_list || s_list_source || s_depth == 0) {
             return wegui_mlist_Back_menu();
         }
 
+        /* 截断路径后，末级目录名仍保存在终止符后方。 */
+        name = fs_svc_path_name(s_path);
         if (fb_fs_back(s_path) != 0) return 0u;
 
         fb_count_directory();
         s_depth--;
         s_current_idx  = s_hist_idx[s_depth];
         s_top_idx      = s_hist_top[s_depth];
+        if (!s_current_idx) {
+            int index = fs_svc_dir_get_index(s_path, name);
+
+            s_current_idx = index > 0 && (uint32_t)index <= s_file_total ?
+                            (uint32_t)index : (s_file_total ? 1u : 0u);
+            s_top_idx = s_current_idx >= FB_SLOT_COUNT ? s_current_idx - FB_SLOT_COUNT + 1u : 1u;
+        }
         refresh_slots();
         sync_cursor();
 
@@ -940,6 +984,13 @@ uint8_t fb_select_visible_file(const char *dir, const char *name)
     (void)dir;
     (void)name;
     return 0u;
+}
+
+int fb_reveal_file(const char *root, const char *path)
+{
+    (void)root;
+    (void)path;
+    return ERR_NOT_SUPPORT;
 }
 
 #endif /* WEGUI_FB_EN */

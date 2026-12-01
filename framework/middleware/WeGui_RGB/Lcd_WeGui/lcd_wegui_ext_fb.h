@@ -229,4 +229,14 @@ void fb_set_cursor(const char *dir, uint16_t file_idx);
  */
 uint8_t fb_select_visible_file(const char *dir, const char *name);
 
+/**
+ * @brief   在已激活的目录浏览器中打开文件所在目录并选中该文件
+ * @param   [in] root: 浏览根路径，不带结尾斜杠
+ * @param   [in] path: 根路径下的完整文件路径，使用 '/' 分隔
+ * @retval  ERR_OK 已选中文件；ERR_NOT_FOUND 目录可读但文件已不存在
+ * @retval  其他 ERR_* 无法打开目标目录，保留当前位置
+ * @note    跨目录定位后，左键仍逐级返回到根目录。
+ */
+int fb_reveal_file(const char *root, const char *path);
+
 #endif /* LCD_WEGUI_EXT_FB_H */

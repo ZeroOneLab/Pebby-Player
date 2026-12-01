@@ -14,6 +14,14 @@
 #define LOG_TAG "app_settings_player"
 #include "log_svc.h"
 
+#if APP_PLAYER_EN
+int16_t g_app_player_scroll[APP_PLAYER_SCROLL_COUNT] = {
+    [APP_PLAYER_SCROLL_TITLE_PACE] = APP_PLAYER_SCROLL_PACE_DEFAULT_MS,
+    [APP_PLAYER_SCROLL_LYRIC_PACE] = APP_PLAYER_SCROLL_PACE_DEFAULT_MS,
+    [APP_PLAYER_SCROLL_TITLE_WAIT] = APP_PLAYER_SCROLL_WAIT_DEFAULT_S,
+};
+#endif
+
 #if APP_STORAGE_PARAM_EN && APP_PLAYER_EN
 
 static uint8_t          s_mode = APP_PLAYER_MODE_DEFAULT;
@@ -59,6 +67,16 @@ static const param_item_t s_player_settings[] = {
     PARAM_I16("player.lyric_offset", s_lyric_offset_ms, 0,
               -APP_PLAYER_LYRIC_OFFSET_MAX_MS, APP_PLAYER_LYRIC_OFFSET_MAX_MS,
               lyric_offset_apply),
+    PARAM_I16("player.title_scroll_ms", g_app_player_scroll[APP_PLAYER_SCROLL_TITLE_PACE],
+              APP_PLAYER_SCROLL_PACE_DEFAULT_MS, APP_PLAYER_SCROLL_PACE_MIN_MS,
+              APP_PLAYER_SCROLL_PACE_MAX_MS, NULL),
+    PARAM_I16("player.lyric_scroll_ms", g_app_player_scroll[APP_PLAYER_SCROLL_LYRIC_PACE],
+              APP_PLAYER_SCROLL_PACE_DEFAULT_MS, APP_PLAYER_SCROLL_PACE_MIN_MS,
+              APP_PLAYER_SCROLL_PACE_MAX_MS, NULL),
+    /* 沿用旧键，已保存的秒数现在用于开头等待。 */
+    PARAM_I16("player.title_tail_s", g_app_player_scroll[APP_PLAYER_SCROLL_TITLE_WAIT],
+              APP_PLAYER_SCROLL_WAIT_DEFAULT_S, APP_PLAYER_SCROLL_WAIT_MIN_S,
+              APP_PLAYER_SCROLL_WAIT_MAX_S, NULL),
 };
 
 int app_settings_player_init(void)
