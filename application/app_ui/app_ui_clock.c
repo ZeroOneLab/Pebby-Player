@@ -40,10 +40,11 @@ static uint8_t  sHour, sMinute, sSecond;
 static uint16_t sYear;
 static uint8_t  sMonth, sDay, sWeekday;
 
-static char rtc_time_str[20] = {0};
-
 static uint8_t s_clock_dirty = 1u;
 static uint32_t s_last_update_ms;
+#if APP_PLAYER_EN
+static uint8_t s_clock_music_playing;
+#endif
 
 #if APP_AUDIO_EN
 #define CLOCK_VOLUME_TIP_MS 1000u
@@ -646,44 +647,76 @@ uint8_t app_clock_alarm_refresh(uint8_t frames, uint16_t time_count)
     return 1u;
 }
 
-/* 顶栏分配固定位置，电池百分比留出 100% 的宽度。 */
+/* 顶栏用两位电量百分比，为日期和图标留出均匀间距。 */
 static void clock_draw_status(void)
 {
-    snprintf(rtc_time_str, sizeof(rtc_time_str), "%04u-%02u-%02u",
+    char date[16];
+    int16_t x = 2;
+
+    snprintf(date, sizeof(date), "%04u-%02u-%02u",
              (unsigned)sYear, (unsigned)sMonth, (unsigned)sDay);
-    lcd_draw_utf8_string(0, 0, rtc_time_str);
+    /* 日期分隔符占 5 列，两侧各留 1 列给数字。 */
+    for (const char *ch = date; *ch; ch++) {
+        if (*ch == '-') {
+            lcd_draw_line(x + 1, 5, x + 3, 5);
+            x += 5;
+        } else {
+            lcd_draw_ascii(x, 0, *ch);
+            x += lcd_driver.fonts_ASCII->width + lcd_driver.fonts_ASCII->scape;
+        }
+    }
 
 #if APP_SD0_DEV_EN
-    static const uint8_t sd_icons[][11] = {
+    /* 缺卡斜杠与音符同斜率，上下各露出 1 行。 */
+    static const uint8_t sd_icons[][22] = {
         [APP_UI_SD_ABSENT] = {
-            0x00, 0xFF, 0xC1, 0xA1, 0x91, 0x89, 0x85, 0x83, 0x82, 0xFC, 0x00,
+            0x00, 0xFE, 0x02, 0x02, 0xC2, 0x32, 0x0E, 0x03, 0x04, 0xF8, 0x00,
+            0x00, 0x01, 0x01, 0x03, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x00,
         },
         [APP_UI_SD_READY] = {
-            0x00, 0xFF, 0x81, 0x8D, 0x81, 0x8D, 0x81, 0x8D, 0x82, 0xFC, 0x00,
+            0x00, 0xFE, 0x02, 0x1A, 0x02, 0x1A, 0x02, 0x1A, 0x04, 0xF8, 0x00,
+            0x00, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x00,
         },
         [APP_UI_SD_UNAVAILABLE] = {
-            0x00, 0xFF, 0x81, 0x81, 0x81, 0xDD, 0x81, 0x81, 0x82, 0xFC, 0x00,
+            0x00, 0xFE, 0x02, 0x02, 0x02, 0xBA, 0x02, 0x02, 0x04, 0xF8, 0x00,
+            0x00, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x00,
         },
     };
 
-    lcd_draw_bitmap(66, APP_UI_POWER_Y, sizeof(sd_icons[0]), 8,
+    lcd_draw_bitmap(62, APP_UI_POWER_Y - 1, 11, 10,
                     sd_icons[app_ui_screen_sd_status()]);
 #endif
 
+#if APP_PLAYER_EN
+    /* 斜杠叠加在完整音符上，从两个符干之间穿过，上下各露出 1 行。 */
+    static const uint8_t music_icons[][20] = {
+        {0x80, 0xC0, 0xFC, 0x04, 0xC4, 0x36, 0x0E, 0xC7, 0xE6, 0x7E,
+         0x01, 0x01, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00},
+        {0x80, 0xC0, 0xFC, 0x04, 0x04, 0x06, 0x06, 0xC6, 0xE6, 0x7E,
+         0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00},
+    };
+
+    lcd_draw_bitmap(76, APP_UI_POWER_Y - 1, 10, 10,
+                    music_icons[s_clock_music_playing]);
+#endif
+
 #if APP_POWER_EN
+    const int16_t percent_x = 108;
     app_power_status_t power;
     int power_rc = app_power_get_status(&power);
-    char percent[5] = "--%";
+    char percent[4] = "--%";
 
+    app_ui_draw_battery(89, APP_UI_POWER_Y, power_rc == ERR_OK ? &power : NULL);
     if (power_rc == ERR_OK && power.supply == APP_POWER_SUPPLY_EXTERNAL) {
-        app_ui_draw_power(APP_UI_POWER_X, APP_UI_POWER_Y, &power);
+        lcd_draw_utf8_string(percent_x, 0, "USB");
         return;
     }
+    if (power_rc == ERR_OK && power.supply == APP_POWER_SUPPLY_BATTERY && power.percent <= 100u) {
+        unsigned display_percent = power.percent < 100u ? power.percent : 99u;
 
-    app_ui_draw_power(87, APP_UI_POWER_Y, power_rc == ERR_OK ? &power : NULL);
-    if (power_rc == ERR_OK && power.supply == APP_POWER_SUPPLY_BATTERY && power.percent <= 100u)
-        snprintf(percent, sizeof(percent), "%u%%", (unsigned)power.percent);
-    lcd_draw_utf8_string(104, 0, percent);
+        snprintf(percent, sizeof(percent), "%u%%", display_percent);
+    }
+    lcd_draw_utf8_string(percent_x, 0, percent);
 #endif
 }
 
@@ -693,6 +726,16 @@ uint8_t app_clock_refresh(uint8_t ui_farmes, uint16_t time_count)
     const int16_t digit_y = 11;
     const int16_t colon_y = 7; /* 按字形可见像素与大数字垂直居中。 */
 
+#if APP_PLAYER_EN
+    audio_state_t state;
+    (void)audio_svc_get_state(&state);
+    uint8_t music_playing = state == AUDIO_STATE_PLAYING;
+
+    if (s_clock_music_playing != music_playing) {
+        s_clock_music_playing = music_playing;
+        s_clock_dirty = 1u;
+    }
+#endif
     if (!s_clock_dirty && wegui.tip.state == FREE && !wegui.redraw) return 0;
     /* 弹窗结束后再刷一帧，立即清除退出动画留在顶部的像素。 */
     s_clock_dirty = wegui.tip.state != FREE;

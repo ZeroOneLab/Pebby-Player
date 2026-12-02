@@ -23,9 +23,10 @@
 #include "app_ui.h"
 #include "app_ui_menu.h"
 #include "app_ui_screen.h"
+#include "app_ui_system.h"
 #include "audio_spectrum.h"
 #include "os_svc.h"
-#if APP_USB_MSC_EN
+#if APP_USB_MSC_EN || APP_USB_AUDIO_EN
 #include "app_ui_storage.h"
 #endif
 
@@ -401,7 +402,8 @@ static uint8_t s_resume_browser;    /**< 恢复挂起的目录 */
 static uint8_t s_reveal_track;      /**< 浏览器就绪后定位长按时的曲目 */
 static uint8_t s_open_player;       /**< 浏览回调已接受播放 */
 static int s_error_notice;          /**< 返回浏览器后的错误提示 */
-static uint8_t s_stop_notice_pending;
+enum { PLAYER_STOP_NOTICE_SHOWN = 0x80u };
+static uint8_t s_stop_pending;      /**< 低位为停止后的操作，高位标记已显示停止结果 */
 static uint8_t s_browser_kind;      /**< 上一次浏览页面的类型，用于判断能否恢复 */
 static uint8_t s_playlist_id;       /**< 正在浏览的歌单 */
 static uint8_t s_browser_playlist;  /**< 挂起的曲目列表所属歌单 */
@@ -694,13 +696,38 @@ static void player_show_stop_result(int result)
                            (chinese ? "结束播放失败" : "Stop failed"), PLAYER_UI_TIP_MS);
 }
 
+static void player_run_stop_action(app_player_ui_stop_action_t action)
+{
+    switch (action) {
+#if APP_USB_MSC_EN
+    case APP_PLAYER_UI_STOP_FOR_USB_READER: app_storage_enable_reader(); break;
+#endif
+#if APP_USB_AUDIO_EN
+    case APP_PLAYER_UI_STOP_FOR_USB_AUDIO: app_storage_enable_audio(); break;
+#endif
+    case APP_PLAYER_UI_STOP_FOR_REBOOT: app_sys_reboot_after_stop(); break;
+    default: break;
+    }
+}
+
 static void player_poll_stop_notice(void)
 {
     int result;
 
-    if (!s_stop_notice_pending || wegui.tip.state != FREE || app_ui_screen_is_obscured()) return;
+    if (!s_stop_pending || wegui.tip.state != FREE || app_ui_screen_is_obscured()) return;
+    if (s_stop_pending & PLAYER_STOP_NOTICE_SHOWN) {
+        app_player_ui_stop_action_t action =
+            (app_player_ui_stop_action_t)(s_stop_pending & ~PLAYER_STOP_NOTICE_SHOWN);
+
+        s_stop_pending = 0u;
+        if (app_player_ui_require_stopped()) player_run_stop_action(action);
+        return;
+    }
     if (app_player_get_stop_result(&result) != ERR_OK) return;
-    s_stop_notice_pending = 0u;
+    if (result == ERR_OK && s_stop_pending != APP_PLAYER_UI_STOP_ONLY)
+        s_stop_pending |= PLAYER_STOP_NOTICE_SHOWN;
+    else
+        s_stop_pending = 0u;
     player_show_stop_result(result);
 }
 
@@ -1008,18 +1035,32 @@ static void player_poll_shell_audio(void)
 }
 #endif
 
-void app_player_ui_stop(void)
+void app_player_ui_stop_then(app_player_ui_stop_action_t action)
 {
+    if (s_stop_pending && s_stop_pending != APP_PLAYER_UI_STOP_ONLY) return;
+    if (action != APP_PLAYER_UI_STOP_ONLY && !s_stop_pending && !app_player_is_busy()) {
+        player_run_stop_action(action);
+        return;
+    }
+
     int rc = app_player_request_stop();
 
-    if (rc == ERR_OK) s_stop_notice_pending = 1u;
-    else if (rc == ERR_NOT_READY) {
-        if (!s_stop_notice_pending)
+    if (rc == ERR_OK || (rc == ERR_NOT_READY && s_stop_pending)) {
+        s_stop_pending = (uint8_t)action;
+    } else if (rc == ERR_NOT_READY) {
+        if (action == APP_PLAYER_UI_STOP_ONLY)
             wegui_push_message_tip(0, wegui.setting.language == zh_CN ? "暂无播放" : "No playback",
                                    PLAYER_UI_TIP_MS);
+        else
+            player_run_stop_action(action);
     } else {
         player_show_stop_result(rc);
     }
+}
+
+void app_player_ui_stop(void)
+{
+    app_player_ui_stop_then(APP_PLAYER_UI_STOP_ONLY);
 }
 
 /* 曲目定位与歌单移出确认互斥，共用路径缓冲区。提交移出时存储模块会复制路径。 */

@@ -1205,7 +1205,7 @@ menu_t m_music_volume = {
             .min = 0,
             .max = AUDIO_DEV_VOLUME_MAX,
             .pvalue = &g_app_ui_audio_volume,
-            .Push_tip_func = app_ui_audio_volume_begin,
+            .Push_tip_func = app_ui_audio_volume_sync,
             .Change_Value_func = app_ui_audio_volume_change,
             .End_tip_func = app_ui_audio_volume_save,
             .tip_string =
@@ -2112,7 +2112,7 @@ static menu_t m_usb_audio_volume = {
         .min = 0,
         .max = AUDIO_DEV_VOLUME_MAX,
         .pvalue = &g_app_ui_audio_volume,
-        .Push_tip_func = app_ui_audio_volume_begin,
+        .Push_tip_func = app_ui_audio_volume_sync,
         .Change_Value_func = app_ui_audio_volume_change,
         .End_tip_func = app_ui_audio_volume_save,
         .tip_string = { .str_zh_CN = "0静音", .str_en_US = "0=mute" },
@@ -2300,14 +2300,14 @@ static const wegui_string_t s_wav_help_pages[] = {
 #if APP_USB_EN
 static const wegui_string_t s_usb_help_pages[] = {
 #if APP_USB_MSC_EN
-    { .str_zh_CN = "读卡器\n连接电脑再开启\n开启前先结束播放\n此时电脑访问SD卡",
-      .str_en_US = "Card reader\nConnect PC to enable\nEnd playback first\nPC can access SD" },
+    { .str_zh_CN = "读卡器\n连接电脑再开启\n开启时自动结束播放\n此时电脑访问SD卡",
+      .str_en_US = "Card reader\nConnect PC to enable\nAuto-stops SD music\nPC can access SD" },
     { .str_zh_CN = "用完读卡器\n先在电脑安全弹出\n等设备恢复SD卡\n再浏览或播放",
       .str_en_US = "When finished:\nSafely eject on PC\nWait for the SD card\nThen browse or play" },
 #endif
 #if APP_USB_AUDIO_EN
-    { .str_zh_CN = "USB声卡\n先停音乐并关读卡器\n连接电脑后开启声卡\n在电脑选本机输出",
-      .str_en_US = "USB audio\nStop music & reader\nConnect PC; enable\nSelect Pebby on PC" },
+    { .str_zh_CN = "USB声卡\n接电脑并关闭读卡器\n开启时自动结束播放\n在电脑选本机输出",
+      .str_en_US = "USB audio\nPlug in, reader off\nAuto-stops SD music\nSelect Pebby on PC" },
     { .str_zh_CN = "耳机插本机耳机口\n音量与音效共用\n退出声卡后\n可恢复本地播放",
       .str_en_US = "Plug headphones here\nShared volume/effect\nTurn off USB audio\nfor local playback" },
 #endif

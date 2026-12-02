@@ -280,11 +280,8 @@ void app_sys_factory_reset(void)
 }
 
 /* 重启前保存累计时长；保存失败不复位，允许用户重试。 */
-void app_sys_reboot(void)
+void app_sys_reboot_after_stop(void)
 {
-#if APP_UI_EN && APP_PLAYER_EN
-    if (!app_player_ui_require_stopped()) return;
-#endif
 #if APP_PLAYER_EN
     int rc = app_player_save_listening_time();
     if (rc != ERR_OK) {
@@ -295,6 +292,15 @@ void app_sys_reboot(void)
     }
 #endif
     bsp_system_reset();
+}
+
+void app_sys_reboot(void)
+{
+#if APP_UI_EN && APP_PLAYER_EN
+    app_player_ui_stop_then(APP_PLAYER_UI_STOP_FOR_REBOOT);
+#else
+    app_sys_reboot_after_stop();
+#endif
 }
 
 /* 同步电量和采样电压文本；外供电量和无效快照使用状态文字。 */

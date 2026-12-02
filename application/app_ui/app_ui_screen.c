@@ -88,7 +88,7 @@ static uint8_t s_supply_known, s_external;
 static uint8_t s_low_enabled, s_low_count, s_low_latched;
 #endif
 #if APP_SD0_DEV_EN
-static uint8_t s_sd_known, s_sd_present, s_sd_candidate, s_sd_ready;
+static uint8_t s_sd_known, s_sd_present, s_sd_candidate, s_sd_ready, s_sd_mount_pending;
 static uint32_t s_sd_candidate_ms;
 #endif
 #if APP_PLAYER_EN
@@ -294,7 +294,7 @@ void app_ui_screen_init(void)
     s_low_enabled = g_app_screen_wake_low;
 #endif
 #if APP_SD0_DEV_EN
-    s_sd_known = 0u;
+    s_sd_known = s_sd_mount_pending = 0u;
 #endif
 #if APP_PLAYER_EN
     s_failure_sequence = 0u;
@@ -483,10 +483,12 @@ app_ui_sd_status_t app_ui_screen_sd_status(void)
 #if APP_SD0_DEV_EN
 static uint8_t screen_sd_events(uint32_t now_ms)
 {
-    uint8_t present, ready;
+    uint8_t present, ready, mount_pending;
+    uint8_t wake = 0u;
 
     /* 查询实际在位，卷暂停/恢复或重挂载不会被当作物理插拔。 */
-    if (fs_vol_svc_get_state(APP_SD0_DRIVE, &present, &ready) != ERR_OK) return 0u;
+    if (fs_vol_svc_get_state_ex(APP_SD0_DRIVE, &present, &ready, &mount_pending) != ERR_OK)
+        return 0u;
     if (!s_sd_known) {
         s_sd_present = s_sd_candidate = present;
         s_sd_known = 1u;
@@ -495,15 +497,17 @@ static uint8_t screen_sd_events(uint32_t now_ms)
         s_sd_candidate = present;
         s_sd_candidate_ms = now_ms;
     }
-    if (present == s_sd_present) {
-        s_sd_ready = ready;
-        return 0u;
+    if (present != s_sd_present) {
+        if (now_ms - s_sd_candidate_ms < SCREEN_SD_DEBOUNCE_MS) return 0u;
+        s_sd_present = present;
+        s_event_pending |= SCREEN_EVENT_SD;
+        wake = 1u;
     }
-    if (now_ms - s_sd_candidate_ms < SCREEN_SD_DEBOUNCE_MS) return 0u;
-    s_sd_present = present;
+    /* 插卡通知等到挂载成功或自动重试结束。 */
+    if (s_sd_mount_pending && (s_event_pending & SCREEN_EVENT_SD)) wake = 1u;
     s_sd_ready = ready;
-    s_event_pending |= SCREEN_EVENT_SD;
-    return g_app_screen_wake_sd;
+    s_sd_mount_pending = mount_pending;
+    return wake && !mount_pending && g_app_screen_wake_sd;
 }
 #endif
 
@@ -587,7 +591,8 @@ void app_ui_screen_events_poll(uint32_t now_ms)
     }
 #endif
 #if APP_SD0_DEV_EN
-    if (!text && (s_event_pending & SCREEN_EVENT_SD)) {
+    if (!text && (s_event_pending & SCREEN_EVENT_SD) &&
+        s_sd_candidate == s_sd_present && !s_sd_mount_pending) {
         text = s_sd_present ? (s_sd_ready ? (chinese ? "SD卡已就绪" : "SD ready") :
                (chinese ? "SD卡已插入\n本地未就绪" : "SD inserted\nLocal not ready")) :
                (chinese ? "SD卡已移除" : "SD removed");

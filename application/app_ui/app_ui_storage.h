@@ -55,9 +55,13 @@ void app_storage_set_cdc_mode(void);
  */
 void app_storage_set_usb_mode(void);
 
+#if APP_USB_MSC_EN
+void app_storage_enable_reader(void);
+#endif
 #if APP_USB_AUDIO_EN
 extern uint8_t g_app_storage_audio_on;
 void app_storage_set_audio_mode(void);
+void app_storage_enable_audio(void);
 #endif
 
 /* ================================================================

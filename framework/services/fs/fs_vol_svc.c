@@ -396,8 +396,9 @@ int fs_vol_svc_status(const char *drive)
     return (e->vol) ? ERR_OK : ERR_NOT_READY;
 }
 
-/* 通过注册的介质接口查询在位状态，并读取卷生命周期状态 */
-int fs_vol_svc_get_state(const char *drive, uint8_t *present, uint8_t *ready)
+/* 从同一次快照读取物理在位、可访问状态和是否仍会自动挂载。 */
+int fs_vol_svc_get_state_ex(const char *drive, uint8_t *present, uint8_t *ready,
+                           uint8_t *mount_pending)
 {
     fs_vol_entry_t *e;
     int rc = ERR_NOT_FOUND;
@@ -405,6 +406,7 @@ int fs_vol_svc_get_state(const char *drive, uint8_t *present, uint8_t *ready)
     if (!drive || !present || !ready) return ERR_PARAM;
     *present = 0u;
     *ready = 0u;
+    if (mount_pending) *mount_pending = 0u;
     if (!s_mutex) return ERR_NOT_READY;
     if (os_svc_mutex_lock_recursive(s_mutex, OS_NO_WAIT) != ERR_OK)
         return ERR_BUSY;
@@ -412,8 +414,15 @@ int fs_vol_svc_get_state(const char *drive, uint8_t *present, uint8_t *ready)
     if (e) {
         *present = (e->vdev->is_available() == ERR_OK) ? 1u : 0u;
         *ready = (*present && e->vol && !e->suspended) ? 1u : 0u;
+        if (mount_pending && *present && !e->vol && !e->suspended)
+            *mount_pending = !e->vdev->hotplug || !e->present || !e->mount_attempts || e->retry;
         rc = ERR_OK;
     }
     os_svc_mutex_unlock_recursive(s_mutex);
     return rc;
+}
+
+int fs_vol_svc_get_state(const char *drive, uint8_t *present, uint8_t *ready)
+{
+    return fs_vol_svc_get_state_ex(drive, present, ready, NULL);
 }

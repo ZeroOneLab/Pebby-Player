@@ -49,6 +49,16 @@ void app_player_ui_now_playing(void);
 /** @brief 音乐菜单显式停止播放并取消一次性定时，清理由音频任务完成。 */
 void app_player_ui_stop(void);
 
+typedef enum {
+    APP_PLAYER_UI_STOP_ONLY = 1u,
+    APP_PLAYER_UI_STOP_FOR_USB_READER,
+    APP_PLAYER_UI_STOP_FOR_USB_AUDIO,
+    APP_PLAYER_UI_STOP_FOR_REBOOT,
+} app_player_ui_stop_action_t;
+
+/** @brief 空闲时立即执行操作，否则等播放成功停止且提示关闭后执行。仅 UI 任务调用。 */
+void app_player_ui_stop_then(app_player_ui_stop_action_t action);
+
 /**
  * @brief   以只读弹窗显示累计听歌时长，不修改或保存统计
  * @param   无

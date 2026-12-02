@@ -63,13 +63,15 @@ static void audio_settings_error(const char *operation, int rc)
                            "设置失败" : "Settings failed", 2000u);
 }
 
-void app_ui_audio_volume_begin(void)
+void app_ui_audio_volume_sync(void)
 {
     uint8_t volume;
 
     (void)audio_svc_get_volume(&volume);
     g_app_ui_audio_volume = volume;
-    wegui.tip.show_Value = volume;
+    if (wegui.tip.state != FREE && wegui.tip.type == slider &&
+        wegui.tip.pvalue == &g_app_ui_audio_volume)
+        wegui.tip.show_Value = volume;
 }
 
 void app_ui_audio_volume_change(void)
@@ -304,22 +306,24 @@ static const uint8_t s_image_battery[] = {
 static const uint8_t s_image_battery_unknown[] = {
     0x02,0x01,0x29,0x05,0x02,
 };
+
+static const uint8_t s_image_battery_bolt[] = {
+    0x00,0x08,0x0A,0x0E,0x06,0x07,0x05,0x01,
+};
 #endif
 
-/* 按有效快照绘制电源状态，空指针绘制未知。 */
-void app_ui_draw_power(int16_t x, int16_t y, const app_power_status_t *status)
+void app_ui_draw_battery(int16_t x, int16_t y, const app_power_status_t *status)
 {
 #if APP_POWER_EN
     uint8_t width;
 
     lcd_set_driver_mode(write_1);
+    lcd_draw_bitmap(x, y, 16, 8, s_image_battery);
     if (status && status->supply == APP_POWER_SUPPLY_EXTERNAL) {
-        /* USB 为 6×12 文本，向上对齐到页面文本基线 */
-        lcd_draw_utf8_string((int16_t)(x - 2), (int16_t)(y - 2), "USB");
+        lcd_draw_bitmap((int16_t)(x + 3), (int16_t)(y + 2), 8, 4,
+                        s_image_battery_bolt);
         return;
     }
-
-    lcd_draw_bitmap(x, y, 16, 8, s_image_battery);
     if (!status || status->supply != APP_POWER_SUPPLY_BATTERY ||
         status->percent > APP_UI_PERCENT_MAX) {
         lcd_draw_bitmap((int16_t)(x + 5), (int16_t)(y + 1), 5, 6,
@@ -337,6 +341,19 @@ void app_ui_draw_power(int16_t x, int16_t y, const app_power_status_t *status)
     (void)y;
     (void)status;
 #endif
+}
+
+/* 紧凑状态区在外供时仅绘制 USB 文本。 */
+void app_ui_draw_power(int16_t x, int16_t y, const app_power_status_t *status)
+{
+#if APP_POWER_EN
+    if (status && status->supply == APP_POWER_SUPPLY_EXTERNAL) {
+        lcd_set_driver_mode(write_1);
+        lcd_draw_utf8_string((int16_t)(x - 2), (int16_t)(y - 2), "USB");
+        return;
+    }
+#endif
+    app_ui_draw_battery(x, y, status);
 }
 
 /* 菜单状态区随标题滚动，清除长标题和反色光标时保留右侧滚动条。 */
@@ -452,6 +469,9 @@ static void ui_app_task(void *arg)
         app_sys_status_tick(now_ms);
         app_ui_update_load(now_ms);
         app_clock_tools_tick(now_ms);
+#if APP_AUDIO_EN
+        app_ui_audio_volume_sync();
+#endif
         wegui_loop_func();
 #if APP_USB_MSC_EN
         if (app_usb_reader_poll()) {

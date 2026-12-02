@@ -57,7 +57,7 @@ extern int16_t g_app_ui_audio_stereo;
 extern int16_t g_app_ui_audio_eq[AUDIO_EQ_BANDS];
 extern uint8_t g_app_ui_audio_mono;
 extern uint8_t g_app_ui_audio_swap;
-void app_ui_audio_volume_begin(void);
+void app_ui_audio_volume_sync(void);
 void app_ui_audio_volume_change(void);
 void app_ui_audio_volume_save(void);
 void app_ui_audio_stereo_begin(void);
@@ -78,6 +78,9 @@ void app_ui_audio_eq_save(void);
  *          电池位图为 16×8，USB 文本按 6×12 字体对齐到页面文本基线。
  */
 void app_ui_draw_power(int16_t x, int16_t y, const app_power_status_t *status);
+
+/** @brief 绘制电池外框，内部用电量、外供闪电或未知标记表示状态。 */
+void app_ui_draw_battery(int16_t x, int16_t y, const app_power_status_t *status);
 
 /** @brief 在页面选项列表顶部绘制左右键提示和分隔线。 */
 void app_ui_draw_options_hint(void);

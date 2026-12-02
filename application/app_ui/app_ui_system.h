@@ -157,6 +157,7 @@ uint8_t app_sys_factory_reset_refresh(uint8_t frames, uint16_t time_count);
  * @retval  无
  */
 void app_sys_reboot(void);
+void app_sys_reboot_after_stop(void);
 
 /**
  * @brief   按刷新周期更新温度、电量与电压显示文本

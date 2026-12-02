@@ -137,6 +137,10 @@ int fs_vol_svc_status(const char *drive);
  */
 int fs_vol_svc_get_state(const char *drive, uint8_t *present, uint8_t *ready);
 
+/** @brief 同时查询是否还在等待首次挂载或自动重试。mount_pending 可为 NULL。 */
+int fs_vol_svc_get_state_ex(const char *drive, uint8_t *present, uint8_t *ready,
+                           uint8_t *mount_pending);
+
 /** @brief 非阻塞独占卷和文件系统，调用者须成对释放，期间不能访问文件。 */
 int fs_vol_svc_hold_idle(void);
 void fs_vol_svc_release_idle(void);

@@ -58,33 +58,40 @@ uint8_t g_app_storage_cdc_on = 1u;
 #if APP_USB_AUDIO_EN
 uint8_t g_app_storage_audio_on;
 
-void app_storage_set_audio_mode(void)
+static void storage_set_audio_mode(uint8_t desired)
 {
-    uint8_t desired = g_app_storage_audio_on;
     uint8_t actual = !desired;
     uint8_t chinese = wegui.setting.language == zh_CN;
     int ret;
 
-#if APP_UI_EN && APP_PLAYER_EN
-    if (desired && !app_player_ui_require_stopped()) {
-        g_app_storage_audio_on = 0u;
-        return;
-    }
-#endif
     ret = app_usb_audio_set(desired);
     if (ret == ERR_OK) actual = desired;
     (void)app_usb_audio_get(&actual);
     g_app_storage_audio_on = actual;
     if (ret == ERR_OK) return;
 
-#if APP_UI_EN && APP_PLAYER_EN
-    if (ret == ERR_BUSY && desired && !app_player_ui_require_stopped()) return;
-#endif
     LOG_W("USB audio set %u failed: %d", (unsigned)desired, ret);
     char *text = chinese ? "设置失败" : "Settings failed";
     if (ret == ERR_LOCKED) text = chinese ? "关USB读卡器" : "Turn off USB reader";
     if (ret == ERR_NOT_READY) text = chinese ? "USB未就绪" : "USB not ready";
     wegui_push_message_tip(0, text, 2000u);
+}
+
+void app_storage_enable_audio(void)
+{
+    storage_set_audio_mode(1u);
+}
+
+void app_storage_set_audio_mode(void)
+{
+#if APP_UI_EN && APP_PLAYER_EN
+    if (g_app_storage_audio_on) {
+        g_app_storage_audio_on = 0u;
+        app_player_ui_stop_then(APP_PLAYER_UI_STOP_FOR_USB_AUDIO);
+        return;
+    }
+#endif
+    storage_set_audio_mode(g_app_storage_audio_on);
 }
 
 #endif
@@ -101,21 +108,13 @@ void app_storage_set_cdc_mode(void)
     }
 }
 
-/* 读卡器请求由后台等待枚举；播放占用时只提示，不代用户停止。 */
-void app_storage_set_usb_mode(void)
-{
 #if APP_USB_MSC_EN
-    uint8_t desired = g_app_storage_usb_on ? 1u : 0u;
+/* 读卡器请求由后台等待枚举。 */
+static void storage_set_usb_mode(uint8_t desired)
+{
     uint8_t actual = 0u;
     int rc;
 
-#if APP_UI_EN && APP_PLAYER_EN
-    if (desired && !app_player_ui_require_stopped()) {
-        (void)app_usb_reader_get(&actual);
-        g_app_storage_usb_on = actual;
-        return;
-    }
-#endif
     rc = app_usb_reader_set(desired);
     actual = rc == ERR_OK ? desired : (desired ? 0u : 1u);
     (void)app_usb_reader_get(&actual);
@@ -135,6 +134,25 @@ void app_storage_set_usb_mode(void)
         }
     }
     s_tick_ms = os_svc_get_tick_ms() - 2000u;
+}
+
+void app_storage_enable_reader(void)
+{
+    storage_set_usb_mode(1u);
+}
+#endif
+
+void app_storage_set_usb_mode(void)
+{
+#if APP_USB_MSC_EN
+#if APP_UI_EN && APP_PLAYER_EN
+    if (g_app_storage_usb_on) {
+        g_app_storage_usb_on = 0u;
+        app_player_ui_stop_then(APP_PLAYER_UI_STOP_FOR_USB_READER);
+        return;
+    }
+#endif
+    storage_set_usb_mode(g_app_storage_usb_on);
 #else
     g_app_storage_usb_on = 0u;
     wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
