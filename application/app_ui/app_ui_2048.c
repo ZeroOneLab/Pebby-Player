@@ -493,7 +493,7 @@ static void game_2048_confirm(void)
         break;
     case GAME_2048_ACTIONS:
     case GAME_2048_RESULT:
-        if (s_2048->focus) wegui_enter_menu(&m_game_2048);
+        if (s_2048->focus) (void)wegui_mlist_Back_menu();
         else game_2048_restart();
         break;
     case GAME_2048_WIN:
@@ -514,7 +514,7 @@ void app_2048_ui_key(uint8_t key, Key_return_t event)
 
     if (event == key_return_none) return;
     if (!s_2048) {
-        if (key == 5u && event == start_long_press) wegui_enter_menu(&m_game_2048);
+        if (key == 5u && event == start_long_press) (void)wegui_mlist_Back_menu();
         return;
     }
     state = s_2048->state;

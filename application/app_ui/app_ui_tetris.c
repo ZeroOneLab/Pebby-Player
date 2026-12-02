@@ -823,7 +823,7 @@ static void tetris_confirm(void)
 {
     if (s_tetris->state == TETRIS_REVIEW) s_tetris->state = TETRIS_RESULT;
     else if (s_tetris->state == TETRIS_ACTIONS || s_tetris->state == TETRIS_RESULT) {
-        if (s_tetris->focus) wegui_enter_menu(&m_game_tetris);
+        if (s_tetris->focus) (void)wegui_mlist_Back_menu();
         else tetris_restart();
     }
     if (s_tetris) s_tetris->dirty = 1u;
@@ -843,7 +843,7 @@ void app_tetris_ui_key(uint8_t key, Key_return_t event)
 
     if (event == key_return_none || key < 1u || key > 5u) return;
     if (!s_tetris) {
-        if (key == 5u && event == start_long_press) wegui_enter_menu(&m_game_tetris);
+        if (key == 5u && event == start_long_press) (void)wegui_mlist_Back_menu();
         return;
     }
     state = s_tetris->state;

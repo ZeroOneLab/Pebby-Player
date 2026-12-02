@@ -542,7 +542,7 @@ static void snake_confirm(void)
 {
     if (s_snake->state == SNAKE_REVIEW) s_snake->state = SNAKE_RESULT;
     else if (s_snake->state == SNAKE_ACTIONS || s_snake->state == SNAKE_RESULT) {
-        if (s_snake->focus) wegui_enter_menu(&m_game_snake);
+        if (s_snake->focus) (void)wegui_mlist_Back_menu();
         else snake_restart();
     }
     if (s_snake) s_snake->dirty = 1u;
@@ -556,7 +556,7 @@ void app_snake_ui_key(uint8_t key, Key_return_t event)
 
     if (event == key_return_none) return;
     if (!s_snake) {
-        if (key == 5u && event == start_long_press) wegui_enter_menu(&m_game_snake);
+        if (key == 5u && event == start_long_press) (void)wegui_mlist_Back_menu();
         return;
     }
     state = s_snake->state;

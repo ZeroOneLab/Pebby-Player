@@ -515,7 +515,7 @@ static void sokoban_confirm(void)
         break;
     case SOKOBAN_ACTIONS:
     case SOKOBAN_WIN:
-        if (s_sokoban->focus == 2u) wegui_enter_menu(&m_game_sokoban);
+        if (s_sokoban->focus == 2u) (void)wegui_mlist_Back_menu();
         else if (!s_sokoban->focus) sokoban_start();
         else if (s_sokoban->state == SOKOBAN_WIN && s_sokoban->level + 1u < APP_SOKOBAN_LEVELS) {
             s_sokoban->level++;
@@ -561,7 +561,7 @@ void app_sokoban_ui_key(uint8_t key, Key_return_t event)
     if (!s_sokoban) {
         if (wegui.menu == &m_game_sokoban_levels) {
             if (key == 2u && event == start_short_press) wegui_mlist_Back_menu();
-        } else if (key == 5u && event == start_long_press) wegui_enter_menu(&m_game_sokoban);
+        } else if (key == 5u && event == start_long_press) (void)wegui_mlist_Back_menu();
         return;
     }
     if (s_sokoban->state == SOKOBAN_MENU_LEVEL_SELECT) {
@@ -574,7 +574,7 @@ void app_sokoban_ui_key(uint8_t key, Key_return_t event)
         else if (s_sokoban->state == SOKOBAN_ACTIONS) s_sokoban->state = SOKOBAN_PLAY;
         else if (s_sokoban->state == SOKOBAN_WIN) s_sokoban->state = SOKOBAN_REVIEW;
         else if (s_sokoban->state == SOKOBAN_REVIEW) s_sokoban->state = SOKOBAN_WIN;
-        else { wegui_enter_menu(&m_game_sokoban); return; }
+        else { (void)wegui_mlist_Back_menu(); return; }
         s_sokoban->dirty = 1u;
         wegui_wait_key_release();
         return;
