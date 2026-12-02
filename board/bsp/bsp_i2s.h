@@ -22,16 +22,20 @@
  */
 int bsp_i2s_init(uint8_t idx);
 
+/** @brief 指定采样率和位宽的 DMA 正在正常供数时返回 1。 */
+uint8_t bsp_i2s_play_is_running_at(uint8_t idx, uint32_t freq_hz, uint8_t bits);
+
 /**
- * @brief   配置采样率并启动播放（PLLI2S + I2SPR 由分频表精确写入）
+ * @brief   配置采样率并启动循环 DMA（空闲发送零帧）
  * @param   [in] idx:     逻辑通道号
  * @param   [in] freq_hz: 目标采样率（Hz），如 44100 / 48000
  * @param   [in] bits:    位宽（16 或 24）
  * @retval  ERR_OK          成功
  * @retval  ERR_PARAM       无效通道号 / 空洞 / 未初始化
  * @retval  ERR_NOT_SUPPORT 分频表未收录该采样率
- * @retval  ERR_TIMEOUT     PLLI2S 锁定超时
- * @note    采样率与位宽未变时复用已有时钟，不重启 PLL；变化时才先停流再重配。
+ * @retval  ERR_TIMEOUT     PLLI2S 锁定或 DMA 首次传输超时
+ * @retval  ERR_IO          初始化或启动 DMA 失败
+ * @note    采样率与位宽未变时复用正在运行的 DMA；变化时先停流再重配。
  */
 int bsp_i2s_play_begin(uint8_t idx, uint32_t freq_hz, uint8_t bits);
 
@@ -71,7 +75,8 @@ int bsp_i2s_play_wait_writable(uint8_t idx, uint8_t buffer_count, uint32_t timeo
  * @retval  ERR_PARAM    无效通道号
  * @retval  ERR_TIMEOUT  等待超时
  * @retval  ERR_IO       DMA 传输失败
- * @note    成功后不再读取此前提交的 PCM；超时或失败不能据此复用缓冲。
+ * @note    成功后此前提交的 PCM 全部输出，循环 DMA 继续发送零帧。
+ *          超时或失败不能据此复用缓冲。
  */
 int bsp_i2s_play_wait(uint8_t idx, uint32_t timeout_ms);
 

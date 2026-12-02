@@ -20,6 +20,7 @@
 #define AUDIO_DRAIN_TIMEOUT_MS  400u   /**< 覆盖 8kHz 下两块 PCM 的输出等待 */
 #define AUDIO_PAUSE_POLL_MS     10u    /**< 暂停期间控制轮询周期 */
 #define AUDIO_DEINIT_TIMEOUT_MS 2000u  /**< 任务退出等待上限 */
+#define AUDIO_RATE_SWITCH_WAIT_MS 300u /**< 跨采样率启播前后的零音量等待 */
 
 extern const audio_codec_ops_t mp3_codec_ops;
 extern const audio_codec_ops_t wav_codec_ops;
@@ -126,7 +127,9 @@ static int reject_playback(audio_reject_reason_t reason, uint32_t value)
 
 /* 准备数据源、元数据、解码上下文与输出设备；各阶段均允许取消 */
 static int prepare_playback(const audio_play_config_t *cfg,
-                            const audio_codec_ops_t **codec, void **ctx)
+                            const audio_codec_ops_t **codec, void **ctx,
+                            uint32_t *last_sample_rate,
+                            uint8_t *restore_volume)
 {
     audio_meta_t info = {0};
     audio_dev_config_t acfg;
@@ -176,11 +179,28 @@ static int prepare_playback(const audio_play_config_t *cfg,
     rc = audio_dev_config(cfg->dev, &acfg);
     if (rc == ERR_NOT_SUPPORT) return reject_playback(AUDIO_REJECT_RATE, info.sample_rate);
     if (rc != ERR_OK) return rc;
-    rc = audio_dev_set_volume(cfg->dev, s_volume);
+    const uint8_t rate_changed = *last_sample_rate != 0u &&
+                                 *last_sample_rate != info.sample_rate;
+    *restore_volume = rate_changed;
+    rc = audio_dev_set_volume(cfg->dev, rate_changed ? 0u : s_volume);
     if (rc != ERR_OK) return rc;
     audio_svc_apply_output_effects(cfg->dev, 1u);
+    if (rate_changed) {
+        os_svc_task_delay(AUDIO_RATE_SWITCH_WAIT_MS);
+        if (s_state == AUDIO_STATE_STOPPING) return ERR_AGAIN;
+    }
     rc = audio_dev_enable(cfg->dev, 1u);
     if (rc != ERR_OK) return rc;
+    *last_sample_rate = info.sample_rate;
+
+    if (rate_changed) {
+        /* 新时钟下 DMA 继续送零帧，恢复音量后才开始解码和提交 PCM。 */
+        os_svc_task_delay(AUDIO_RATE_SWITCH_WAIT_MS);
+        if (s_state == AUDIO_STATE_STOPPING) return ERR_AGAIN;
+        rc = audio_dev_set_volume(cfg->dev, s_volume);
+        if (rc != ERR_OK) return rc;
+        *restore_volume = 0u;
+    }
 
     os_svc_enter_critical();
     if (s_state == AUDIO_STATE_PREPARING) s_state = AUDIO_STATE_PLAYING;
@@ -306,18 +326,27 @@ static void decode_task(void *arg)
     audio_event_t event;
     void *ctx;
     int rc, end_rc;
+    uint32_t last_sample_rate = 0u;
 
     UNUSED(arg);
+    cfg.dev = NULL;
     for (;;) {
         os_svc_semaphore_take(s_play_sem, OS_WAIT_FOREVER);
         if (s_shutdown && s_state == AUDIO_STATE_IDLE) break;
+        if (cfg.dev != s_cfg.dev) last_sample_rate = 0u;
         cfg = s_cfg;
         codec = NULL;
         ctx = NULL;
-        rc = prepare_playback(&cfg, &codec, &ctx);
+        uint8_t restore_volume = 0u;
+        rc = prepare_playback(&cfg, &codec, &ctx, &last_sample_rate, &restore_volume);
         if (rc == ERR_OK) rc = play_frames(&cfg, codec, ctx);
         audio_spectrum_reset();
         end_rc = audio_dev_enable(cfg.dev, 0u);
+        if (restore_volume) {
+            /* 取消或失败时先停流，再在静音状态下恢复用户音量。 */
+            int volume_rc = audio_dev_set_volume(cfg.dev, s_volume);
+            if (end_rc == ERR_OK) end_rc = volume_rc;
+        }
         if (ctx) codec->deinit(ctx);
         if (cfg.cleanup) cfg.cleanup(cfg.user_data);
         os_svc_enter_critical();

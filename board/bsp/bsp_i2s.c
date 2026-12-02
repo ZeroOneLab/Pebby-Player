@@ -14,6 +14,8 @@
 
 #include "bsp_i2s.h"
 
+#include <string.h>
+
 #define LOG_TAG "bsp_i2s"
 #include "log_svc.h"
 
@@ -25,8 +27,13 @@
 
 #include "stm32f4xx_hal.h"
 
-/* DMA 完成时要立即接续下一块，优先于 USB（6），且须允许调用 FreeRTOS ISR API。 */
+/* DMA 半块回调优先于 USB（6），且须允许调用 FreeRTOS ISR API。 */
 #define BSP_I2S_DMA_IRQ_PRIORITY  5u
+#define BSP_I2S_DMA_HALF_WORDS    256u
+#define BSP_I2S_DMA_WORDS         (2u * BSP_I2S_DMA_HALF_WORDS)
+#define BSP_I2S_DMA_HALF_BYTES    (BSP_I2S_DMA_HALF_WORDS * sizeof(uint16_t))
+#define BSP_I2S_DMA_REFILL_GUARD  32u  /**< 离 DMA 切回目标半区过近时跳过本次填充 */
+#define BSP_I2S_DMA_START_MS      5u
 
 /* ================================================================
  *  通道配置表（逻辑通道 → 硬件 I2S / 引脚 / DMA 流）
@@ -56,8 +63,9 @@ typedef struct {
     uint8_t               sd_af;    /**< SDIN/SD 复用功能号              */
     /* ── 运行时状态（信号量与 ISR 共享，声明 volatile） ── */
     os_semaphore_handle_t volatile dma_done;    /**< DMA 传输完成信号量   */
-    const uint8_t * volatile queue_pcm[2];      /**< FIFO：当前 DMA 与下一块；由完成 ISR 释放 */
-    volatile uint32_t     queue_len[2];         /**< 每块 PCM 的字节数 */
+    uint16_t              *dma_pcm;             /**< 循环 DMA 的两个固定半区 */
+    const uint8_t * volatile queue_pcm[2];      /**< 等待复制进 DMA 的 PCM */
+    volatile uint32_t     queue_len[2];         /**< 各块尚未复制的字节数 */
     volatile uint8_t      queue_count;
     volatile uint8_t      queue_head;
     volatile int          queue_error;
@@ -68,7 +76,8 @@ typedef struct {
     /* ── 时钟状态：采样率/位宽未变时复用，避免重启 PLL ── */
     uint32_t              run_rate;             /**< 当前音频率（Hz）     */
     uint8_t               run_bits;             /**< 当前位宽             */
-    uint8_t               running;              /**< 时钟已在运行         */
+    volatile uint8_t      running;              /**< 循环 DMA 正在供数 */
+    volatile uint8_t      pcm_halves;           /**< 含待播 PCM 的 DMA 半区位图 */
 } i2s_ch_t;
 
 static i2s_ch_t s_ch[] = {
@@ -190,10 +199,11 @@ static uint8_t bsp_i2s_index_of(I2S_HandleTypeDef *hdl)
     return (uint8_t)I2S_CH_MAX;
 }
 
-/* 先撤下待接续的 PCM，再停硬件，避免完成 ISR 重新启动下一块。 */
+/* 先禁止回调读队列；硬件只引用常驻 DMA 缓冲。 */
 static void bsp_i2s_queue_reset(i2s_ch_t *ch)
 {
     os_svc_enter_critical();
+    ch->running = 0u;
     ch->queue_count = 0u;
     ch->queue_head = 0u;
     ch->queue_pcm[0] = NULL;
@@ -203,9 +213,23 @@ static void bsp_i2s_queue_reset(i2s_ch_t *ch)
     ch->queue_gaps = 0u;
     ch->queue_max_gap_ms = 0u;
     ch->queue_completed = 0u;
+    ch->pcm_halves = 0u;
     os_svc_exit_critical();
     if (ch->dma_done)
         (void)os_svc_semaphore_take(ch->dma_done, OS_NO_WAIT);
+}
+
+static int bsp_i2s_stop_transfer(i2s_ch_t *ch)
+{
+    bsp_i2s_queue_reset(ch);
+    if (!ch->hdl.Instance) return ERR_OK;
+    if (ch->hdma.State == HAL_DMA_STATE_BUSY) (void)HAL_I2S_DMAStop(&ch->hdl);
+    CLEAR_BIT(ch->spi->CR2, SPI_CR2_TXDMAEN);
+    __HAL_I2S_DISABLE(&ch->hdl);
+    if (ch->dma->CR & DMA_SxCR_EN) return ERR_IO;
+    if (ch->hdma.State != HAL_DMA_STATE_READY && HAL_DMA_Init(&ch->hdma) != HAL_OK)
+        return ERR_IO;
+    return ERR_OK;
 }
 
 /* ================================================================
@@ -227,7 +251,7 @@ int bsp_i2s_init(uint8_t idx)
     __HAL_RCC_DMA1_CLK_ENABLE();
     bsp_i2s_periph_clock_enable(ch->spi);
 
-    /* ── DMA：内存→外设、半字对齐、单次传输（每次播放重新启动） ── */
+    /* ── DMA：内存→外设、半字对齐，循环发送两个半区 ── */
     ch->hdma.Instance                 = ch->dma;
     ch->hdma.Init.Channel             = ch->dma_ch;
     ch->hdma.Init.Direction           = DMA_MEMORY_TO_PERIPH;
@@ -235,7 +259,7 @@ int bsp_i2s_init(uint8_t idx)
     ch->hdma.Init.MemInc              = DMA_MINC_ENABLE;
     ch->hdma.Init.PeriphDataAlignment = DMA_PDATAALIGN_HALFWORD;
     ch->hdma.Init.MemDataAlignment    = DMA_MDATAALIGN_HALFWORD;
-    ch->hdma.Init.Mode                = DMA_NORMAL;
+    ch->hdma.Init.Mode                = DMA_CIRCULAR;
     ch->hdma.Init.Priority            = DMA_PRIORITY_HIGH;
     ch->hdma.Init.FIFOMode            = DMA_FIFOMODE_DISABLE;
     if (HAL_DMA_Init(&ch->hdma) != HAL_OK) {
@@ -257,8 +281,13 @@ int bsp_i2s_init(uint8_t idx)
             return ERR_NO_MEM;
         }
     }
+    if (!ch->dma_pcm) {
+        ch->dma_pcm = os_svc_malloc(BSP_I2S_DMA_WORDS * sizeof(*ch->dma_pcm));
+        if (!ch->dma_pcm) return ERR_NO_MEM;
+    }
 
     /* 未启动播放前 I2S 外设保持关闭，避免无数据时输出杂波 */
+    ch->hdl.Instance = ch->spi;
     __HAL_I2S_DISABLE(&ch->hdl);
     ch->running = 0u;
 
@@ -266,16 +295,24 @@ int bsp_i2s_init(uint8_t idx)
     return ERR_OK;
 }
 
-/* 配置采样率并启动播放（PLLI2S + I2SPR 由分频表精确写入） */
+uint8_t bsp_i2s_play_is_running_at(uint8_t idx, uint32_t freq_hz, uint8_t bits)
+{
+    if (idx >= I2S_CH_MAX) return 0u;
+    const i2s_ch_t *ch = &s_ch[idx];
+    return ch->running && ch->queue_error == ERR_OK &&
+           ch->run_rate == freq_hz && ch->run_bits == bits;
+}
+
+/* 配置采样率并启动循环 DMA，已有同配置输出时直接复用。 */
 int bsp_i2s_play_begin(uint8_t idx, uint32_t freq_hz, uint8_t bits)
 {
     if (idx >= I2S_CH_MAX || s_ch[idx].spi == NULL) return ERR_PARAM;
-    if (!s_ch[idx].dma_done) return ERR_PARAM;
+    if (!s_ch[idx].dma_done || !s_ch[idx].dma_pcm) return ERR_PARAM;
 
     i2s_ch_t *ch = &s_ch[idx];
 
     /* 采样率与位宽都没变时直接复用：重启 PLL 会让 codec 短暂失去 MCLK。 */
-    if (ch->running && ch->run_rate == freq_hz && ch->run_bits == bits) return ERR_OK;
+    if (bsp_i2s_play_is_running_at(idx, freq_hz, bits)) return ERR_OK;
 
     /* 查表：按目标采样率精确匹配 */
     const i2s_clk_cfg_t *cfg = NULL;
@@ -287,15 +324,12 @@ int bsp_i2s_play_begin(uint8_t idx, uint32_t freq_hz, uint8_t bits)
     }
     if (!cfg) return ERR_NOT_SUPPORT;
 
-    /* 重配期间视为未运行，失败后下次调用会重新配置。 */
-    ch->running = 0u;
-
     /* 停流后再改时钟（I2S 使能中写 I2SPR 无效） */
-    bsp_i2s_queue_reset(ch);
-    HAL_I2S_DMAStop(&ch->hdl);
+    int ret = bsp_i2s_stop_transfer(ch);
+    if (ret != ERR_OK) return ret;
 
     /* ── PLLI2S：I2SxCLK = VCO_in × PLLI2SN / PLLI2SR ── */
-    int ret = bsp_i2s_pll_config(cfg->plli2sn, cfg->plli2sr);
+    ret = bsp_i2s_pll_config(cfg->plli2sn, cfg->plli2sr);
     if (ret != ERR_OK) return ret;
 
     /* ── I2S 外设基础配置（HAL 负责 CR1/CR2/I2SCFGR 通用位） ── */
@@ -327,27 +361,47 @@ int bsp_i2s_play_begin(uint8_t idx, uint32_t freq_hz, uint8_t bits)
     gpio.Pin = ch->ck_pin;  gpio.Alternate = ch->ck_af;  HAL_GPIO_Init(ch->ck_port,  &gpio);
     gpio.Pin = ch->sd_pin;  gpio.Alternate = ch->sd_af;  HAL_GPIO_Init(ch->sd_port,  &gpio);
 
-    __HAL_I2S_ENABLE(&ch->hdl);
+    /* 先送零帧。HT/TC 在流启动时启用，整个循环 DMA 生命周期内保持启用。 */
+    memset(ch->dma_pcm, 0, BSP_I2S_DMA_WORDS * sizeof(*ch->dma_pcm));
+    const uint16_t samples = bits > 16u ? BSP_I2S_DMA_WORDS / 2u : BSP_I2S_DMA_WORDS;
+    os_svc_enter_critical();
+    if (HAL_I2S_Transmit_DMA(&ch->hdl, ch->dma_pcm, samples) != HAL_OK) {
+        os_svc_exit_critical();
+        return ERR_IO;
+    }
     ch->run_rate = freq_hz;
     ch->run_bits = bits;
     ch->running  = 1u;
+    os_svc_exit_critical();
+    /* DMA 计数开始下降后，调用方才可以同步 DAC。 */
+    const uint32_t start = os_svc_get_tick_ms();
+    while (__HAL_DMA_GET_COUNTER(&ch->hdma) == BSP_I2S_DMA_WORDS && ch->queue_error == ERR_OK) {
+        if (os_svc_get_tick_ms() - start >= BSP_I2S_DMA_START_MS) {
+            (void)bsp_i2s_stop_transfer(ch);
+            return ERR_TIMEOUT;
+        }
+    }
+    if (ch->queue_error != ERR_OK) {
+        (void)bsp_i2s_stop_transfer(ch);
+        return ERR_IO;
+    }
     return ERR_OK;
 }
 
 /* 状态在短临界区读取，阻塞期间允许 DMA ISR 推进 FIFO。 */
-static int bsp_i2s_queue_wait(i2s_ch_t *ch, uint8_t limit, uint32_t timeout_ms)
+static int bsp_i2s_queue_wait(i2s_ch_t *ch, uint8_t limit, uint8_t drain, uint32_t timeout_ms)
 {
     uint32_t start = os_svc_get_tick_ms();
     for (;;) {
         uint32_t elapsed;
         int rc;
-        uint8_t count;
+        uint8_t ready;
         os_svc_enter_critical();
         rc = ch->queue_error;
-        count = ch->queue_count;
+        ready = ch->queue_count <= limit && (!drain || !ch->pcm_halves);
         os_svc_exit_critical();
         if (rc != ERR_OK) return rc;
-        if (count <= limit) return ERR_OK;
+        if (ready) return ERR_OK;
         elapsed = os_svc_get_tick_ms() - start;
         if (elapsed >= timeout_ms) return ERR_TIMEOUT;
         rc = os_svc_semaphore_take(ch->dma_done, timeout_ms - elapsed);
@@ -360,10 +414,10 @@ int bsp_i2s_play_wait_writable(uint8_t idx, uint8_t buffer_count, uint32_t timeo
 {
     if (idx >= I2S_CH_MAX || !s_ch[idx].dma_done ||
         buffer_count < 1u || buffer_count > ARRAY_SIZE(s_ch[idx].queue_pcm)) return ERR_PARAM;
-    return bsp_i2s_queue_wait(&s_ch[idx], buffer_count - 1u, timeout_ms);
+    return bsp_i2s_queue_wait(&s_ch[idx], buffer_count - 1u, 0u, timeout_ms);
 }
 
-/* 队列非空时由完成 ISR 接续，空队列的首块立即启动。 */
+/* 交给已启用的半传输或完成回调，保持 DMA 和 I2S 连续运行。 */
 int bsp_i2s_play_write(uint8_t idx, const uint8_t *pcm, uint32_t len)
 {
     i2s_ch_t *ch;
@@ -375,22 +429,17 @@ int bsp_i2s_play_write(uint8_t idx, const uint8_t *pcm, uint32_t len)
     ch = &s_ch[idx];
     os_svc_enter_critical();
     if (ch->queue_error != ERR_OK) rc = ch->queue_error;
+    else if (!ch->running) rc = ERR_NOT_READY;
     else if (ch->queue_count == ARRAY_SIZE(ch->queue_pcm)) rc = ERR_BUSY;
     else {
         slot = (ch->queue_head + ch->queue_count) & 1u;
         ch->queue_pcm[slot] = pcm;
         ch->queue_len[slot] = len;
         ch->queue_count++;
-        if (ch->queue_count == 1u) {
-            if (ch->queue_completed) {
-                uint32_t gap = os_svc_get_tick_ms() - ch->queue_empty_ms;
-                ch->queue_gaps++;
-                if (gap > ch->queue_max_gap_ms) ch->queue_max_gap_ms = gap;
-            }
-            if (HAL_I2S_Transmit_DMA(&ch->hdl, (uint16_t *)pcm,
-                                     (uint16_t)(len / 2u)) != HAL_OK) {
-                ch->queue_error = rc = ERR_IO;
-            }
+        if (ch->queue_count == 1u && !ch->pcm_halves && ch->queue_completed) {
+            uint32_t gap = os_svc_get_tick_ms() - ch->queue_empty_ms;
+            ch->queue_gaps++;
+            if (gap > ch->queue_max_gap_ms) ch->queue_max_gap_ms = gap;
         }
     }
     os_svc_exit_critical();
@@ -404,7 +453,7 @@ int bsp_i2s_play_wait(uint8_t idx, uint32_t timeout_ms)
 
     if (idx >= I2S_CH_MAX || s_ch[idx].spi == NULL) return ERR_PARAM;
     ch = &s_ch[idx];
-    int rc = bsp_i2s_queue_wait(ch, 0u, timeout_ms);
+    int rc = bsp_i2s_queue_wait(ch, 0u, 1u, timeout_ms);
     if (rc != ERR_OK) return rc;
     /* player_perf 可继续读取本段累计的断流次数和最长间隔。 */
     os_svc_enter_critical();
@@ -419,11 +468,9 @@ int bsp_i2s_play_end(uint8_t idx)
 {
     if (idx >= I2S_CH_MAX || s_ch[idx].spi == NULL) return ERR_PARAM;
 
-    bsp_i2s_queue_reset(&s_ch[idx]);
-    HAL_I2S_DMAStop(&s_ch[idx].hdl);
-    __HAL_I2S_DISABLE(&s_ch[idx].hdl);
-    s_ch[idx].running = 0u;
-    return bsp_i2s_pll_disable();
+    int rc = bsp_i2s_stop_transfer(&s_ch[idx]);
+    int pll_rc = bsp_i2s_pll_disable();
+    return rc == ERR_OK ? pll_rc : rc;
 }
 
 /* 临界区内读取并清零与 DMA 回调共享的统计。 */
@@ -437,7 +484,8 @@ int bsp_i2s_play_gaps(uint8_t idx, uint32_t *count, uint32_t *max_ms, uint8_t re
         s_ch[idx].queue_gaps = 0u;
         s_ch[idx].queue_max_gap_ms = 0u;
         /* 正在等待下一块时，只统计清零之后的队列空闲时间。 */
-        if (!s_ch[idx].queue_count) s_ch[idx].queue_empty_ms = os_svc_get_tick_ms();
+        if (!s_ch[idx].queue_count && !s_ch[idx].pcm_halves)
+            s_ch[idx].queue_empty_ms = os_svc_get_tick_ms();
     }
     os_svc_exit_critical();
     return ERR_OK;
@@ -447,36 +495,69 @@ int bsp_i2s_play_gaps(uint8_t idx, uint32_t *count, uint32_t *max_ms, uint8_t re
  *  中断处理（中断入口按项目惯例定义在 bsp 模块内）
  * ================================================================ */
 
-/* DMA 传输完成回调：按句柄反查通道后释放信号量（ISR 上下文） */
-void HAL_I2S_TxCpltCallback(I2S_HandleTypeDef *hi2s)
+/* DMA 正在播放另一个半区。可拼接相邻解码块，缺少的数据补零。 */
+static void bsp_i2s_refill(I2S_HandleTypeDef *hi2s, uint8_t half)
 {
-    uint8_t idx = bsp_i2s_index_of(hi2s);
+    const uint8_t idx = bsp_i2s_index_of(hi2s);
+    if (idx >= I2S_CH_MAX) return;
 
-    if (idx < I2S_CH_MAX && s_ch[idx].dma_done) {
-        i2s_ch_t *ch = &s_ch[idx];
-        if (ch->queue_count) {
-            ch->queue_pcm[ch->queue_head] = NULL;
+    i2s_ch_t *ch = &s_ch[idx];
+    if (!ch->running || ch->queue_error != ERR_OK || (!ch->queue_count && !ch->pcm_halves)) return;
+
+    const uint32_t remaining = __HAL_DMA_GET_COUNTER(&ch->hdma);
+    /* 若中断延后，禁止改写 DMA 已经在读或即将读的半区。 */
+    if ((half == 0u && (remaining > BSP_I2S_DMA_HALF_WORDS || remaining < BSP_I2S_DMA_REFILL_GUARD)) ||
+        (half == 1u && remaining < BSP_I2S_DMA_HALF_WORDS + BSP_I2S_DMA_REFILL_GUARD)) return;
+
+    uint8_t *out = (uint8_t *)(ch->dma_pcm + half * BSP_I2S_DMA_HALF_WORDS);
+    const uint8_t mask = (uint8_t)(1u << half);
+    const uint8_t had_pcm = ch->pcm_halves & mask;
+    const uint8_t queued = ch->queue_count;
+    uint32_t copied = 0u;
+    ch->pcm_halves &= (uint8_t)~mask;
+
+    while (copied < BSP_I2S_DMA_HALF_BYTES && ch->queue_count) {
+        uint8_t head = ch->queue_head;
+        uint32_t size = BSP_I2S_DMA_HALF_BYTES - copied;
+        if (size > ch->queue_len[head]) size = ch->queue_len[head];
+        memcpy(out + copied, ch->queue_pcm[head], size);
+        copied += size;
+        ch->queue_len[head] -= size;
+        if (ch->queue_len[head]) {
+            ch->queue_pcm[head] += size;
+        } else {
+            ch->queue_pcm[head] = NULL;
             ch->queue_head ^= 1u;
             ch->queue_count--;
             ch->queue_completed++;
-            if (ch->queue_count) {
-                uint8_t head = ch->queue_head;
-                /* HAL 在调用本回调前已置 READY，可直接在 ISR 接续下一块。 */
-                if (HAL_I2S_Transmit_DMA(&ch->hdl, (uint16_t *)ch->queue_pcm[head],
-                        (uint16_t)(ch->queue_len[head] / 2u)) != HAL_OK)
-                    ch->queue_error = ERR_IO;
-            } else {
-                ch->queue_empty_ms = os_svc_get_tick_ms();
-            }
         }
-        (void)os_svc_semaphore_give_isr(s_ch[idx].dma_done);
     }
+    if (copied) ch->pcm_halves |= mask;
+    if ((copied || had_pcm) && copied < BSP_I2S_DMA_HALF_BYTES)
+        memset(out + copied, 0, BSP_I2S_DMA_HALF_BYTES - copied);
+
+    if (!ch->queue_count && !ch->pcm_halves) {
+        ch->queue_empty_ms = os_svc_get_tick_ms();
+        (void)os_svc_semaphore_give_isr(ch->dma_done);
+    } else if (ch->queue_count != queued) {
+        (void)os_svc_semaphore_give_isr(ch->dma_done);
+    }
+}
+
+void HAL_I2S_TxHalfCpltCallback(I2S_HandleTypeDef *hi2s)
+{
+    bsp_i2s_refill(hi2s, 0u);
+}
+
+void HAL_I2S_TxCpltCallback(I2S_HandleTypeDef *hi2s)
+{
+    bsp_i2s_refill(hi2s, 1u);
 }
 
 void HAL_I2S_ErrorCallback(I2S_HandleTypeDef *hi2s)
 {
     uint8_t idx = bsp_i2s_index_of(hi2s);
-    if (idx < I2S_CH_MAX && s_ch[idx].queue_count) {
+    if (idx < I2S_CH_MAX && s_ch[idx].running) {
         s_ch[idx].queue_error = ERR_IO;
         (void)os_svc_semaphore_give_isr(s_ch[idx].dma_done);
     }
