@@ -19,7 +19,8 @@ typedef enum {
 
 typedef struct {
     app_power_supply_t supply; /**< 当前供电来源 */
-    uint8_t percent;           /**< 电池估算值 0~100，拔线重估期间为未就绪 */
+    uint8_t percent;           /**< 界面显示值 0~100，重新估算期间为未就绪 */
+    uint8_t estimated_percent; /**< 限速前的滤波估值 0~100，供低电量判断 */
     uint8_t low_voltage;       /**< 电池电压低于放电曲线下限，0=否，1=是 */
     uint16_t voltage_mv;       /**< 最近有效 SYS 采样还原值，mV，未做电量估算的 IIR 滤波 */
     uint8_t rechecking;        /**< 已切回电池供电，等待拔线后的电量重估 */

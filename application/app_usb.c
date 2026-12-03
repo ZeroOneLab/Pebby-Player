@@ -218,6 +218,18 @@ int app_usb_audio_get(uint8_t *enabled)
     os_svc_mutex_unlock(s_usb_lock);
     return ERR_OK;
 }
+
+uint8_t app_usb_audio_is_ready(void)
+{
+    uint8_t ready;
+
+    os_svc_enter_critical();
+    ready = s_usb_audio_requested && s_usb_started &&
+            usb_device_mode() == USB_DEVICE_MODE_AUDIO &&
+            usb_device_host_configured() == ERR_OK;
+    os_svc_exit_critical();
+    return ready;
+}
 #endif
 
 #if APP_USB_MSC_EN

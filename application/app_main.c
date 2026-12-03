@@ -444,11 +444,13 @@ static void app_main_task(void *arg)
             if (ret != ERR_OK)
                 LOG_W("[POWER] voltage unavailable: %d", ret);
             else if (power.supply == APP_POWER_SUPPLY_EXTERNAL)
-                LOG_I("[POWER] external");
-            else if (power.rechecking)
+                LOG_I("[POWER] external, SYS=%u mV", (unsigned)power.voltage_mv);
+            else if (power.percent == APP_POWER_PERCENT_UNAVAILABLE)
                 LOG_I("[POWER] battery recheck, SYS=%u mV", (unsigned)power.voltage_mv);
             else
-                LOG_I("[POWER] battery=%u%%%s", (unsigned)power.percent,
+                LOG_I("[POWER] battery=%u%% estimated=%u%% SYS=%u mV%s",
+                      (unsigned)power.percent, (unsigned)power.estimated_percent,
+                      (unsigned)power.voltage_mv,
                       power.low_voltage ? " (below discharge limit)" : "");
         }
 #endif

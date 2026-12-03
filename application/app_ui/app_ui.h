@@ -68,17 +68,6 @@ void app_ui_audio_eq_begin(void);
 void app_ui_audio_eq_edit_begin(void);
 void app_ui_audio_eq_save(void);
 
-/**
- * @brief   绘制右上角电源状态（电池 / USB / 问号）
- * @param   [in] x:       电池位图左上角 x
- * @param   [in] y:       电池位图左上角 y（与 12px 文本垂直居中时取 2）
- * @param   [in] status:  有效电源快照，NULL 表示查询失败或未知
- * @retval  无
- * @note    电池电量为 0~100，0% 不填充；外供显示 USB。
- *          电池位图为 16×8，USB 文本按 6×12 字体对齐到页面文本基线。
- */
-void app_ui_draw_power(int16_t x, int16_t y, const app_power_status_t *status);
-
 /** @brief 绘制电池外框，内部用电量、外供闪电或未知标记表示状态。 */
 void app_ui_draw_battery(int16_t x, int16_t y, const app_power_status_t *status);
 

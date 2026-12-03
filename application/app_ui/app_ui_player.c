@@ -2191,8 +2191,8 @@ uint8_t app_player_ui_play_refresh(uint8_t frames, uint16_t time_count)
         strcpy(text, "--:--");
     lcd_draw_utf8_string(78, 0, text);
 #if APP_POWER_EN
-    app_ui_draw_power(APP_UI_POWER_X, APP_UI_POWER_Y,
-                      s_power_result == ERR_OK ? &s_power : NULL);
+    app_ui_draw_battery(APP_UI_POWER_X, APP_UI_POWER_Y,
+                        s_power_result == ERR_OK ? &s_power : NULL);
 #endif
     if (s_view.display_flags & APP_PLAYER_DISPLAY_SPECTRUM) {
         uint8_t tall = (s_view.display_flags & APP_PLAYER_DISPLAY_INLINE) &&

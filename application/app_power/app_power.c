@@ -20,6 +20,7 @@
 #define APP_POWER_EXTERNAL_HYSTERESIS_MV  50u   /**< 外供退出迟滞电压 */
 #define APP_POWER_VOLTAGE_MAX_V           6.0f  /**< SYS 采样有效电压上限 */
 #define APP_POWER_LOW_MV                  3000u /**< 放电曲线下限 */
+#define APP_POWER_DROP_SAMPLES              3u  /**< 连续低于显示值的采样次数 */
 #define APP_POWER_RECHECK_SAMPLES           3u  /**< 拔线后的稳定窗口 */
 #define APP_POWER_RECHECK_SPREAD_MV        25u
 #define APP_POWER_FAST_READ_MS            250u
@@ -32,6 +33,7 @@ static uint16_t s_recheck_mv[APP_POWER_RECHECK_SAMPLES];
 static uint8_t s_recheck_count;
 static uint8_t s_rechecking;
 static uint8_t s_fast_reads_left;
+static uint8_t s_drop_samples;
 static app_power_status_t s_status;
 static int s_status_result = ERR_NOT_READY;
 
@@ -111,7 +113,8 @@ int app_power_init(sensor_dev_base_t *sensor)
 {
     const app_power_status_t initial = {
         .supply = APP_POWER_SUPPLY_BATTERY,
-        .percent = APP_POWER_PERCENT_UNAVAILABLE
+        .percent = APP_POWER_PERCENT_UNAVAILABLE,
+        .estimated_percent = APP_POWER_PERCENT_UNAVAILABLE
     };
 
     if (!sensor) return ERR_PARAM;
@@ -120,6 +123,7 @@ int app_power_init(sensor_dev_base_t *sensor)
     s_recheck_count = 0u;
     s_rechecking = 0u;
     s_fast_reads_left = 0u;
+    s_drop_samples = 0u;
     power_publish(ERR_NOT_READY, &initial);
     return ERR_OK;
 }
@@ -129,7 +133,8 @@ int app_power_update(void)
 {
     app_power_status_t status = {
         .supply = APP_POWER_SUPPLY_BATTERY,
-        .percent = APP_POWER_PERCENT_UNAVAILABLE
+        .percent = APP_POWER_PERCENT_UNAVAILABLE,
+        .estimated_percent = APP_POWER_PERCENT_UNAVAILABLE
     };
     float voltage;
     uint32_t now, mv;
@@ -154,6 +159,7 @@ int app_power_update(void)
     if (rc == ERR_BUSY) return rc;
     if (rc != ERR_OK || !(voltage > 0.0f && voltage <= APP_POWER_VOLTAGE_MAX_V)) {
         s_filtered_mv = 0u;
+        s_drop_samples = 0u;
         rc = rc != ERR_OK ? rc : ERR_RANGE;
         if (!was_external && !s_rechecking) power_publish(rc, NULL);
         return rc;
@@ -166,6 +172,7 @@ int app_power_update(void)
                               mv >= APP_POWER_EXTERNAL_MV;
     if (external != was_external) {
         s_filtered_mv = 0u;
+        s_drop_samples = 0u;
         s_recheck_count = 0u;
         s_rechecking = !external;
         s_fast_reads_left = s_rechecking ? APP_POWER_FAST_READ_LIMIT : 0u;
@@ -173,18 +180,26 @@ int app_power_update(void)
     }
     if (external) {
         status.supply = APP_POWER_SUPPLY_EXTERNAL;
-        status.percent = 0u;
     } else {
         status.low_voltage = mv < APP_POWER_LOW_MV;
         if (status.low_voltage && !s_status.low_voltage)
             LOG_W("SYS voltage low: %lu mV", (unsigned long)mv);
 
         if (!s_rechecking || power_recheck_sample((uint16_t)mv, &mv)) {
-            if (mv < APP_POWER_LOW_MV) s_filtered_mv = 0u;
-            else s_filtered_mv = (uint16_t)(s_filtered_mv ? (s_filtered_mv * 3u + mv + 2u) / 4u : mv);
-            status.percent = power_percent(s_filtered_mv);
-            s_rechecking = 0u;
-            s_fast_reads_left = 0u;
+            s_filtered_mv = (uint16_t)(s_filtered_mv ? (s_filtered_mv * 3u + mv + 2u) / 4u : mv);
+            status.estimated_percent = power_percent(s_filtered_mv);
+            status.percent = s_status.percent;
+            if (status.percent == APP_POWER_PERCENT_UNAVAILABLE) {
+                status.percent = status.estimated_percent;
+                s_rechecking = 0u;
+                s_fast_reads_left = 0u;
+            } else if (status.estimated_percent < status.percent &&
+                       power_percent(mv) < status.percent) {
+                if (s_drop_samples < APP_POWER_DROP_SAMPLES) s_drop_samples++;
+                if (s_drop_samples >= APP_POWER_DROP_SAMPLES) status.percent--;
+            } else {
+                s_drop_samples = 0u;
+            }
         }
     }
     status.rechecking = s_rechecking;

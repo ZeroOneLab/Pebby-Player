@@ -343,19 +343,6 @@ void app_ui_draw_battery(int16_t x, int16_t y, const app_power_status_t *status)
 #endif
 }
 
-/* 紧凑状态区在外供时仅绘制 USB 文本。 */
-void app_ui_draw_power(int16_t x, int16_t y, const app_power_status_t *status)
-{
-#if APP_POWER_EN
-    if (app_ui_power_shows_external(status)) {
-        lcd_set_driver_mode(write_1);
-        lcd_draw_utf8_string((int16_t)(x - 2), (int16_t)(y - 2), "USB");
-        return;
-    }
-#endif
-    app_ui_draw_battery(x, y, status);
-}
-
 /* 菜单状态区随标题滚动，清除长标题和反色光标时保留右侧滚动条。 */
 static void app_ui_draw_menu_status(int16_t y)
 {
@@ -379,8 +366,8 @@ static void app_ui_draw_menu_status(int16_t y)
     app_power_status_t power;
     int rc = app_power_get_status(&power);
 
-    app_ui_draw_power(APP_UI_POWER_X - right_margin, (int16_t)(y + APP_UI_POWER_Y),
-                      rc == ERR_OK ? &power : NULL);
+    app_ui_draw_battery(APP_UI_POWER_X - right_margin, (int16_t)(y + APP_UI_POWER_Y),
+                        rc == ERR_OK ? &power : NULL);
 #endif
 }
 

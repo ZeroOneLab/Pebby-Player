@@ -456,11 +456,14 @@ static uint8_t screen_power_events(void)
     } else {
         s_external = 0u;
         s_event_pending &= (uint8_t)~SCREEN_EVENT_EXTERNAL;
-        if (!g_app_screen_wake_low || power.percent > SCREEN_LOW_PERCENT) {
+        if (!g_app_screen_wake_low ||
+            (!power.low_voltage && power.estimated_percent > SCREEN_LOW_PERCENT)) {
             s_low_count = 0u;
             s_event_pending &= (uint8_t)~SCREEN_EVENT_LOW;
-            if (power.percent >= SCREEN_LOW_RECOVER_PERCENT) s_low_latched = 0u;
-        } else if (!s_low_latched && ++s_low_count >= SCREEN_LOW_SAMPLES) {
+            if (power.estimated_percent != APP_POWER_PERCENT_UNAVAILABLE &&
+                power.estimated_percent >= SCREEN_LOW_RECOVER_PERCENT) s_low_latched = 0u;
+        } else if (!s_low_latched &&
+                   (power.low_voltage || ++s_low_count >= SCREEN_LOW_SAMPLES)) {
             s_low_latched = 1u;
             s_event_pending |= SCREEN_EVENT_LOW;
             wake = 1u;

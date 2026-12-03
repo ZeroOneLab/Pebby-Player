@@ -2590,7 +2590,7 @@ menu_t m_sys_battery = {
     .fatherMenu = &m_sys_about,
     .nextMenu = &m_sys_voltage,
     .titel = { .str_zh_CN = "电池电量", .str_en_US = "Battery Level" },
-    .discribe = { .str_zh_CN = "6.电池电量", .str_en_US = "6.Battery Level" },
+    .discribe = { .str_zh_CN = "6.电池电量", .str_en_US = "6.Battery" },
     .menuType = wMessage,
     .menuPar.wMessage_Par = {
         .Press_func = app_sys_show_battery,

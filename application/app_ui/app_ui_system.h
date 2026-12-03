@@ -15,7 +15,7 @@
 extern char g_app_sys_model[16];   /**< 产品型号    */
 extern char g_app_sys_version[16]; /**< 固件版本     */
 extern char g_app_sys_temp[8];     /**< 芯片温度（"42C"），未就绪时为 "--" */
-extern char g_app_sys_battery[8];  /**< 估算电量 "0%"～"100%"，外供 "USB"，不可用 "--" */
+extern char g_app_sys_battery[];  /**< 估算电量 "0%"～"100%"，外供显示充电，不可用 "--" */
 extern char g_app_sys_voltage[8];  /**< SYS 采样电压，单位 V，保留三位小数，不可用时为 "--" */
 
 /**

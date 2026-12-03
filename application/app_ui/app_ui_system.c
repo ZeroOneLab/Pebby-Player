@@ -63,7 +63,7 @@
 char g_app_sys_model[16]   = APP_PRODUCT_MODEL;
 char g_app_sys_version[16] = APP_FIRMWARE_VERSION;
 char g_app_sys_temp[8]     = "--";
-char g_app_sys_battery[8]  = "--";
+char g_app_sys_battery[sizeof("正在充电")] = "--";
 char g_app_sys_voltage[8]  = "--";
 
 /* 在关于列表上显示完整仓库地址。 */
@@ -83,7 +83,7 @@ void app_sys_show_chip_id(void)
     wegui_push_message_tip(4, tip, 8000u);
 }
 
-static char s_battery_tip[32]; /**< 消息弹窗引用的文本，需保持到弹窗结束 */
+static char s_battery_tip[sizeof("Battery unavailable")]; /**< 消息弹窗引用的文本 */
 static char s_voltage_tip[32]; /**< 电压消息使用独立缓冲，避免周期刷新覆盖其内容 */
 
 /* 持久化值与两个互斥选项分开，重复选择当前语言不会取消勾选。 */
@@ -321,14 +321,16 @@ static void app_sys_battery_update(void)
                      (status.supply == APP_POWER_SUPPLY_EXTERNAL ? "External SYS\n%s" : "SYS Voltage\n%s"),
                  g_app_sys_voltage);
         if (app_ui_power_shows_external(&status)) {
-            snprintf(g_app_sys_battery, sizeof(g_app_sys_battery), "USB");
-            message = wegui.setting.language == zh_CN ? "外部供电" : "External power";
-        } else {
+            message = wegui.setting.language == zh_CN ? "正在充电" : "Charging";
+            snprintf(g_app_sys_battery, sizeof(g_app_sys_battery), "%s", message);
+        } else if (status.percent != APP_POWER_PERCENT_UNAVAILABLE) {
             snprintf(g_app_sys_battery, sizeof(g_app_sys_battery), "%u%%", (unsigned)status.percent);
             snprintf(s_battery_tip, sizeof(s_battery_tip),
                      wegui.setting.language == zh_CN ? "电池电量 %u%%" : "Battery: %u%%",
                      (unsigned)status.percent);
             return;
+        } else {
+            snprintf(g_app_sys_battery, sizeof(g_app_sys_battery), "--");
         }
     } else
 #endif

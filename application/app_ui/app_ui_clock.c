@@ -10,6 +10,9 @@
 #include "app_ui_clock.h"
 #include "app_ui_screen.h"
 #include "app_settings_ui.h"
+#if APP_USB_AUDIO_EN
+#include "app_usb.h"
+#endif
 
 #if APP_AUDIO_EN
 #include "audio_svc.h"
@@ -41,6 +44,9 @@ static uint16_t sYear;
 static uint8_t  sMonth, sDay, sWeekday;
 
 static uint8_t s_clock_dirty = 1u;
+#if APP_POWER_EN && APP_USB_AUDIO_EN
+static uint8_t s_clock_shown_uac;
+#endif
 static uint32_t s_last_update_ms;
 #if APP_PLAYER_EN
 static uint8_t s_clock_music_playing;
@@ -708,9 +714,24 @@ static void clock_draw_status(void)
 
     app_ui_draw_battery(89, APP_UI_POWER_Y, power_rc == ERR_OK ? &power : NULL);
     if (power_rc == ERR_OK && app_ui_power_shows_external(&power)) {
+#if APP_USB_AUDIO_EN
+        if (!power.rechecking) {
+            uint8_t enabled;
+
+            /* 总线可能先于供电采样掉线，声卡模式仍开启时保留已显示的 UAC。 */
+            if (app_usb_audio_is_ready()) s_clock_shown_uac = 1u;
+            else if (s_clock_shown_uac && app_usb_audio_get(&enabled) == ERR_OK && !enabled)
+                s_clock_shown_uac = 0u;
+        }
+        lcd_draw_utf8_string(percent_x, 0, s_clock_shown_uac ? "UAC" : "USB");
+#else
         lcd_draw_utf8_string(percent_x, 0, "USB");
+#endif
         return;
     }
+#if APP_USB_AUDIO_EN
+    s_clock_shown_uac = 0u;
+#endif
     if (power_rc == ERR_OK && power.supply == APP_POWER_SUPPLY_BATTERY && power.percent <= 100u) {
         snprintf(percent, sizeof(percent), "%u%%", (unsigned)power.percent);
         if (power.percent == 100u) percent_x = SCREEN_WIDTH - (int16_t)lcd_get_utf8_string_xlen(percent);

@@ -69,6 +69,9 @@ int app_usb_audio_set(uint8_t enabled);
 
 /** @brief 读取声卡开关请求，含等待 USB 枚举的阶段。 */
 int app_usb_audio_get(uint8_t *enabled);
+
+/** @brief 声卡模式已启用且主机已完成配置时返回非零。 */
+uint8_t app_usb_audio_is_ready(void);
 #endif
 
 #if APP_USB_EN
