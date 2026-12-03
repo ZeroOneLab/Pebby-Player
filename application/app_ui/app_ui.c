@@ -164,6 +164,12 @@ void app_ui_audio_eq_save(void)
     audio_settings_error("save equalizer", rc);
 }
 
+void app_ui_audio_eq_reset(void)
+{
+    for (unsigned i = 0u; i < AUDIO_EQ_BANDS; i++) g_app_ui_audio_eq[i] = 0;
+    app_ui_audio_eq_save();
+}
+
 /* 两种输出任务只报告硬件结果，保存与提示仍由 UI 处理。 */
 static void audio_effects_update(void)
 {

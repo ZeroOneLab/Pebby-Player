@@ -14,8 +14,8 @@
 #define AUDIO_STEREO_KEY       "audio.stereo_strength"
 #define AUDIO_CHANNEL_MODE_KEY "audio.channel_mode"
 #define AUDIO_EQ_KEY           "audio.eq"
-#define AUDIO_EQ_FIELD_BITS    4u
-#define AUDIO_EQ_FIELD_MASK    0xFu
+#define AUDIO_EQ_FIELD_BITS    5u
+#define AUDIO_EQ_FORMAT_V2     (UINT32_C(1) << 31)
 #define LEGACY_PLAYER_VOLUME  "player.volume"
 #define LEGACY_USB_VOLUME     "usb.audio_volume"
 #define LEGACY_PLAYER_STEREO  "player.stereo_strength"
@@ -38,19 +38,26 @@ static int save_level(const char *key, uint8_t level, uint8_t maximum)
     return nvs_svc_set_u32(s_store, key, level);
 }
 
-/* 三段增益一次读写，各用一个半字节存储相对最小增益的偏移。 */
+/* 最高位区分新版 5 位档位和原来的 4 位 ±6 dB 档位。 */
 static audio_eq_gains_t read_eq(void)
 {
     audio_eq_gains_t gains = {0};
     uint32_t packed;
 
-    if (nvs_svc_get_u32(s_store, AUDIO_EQ_KEY, &packed, 0u) != ERR_OK ||
-        packed >> (AUDIO_EQ_FIELD_BITS * AUDIO_EQ_BANDS)) return gains;
+    if (nvs_svc_get_u32(s_store, AUDIO_EQ_KEY, &packed, 0u) != ERR_OK) return gains;
+    const uint8_t versioned = (packed & AUDIO_EQ_FORMAT_V2) != 0u;
+    const unsigned bits = versioned ? AUDIO_EQ_FIELD_BITS : 4u;
+    const uint32_t mask = (1u << bits) - 1u;
+    const int min_db = versioned ? AUDIO_EQ_MIN_DB : -6;
+    const int max_db = versioned ? AUDIO_EQ_MAX_DB : 6;
+
+    packed &= ~AUDIO_EQ_FORMAT_V2;
+    if (packed >> (bits * AUDIO_EQ_BANDS)) return gains;
     for (unsigned i = 0u; i < AUDIO_EQ_BANDS; i++) {
-        const int gain = (int)(packed & AUDIO_EQ_FIELD_MASK) + AUDIO_EQ_MIN_DB;
-        if (gain > AUDIO_EQ_MAX_DB) return (audio_eq_gains_t){0};
+        const int gain = (int)(packed & mask) + min_db;
+        if (gain > max_db) return (audio_eq_gains_t){0};
         gains.db[i] = (int8_t)gain;
-        packed >>= AUDIO_EQ_FIELD_BITS;
+        packed >>= bits;
     }
     return gains;
 }
@@ -135,7 +142,7 @@ int app_settings_audio_save_eq(void)
 #if APP_STORAGE_PARAM_EN
     if (!s_store) return ERR_NOT_READY;
     const audio_eq_gains_t gains = audio_eq_get_gains();
-    uint32_t packed = 0u;
+    uint32_t packed = AUDIO_EQ_FORMAT_V2;
     uint32_t previous;
 
     for (unsigned i = 0u; i < AUDIO_EQ_BANDS; i++)

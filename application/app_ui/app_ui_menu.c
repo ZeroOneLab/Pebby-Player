@@ -16,7 +16,7 @@
 #include "app_settings_player.h"
 #include "app_ui_player.h"
 #endif
-#if APP_USB_AUDIO_EN
+#if APP_PLAYER_EN || APP_USB_AUDIO_EN
 #include "audio_dev.h"
 #endif
 
@@ -25,14 +25,10 @@
 #define HELP_PAGE_CALLBACKS { .begin_fun = app_ui_help_begin, .refresh_fun = app_ui_help_refresh }
 
 #if APP_PLAYER_EN || APP_USB_AUDIO_EN
-#define EQ_MENU_LABEL_ZH "均衡器（测试）"
-#define EQ_MENU_LABEL_EN "Equalizer (Beta)"
-/* 页眉右侧预留时钟和电量。 */
-#define EQ_MENU_HEADER { .str_zh_CN = "EQ（测试）", .str_en_US = "EQ (Beta)" }
 #define EQ_HZ_TEXT_IMPL(hz) #hz " Hz"
 #define EQ_HZ_TEXT(hz) EQ_HZ_TEXT_IMPL(hz)
-#define EQ_BAND_SLIDER(parent, next, band, hz, zh, en) { \
-    .fatherMenu = (parent), .nextMenu = (next), \
+#define EQ_BAND_SLIDER(next, band, hz, zh, en) { \
+    .nextMenu = (next), \
     .titel = { .str_zh_CN = (zh), .str_en_US = (en) }, \
     .discribe = { .str_zh_CN = zh " " EQ_HZ_TEXT(hz), .str_en_US = en " " EQ_HZ_TEXT(hz) }, \
     .menuType = wSlider, \
@@ -43,6 +39,103 @@
         .tip_string = { .str_zh_CN = zh " (dB)", .str_en_US = en " (dB)" }, \
     }, \
 }
+
+static menu_t s_play_sound_swap = {
+    .titel = { .str_zh_CN = "声道互换", .str_en_US = "Swap Channels" },
+    .discribe = { .str_zh_CN = "5.声道互换", .str_en_US = "5.Swap Channels" },
+    .menuType = wCheckBox,
+    .menuPar.wCheckBox_Par = {
+        .pstr = &g_app_ui_audio_swap,
+        .Change_Value = app_ui_audio_swap_change,
+    },
+};
+
+static menu_t s_play_sound_mono = {
+    .nextMenu = &s_play_sound_swap,
+    .titel = { .str_zh_CN = "单声道", .str_en_US = "Mono" },
+    .discribe = { .str_zh_CN = "4.单声道", .str_en_US = "4.Mono" },
+    .menuType = wCheckBox,
+    .menuPar.wCheckBox_Par = {
+        .pstr = &g_app_ui_audio_mono,
+        .Change_Value = app_ui_audio_mono_change,
+    },
+};
+
+/* EQ 菜单需要可写的父菜单，其余控件的定义可保存在 Flash。 */
+static struct menu_t s_play_sound_eq;
+
+static menu_t s_eq_help = {
+    .fatherMenu = &s_play_sound_eq,
+    .titel = { .str_zh_CN = "EQ说明", .str_en_US = "EQ Help" },
+    .discribe = { .str_zh_CN = "操作说明", .str_en_US = "EQ Help" },
+    .menuType = mPorgram,
+    .menuPar.mPorgram_Par = HELP_PAGE_CALLBACKS,
+};
+
+static menu_t s_eq_reset = {
+    .nextMenu = &s_eq_help,
+    .titel = { .str_zh_CN = "全部归零", .str_en_US = "Reset EQ" },
+    .discribe = { .str_zh_CN = "全部归零", .str_en_US = "Reset EQ" },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par = { .Press_func = app_ui_audio_eq_reset },
+};
+
+static menu_t s_eq_high = EQ_BAND_SLIDER(&s_eq_reset, AUDIO_EQ_TREBLE, AUDIO_EQ_TREBLE_HZ, "高音", "Treble");
+static menu_t s_eq_mid = EQ_BAND_SLIDER(&s_eq_high, AUDIO_EQ_MID, AUDIO_EQ_MID_HZ, "中音", "Mid");
+static menu_t s_eq_low = EQ_BAND_SLIDER(&s_eq_mid, AUDIO_EQ_BASS, AUDIO_EQ_BASS_HZ, "低音", "Bass");
+
+static struct menu_t s_play_sound_eq = {
+    .subMenu = &s_eq_low,
+    .nextMenu = &s_play_sound_mono,
+    .titel = { .str_zh_CN = "EQ（测试）", .str_en_US = "EQ (Beta)" },
+    .discribe = { .str_zh_CN = "3.均衡器（测试）", .str_en_US = "3.Equalizer (Beta)" },
+    .menuType = mList,
+    .menuPar.mList_Par = { .begin_fun = app_ui_audio_eq_begin },
+};
+
+static menu_t s_play_sound_stereo = {
+    .nextMenu = &s_play_sound_eq,
+    .titel = { .str_zh_CN = "立体声增强", .str_en_US = "Stereo Boost" },
+    .discribe = { .str_zh_CN = "2.立体声增强", .str_en_US = "2.Stereo Boost" },
+    .menuType = wSlider,
+    .menuPar.wSliderTip_Par = {
+        .min = 0,
+        .max = AUDIO_DEV_STEREO_STRENGTH_MAX,
+        .step = 1,
+        .pvalue = &g_app_ui_audio_stereo,
+        .Push_tip_func = app_ui_audio_stereo_begin,
+        .End_tip_func = app_ui_audio_stereo_save,
+        .tip_string = { .str_zh_CN = "0关闭 7最强", .str_en_US = "0=off 7=max" },
+    },
+};
+
+static menu_t s_play_sound_volume = {
+    .nextMenu = &s_play_sound_stereo,
+    .titel = { .str_zh_CN = "设备音量", .str_en_US = "Volume" },
+    .discribe = { .str_zh_CN = "1.设备音量", .str_en_US = "1.Volume" },
+    .menuType = wSlider,
+    .menuPar.wSliderTip_Par = {
+        .min = 0,
+        .max = AUDIO_DEV_VOLUME_MAX,
+        .step = 1,
+        .pvalue = &g_app_ui_audio_volume,
+        .Push_tip_func = app_ui_audio_volume_sync,
+        .Change_Value_func = app_ui_audio_volume_change,
+        .End_tip_func = app_ui_audio_volume_save,
+        .tip_string = { .str_zh_CN = "0静音", .str_en_US = "0=mute" },
+    },
+};
+
+/* 滑条和开关在当前页操作，EQ 子页需要返回本次打开的入口。 */
+static void play_sound_begin(void)
+{
+    s_play_sound_eq.fatherMenu = wegui.menu;
+}
+
+#undef EQ_BAND_SLIDER
+#undef EQ_HZ_TEXT
+#undef EQ_HZ_TEXT_IMPL
+
 #endif
 
 menu_t m_main = {
@@ -1101,10 +1194,20 @@ menu_t m_music_scope_recursive = {
         },
 };
 
+static menu_t s_music_play_sound = {
+    .fatherMenu = &m_music_settings,
+    .subMenu = &s_play_sound_volume,
+    .nextMenu = &m_music_timer,
+    .titel = { .str_zh_CN = "播放声音", .str_en_US = "Playback Sound" },
+    .discribe = { .str_zh_CN = "4.播放声音", .str_en_US = "4.Playback Sound" },
+    .menuType = mList,
+    .menuPar.mList_Par = { .begin_fun = play_sound_begin },
+};
+
 menu_t m_music_display = {
     .fatherMenu = &m_music_settings,
     .subMenu = &m_music_display_lyric,
-    .nextMenu = &m_music_timer,
+    .nextMenu = &s_music_play_sound,
     .titel = { .str_zh_CN = "播放显示", .str_en_US = "Player View" },
     .discribe = { .str_zh_CN = "3.播放显示", .str_en_US = "3.Player View" },
     .menuType = mList,
@@ -1114,7 +1217,6 @@ menu_t m_music_display = {
 menu_t m_music_timer = {
     .fatherMenu = &m_music_settings,
     .subMenu = &m_music_timer_remaining,
-    .nextMenu = &m_music_volume,
     .titel =
         {
             .str_zh_CN = "定时停止",
@@ -1122,8 +1224,8 @@ menu_t m_music_timer = {
         },
     .discribe =
         {
-            .str_zh_CN = "4.定时停止",
-            .str_en_US = "4.Stop Timer",
+            .str_zh_CN = "5.定时停止",
+            .str_en_US = "5.Stop Timer",
         },
     .menuType = mList,
     .menuPar.mList_Par =
@@ -1200,94 +1302,6 @@ menu_t m_music_timer_sleep = {
 };
 #endif
 
-menu_t m_music_volume = {
-    .fatherMenu = &m_music_settings,
-    .nextMenu = &m_music_stereo_strength,
-    .titel =
-        {
-            .str_zh_CN = "音量",
-            .str_en_US = "Volume",
-        },
-    .discribe =
-        {
-            .str_zh_CN = "5.音量",
-            .str_en_US = "5.Volume",
-        },
-    .menuType = wSlider,
-    .menuPar.wSliderTip_Par =
-        {
-            .min = 0,
-            .max = AUDIO_DEV_VOLUME_MAX,
-            .pvalue = &g_app_ui_audio_volume,
-            .Push_tip_func = app_ui_audio_volume_sync,
-            .Change_Value_func = app_ui_audio_volume_change,
-            .End_tip_func = app_ui_audio_volume_save,
-            .tip_string =
-                {
-                    .str_zh_CN = "0静音",
-                    .str_en_US = "0=mute",
-                },
-        },
-};
-
-static menu_t m_music_eq;
-
-menu_t m_music_stereo_strength = {
-    .fatherMenu = &m_music_settings,
-    .nextMenu = &m_music_eq,
-    .titel =
-        {
-            .str_zh_CN = "立体声增强",
-            .str_en_US = "Stereo Boost",
-        },
-    .discribe =
-        {
-            .str_zh_CN = "6.立体声增强",
-            .str_en_US = "6.Stereo Boost",
-        },
-    .menuType = wSlider,
-    .menuPar.wSliderTip_Par =
-        {
-            .min = 0,
-            .max = AUDIO_DEV_STEREO_STRENGTH_MAX,
-            .step = 1,
-            .pvalue = &g_app_ui_audio_stereo,
-            .Push_tip_func = app_ui_audio_stereo_begin,
-            .End_tip_func = app_ui_audio_stereo_save,
-            .tip_string =
-                {
-                    .str_zh_CN = "0关闭 7最强",
-                    .str_en_US = "0=off 7=max",
-                },
-        },
-};
-
-static menu_t m_music_eq_help = {
-    .fatherMenu = &m_music_eq,
-    .titel = { .str_zh_CN = "EQ说明", .str_en_US = "EQ Help" },
-    .discribe = { .str_zh_CN = "操作说明", .str_en_US = "EQ Help" },
-    .menuType = mPorgram,
-    .menuPar.mPorgram_Par = HELP_PAGE_CALLBACKS,
-};
-
-static menu_t m_music_eq_high = EQ_BAND_SLIDER(
-    &m_music_eq, &m_music_eq_help, AUDIO_EQ_TREBLE, AUDIO_EQ_TREBLE_HZ, "高音", "Treble");
-static menu_t m_music_eq_mid = EQ_BAND_SLIDER(
-    &m_music_eq, &m_music_eq_high, AUDIO_EQ_MID, AUDIO_EQ_MID_HZ, "中音", "Mid");
-static menu_t m_music_eq_low = EQ_BAND_SLIDER(
-    &m_music_eq, &m_music_eq_mid, AUDIO_EQ_BASS, AUDIO_EQ_BASS_HZ, "低音", "Bass");
-
-static menu_t m_music_eq = {
-    .fatherMenu = &m_music_settings,
-    .subMenu = &m_music_eq_low,
-    .nextMenu = &m_music_lyric_offset,
-    .titel = EQ_MENU_HEADER,
-    .discribe = { .str_zh_CN = "7." EQ_MENU_LABEL_ZH,
-                  .str_en_US = "7." EQ_MENU_LABEL_EN },
-    .menuType = mList,
-    .menuPar.mList_Par = { .begin_fun = app_ui_audio_eq_begin },
-};
-
 static menu_t m_music_scroll_title_pace;
 
 menu_t m_music_display_inline = {
@@ -1300,8 +1314,8 @@ menu_t m_music_display_inline = {
         },
     .discribe =
         {
-            .str_zh_CN = "3.歌名歌手同行",
-            .str_en_US = "3.Title + Artist",
+            .str_zh_CN = "4.歌名歌手同行",
+            .str_en_US = "4.Title + Artist",
         },
     .menuType = wCheckBox,
     .menuPar.wCheckBox_Par =
@@ -1314,7 +1328,7 @@ menu_t m_music_display_inline = {
 static menu_t m_music_scroll_title_wait = {
     .fatherMenu = &m_music_display,
     .titel = { .str_zh_CN = "标题滚动等待", .str_en_US = "Title Wait" },
-    .discribe = { .str_zh_CN = "6.标题滚动等待", .str_en_US = "6.Title Wait" },
+    .discribe = { .str_zh_CN = "7.标题滚动等待", .str_en_US = "7.Title Wait" },
     .menuType = wSlider,
     .menuPar.wSliderTip_Par = {
         .min = APP_PLAYER_SCROLL_WAIT_MIN_S, .max = APP_PLAYER_SCROLL_WAIT_MAX_S, .step = 1,
@@ -1328,7 +1342,7 @@ static menu_t m_music_scroll_lyric_pace = {
     .fatherMenu = &m_music_display,
     .nextMenu = &m_music_scroll_title_wait,
     .titel = { .str_zh_CN = "歌词速度", .str_en_US = "Lyric Speed" },
-    .discribe = { .str_zh_CN = "5.歌词速度", .str_en_US = "5.Lyric Speed" },
+    .discribe = { .str_zh_CN = "6.歌词速度", .str_en_US = "6.Lyric Speed" },
     .menuType = wSlider,
     .menuPar.wSliderTip_Par = {
         .min = APP_PLAYER_SCROLL_PACE_MIN_MS, .max = APP_PLAYER_SCROLL_PACE_MAX_MS, .step = 1,
@@ -1342,7 +1356,7 @@ static menu_t m_music_scroll_title_pace = {
     .fatherMenu = &m_music_display,
     .nextMenu = &m_music_scroll_lyric_pace,
     .titel = { .str_zh_CN = "标题速度", .str_en_US = "Title Speed" },
-    .discribe = { .str_zh_CN = "4.标题速度", .str_en_US = "4.Title Speed" },
+    .discribe = { .str_zh_CN = "5.标题速度", .str_en_US = "5.Title Speed" },
     .menuType = wSlider,
     .menuPar.wSliderTip_Par = {
         .min = APP_PLAYER_SCROLL_PACE_MIN_MS, .max = APP_PLAYER_SCROLL_PACE_MAX_MS, .step = 1,
@@ -1354,7 +1368,7 @@ static menu_t m_music_scroll_title_pace = {
 
 menu_t m_music_display_lyric = {
     .fatherMenu = &m_music_display,
-    .nextMenu = &m_music_display_spectrum,
+    .nextMenu = &m_music_lyric_offset,
     .titel =
         {
             .str_zh_CN = "显示歌词",
@@ -1383,8 +1397,8 @@ menu_t m_music_display_spectrum = {
         },
     .discribe =
         {
-            .str_zh_CN = "2.显示频谱",
-            .str_en_US = "2.Show Spectrum",
+            .str_zh_CN = "3.显示频谱",
+            .str_en_US = "3.Show Spectrum",
         },
     .menuType = wCheckBox,
     .menuPar.wCheckBox_Par =
@@ -1394,32 +1408,9 @@ menu_t m_music_display_spectrum = {
         },
 };
 
-static menu_t m_music_swap = {
-    .fatherMenu = &m_music_settings,
-    .titel = { .str_zh_CN = "声道互换", .str_en_US = "Swap Channels" },
-    .discribe = { .str_zh_CN = "10.声道互换", .str_en_US = "10.Swap Channels" },
-    .menuType = wCheckBox,
-    .menuPar.wCheckBox_Par = {
-        .pstr = &g_app_ui_audio_swap,
-        .Change_Value = app_ui_audio_swap_change,
-    },
-};
-
-static menu_t m_music_mono = {
-    .fatherMenu = &m_music_settings,
-    .nextMenu = &m_music_swap,
-    .titel = { .str_zh_CN = "单声道", .str_en_US = "Mono" },
-    .discribe = { .str_zh_CN = "9.单声道", .str_en_US = "9.Mono" },
-    .menuType = wCheckBox,
-    .menuPar.wCheckBox_Par = {
-        .pstr = &g_app_ui_audio_mono,
-        .Change_Value = app_ui_audio_mono_change,
-    },
-};
-
 menu_t m_music_lyric_offset = {
-    .fatherMenu = &m_music_settings,
-    .nextMenu = &m_music_mono,
+    .fatherMenu = &m_music_display,
+    .nextMenu = &m_music_display_spectrum,
     .titel =
         {
             .str_zh_CN = "歌词偏移",
@@ -1427,8 +1418,8 @@ menu_t m_music_lyric_offset = {
         },
     .discribe =
         {
-            .str_zh_CN = "8.歌词偏移",
-            .str_en_US = "8.Lyric Shift",
+            .str_zh_CN = "2.歌词偏移",
+            .str_en_US = "2.Lyric Shift",
         },
     .menuType = wSlider,
     .menuPar.wSliderTip_Par =
@@ -1467,8 +1458,17 @@ menu_t m_music_listening_time = {
         },
 };
 
+static menu_t s_music_locate_track = {
+    .fatherMenu = &m_music,
+    .titel = { .str_zh_CN = "定位当前曲目", .str_en_US = "Locate Track" },
+    .discribe = { .str_zh_CN = "10.定位当前曲目", .str_en_US = "10.Locate Track" },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par = { .Press_func = app_player_ui_reveal_current_track },
+};
+
 static menu_t s_music_controls = {
     .fatherMenu = &m_music,
+    .nextMenu = &s_music_locate_track,
     .titel = { .str_zh_CN = "按键说明", .str_en_US = "Controls" },
     .discribe = { .str_zh_CN = "9.按键说明", .str_en_US = "9.Controls" },
     .menuType = mPorgram,
@@ -1994,9 +1994,6 @@ menu_t m_storage_sd_free = {
 
 #if APP_USB_AUDIO_EN
 static menu_t m_usb_audio;
-static menu_t m_usb_audio_volume;
-static menu_t m_usb_audio_stereo;
-static menu_t m_usb_audio_eq;
 #endif
 
 #if APP_USB_EN
@@ -2087,24 +2084,29 @@ menu_t m_usb_cdc = {
 #if APP_USB_AUDIO_EN
 #if APP_USB_MSC_EN && APP_USB_VCP_EN
 #define USB_AUDIO_MENU_NUMBER     "3."
-#define USB_VOLUME_MENU_NUMBER    "4."
-#define USB_STEREO_MENU_NUMBER    "5."
-#define USB_EQ_MENU_NUMBER        "6."
+#define USB_SOUND_MENU_NUMBER     "4."
 #elif APP_USB_MSC_EN || APP_USB_VCP_EN
 #define USB_AUDIO_MENU_NUMBER     "2."
-#define USB_VOLUME_MENU_NUMBER    "3."
-#define USB_STEREO_MENU_NUMBER    "4."
-#define USB_EQ_MENU_NUMBER        "5."
+#define USB_SOUND_MENU_NUMBER     "3."
 #else
 #define USB_AUDIO_MENU_NUMBER     "1."
-#define USB_VOLUME_MENU_NUMBER    "2."
-#define USB_STEREO_MENU_NUMBER    "3."
-#define USB_EQ_MENU_NUMBER        "4."
+#define USB_SOUND_MENU_NUMBER     "2."
 #endif
+
+static menu_t s_usb_play_sound = {
+    .fatherMenu = &m_usb,
+    .subMenu = &s_play_sound_volume,
+    .nextMenu = &s_usb_help,
+    .titel = { .str_zh_CN = "播放声音", .str_en_US = "Playback Sound" },
+    .discribe = { .str_zh_CN = USB_SOUND_MENU_NUMBER "播放声音",
+                  .str_en_US = USB_SOUND_MENU_NUMBER "Playback Sound" },
+    .menuType = mList,
+    .menuPar.mList_Par = { .begin_fun = play_sound_begin },
+};
 
 static menu_t m_usb_audio = {
     .fatherMenu = &m_usb,
-    .nextMenu = &m_usb_audio_volume,
+    .nextMenu = &s_usb_play_sound,
     .titel = { .str_zh_CN = "声卡", .str_en_US = "Sound Card" },
     .discribe = { .str_zh_CN = USB_AUDIO_MENU_NUMBER "声卡",
                   .str_en_US = USB_AUDIO_MENU_NUMBER "Sound Card" },
@@ -2115,67 +2117,6 @@ static menu_t m_usb_audio = {
     },
 };
 
-static menu_t m_usb_audio_volume = {
-    .fatherMenu = &m_usb,
-    .nextMenu = &m_usb_audio_stereo,
-    .titel = { .str_zh_CN = "设备音量", .str_en_US = "Volume" },
-    .discribe = { .str_zh_CN = USB_VOLUME_MENU_NUMBER "设备音量",
-                  .str_en_US = USB_VOLUME_MENU_NUMBER "Volume" },
-    .menuType = wSlider,
-    .menuPar.wSliderTip_Par = {
-        .min = 0,
-        .max = AUDIO_DEV_VOLUME_MAX,
-        .pvalue = &g_app_ui_audio_volume,
-        .Push_tip_func = app_ui_audio_volume_sync,
-        .Change_Value_func = app_ui_audio_volume_change,
-        .End_tip_func = app_ui_audio_volume_save,
-        .tip_string = { .str_zh_CN = "0静音", .str_en_US = "0=mute" },
-    },
-};
-
-static menu_t m_usb_audio_stereo = {
-    .fatherMenu = &m_usb,
-    .nextMenu = &m_usb_audio_eq,
-    .titel = { .str_zh_CN = "立体声增强", .str_en_US = "Stereo Boost" },
-    .discribe = { .str_zh_CN = USB_STEREO_MENU_NUMBER "立体声增强",
-                  .str_en_US = USB_STEREO_MENU_NUMBER "Stereo Boost" },
-    .menuType = wSlider,
-    .menuPar.wSliderTip_Par = {
-        .min = 0,
-        .max = AUDIO_DEV_STEREO_STRENGTH_MAX,
-        .step = 1,
-        .pvalue = &g_app_ui_audio_stereo,
-        .Push_tip_func = app_ui_audio_stereo_begin,
-        .End_tip_func = app_ui_audio_stereo_save,
-        .tip_string = { .str_zh_CN = "0关闭 7最强", .str_en_US = "0=off 7=max" },
-    },
-};
-
-static menu_t m_usb_eq_help = {
-    .fatherMenu = &m_usb_audio_eq,
-    .titel = { .str_zh_CN = "EQ说明", .str_en_US = "EQ Help" },
-    .discribe = { .str_zh_CN = "操作说明", .str_en_US = "EQ Help" },
-    .menuType = mPorgram,
-    .menuPar.mPorgram_Par = HELP_PAGE_CALLBACKS,
-};
-
-static menu_t m_usb_eq_high = EQ_BAND_SLIDER(
-    &m_usb_audio_eq, &m_usb_eq_help, AUDIO_EQ_TREBLE, AUDIO_EQ_TREBLE_HZ, "高音", "Treble");
-static menu_t m_usb_eq_mid = EQ_BAND_SLIDER(
-    &m_usb_audio_eq, &m_usb_eq_high, AUDIO_EQ_MID, AUDIO_EQ_MID_HZ, "中音", "Mid");
-static menu_t m_usb_eq_low = EQ_BAND_SLIDER(
-    &m_usb_audio_eq, &m_usb_eq_mid, AUDIO_EQ_BASS, AUDIO_EQ_BASS_HZ, "低音", "Bass");
-
-static menu_t m_usb_audio_eq = {
-    .fatherMenu = &m_usb,
-    .subMenu = &m_usb_eq_low,
-    .nextMenu = &s_usb_help,
-    .titel = EQ_MENU_HEADER,
-    .discribe = { .str_zh_CN = USB_EQ_MENU_NUMBER EQ_MENU_LABEL_ZH,
-                  .str_en_US = USB_EQ_MENU_NUMBER EQ_MENU_LABEL_EN },
-    .menuType = mList,
-    .menuPar.mList_Par = { .begin_fun = app_ui_audio_eq_begin },
-};
 #endif /* APP_USB_AUDIO_EN */
 #endif /* APP_USB_EN */
 
@@ -2184,8 +2125,8 @@ static menu_t m_usb_audio_eq = {
 static const wegui_string_t s_eq_help_pages[] = {
     { .str_zh_CN = "低音听底鼓和贝斯\n中音听人声和吉他\n高音听镲片和齿音\n频率标的是参考点",
       .str_en_US = "Low shapes the kick\nMid shapes vocals\nHigh shapes cymbals\nHz marks each band" },
-    { .str_zh_CN = "+提升 -削减\n三段全0 dB时直通\n一次只调一段\n试听0和-6 dB",
-      .str_en_US = "+ boost  - cut\nAll 0 dB bypasses EQ\nCompare one band\nTry 0 and -6 dB" },
+    { .str_zh_CN = "+提升 -削减\n每段 -10 到 +10 dB\n全部归零恢复直通",
+      .str_en_US = "+ boost  - cut\n-10 to +10 dB/band\nReset EQ for bypass" },
     { .str_zh_CN = "增强前先降电平\n给峰值预留余量\n整首可能变小\n同音量比较音色",
       .str_en_US = "Boost lowers preamp\nLeaves peak headroom\nMay sound quieter\nMatch volume to test" },
 };
@@ -2286,8 +2227,10 @@ static const wegui_string_t s_music_controls_pages[] = {
       .str_en_US = "Tap L: previous song\nTap R: next song\nHold L/R: seek\nRelease to jump" },
     { .str_zh_CN = "播放页 上下键\n上键加音量\n下键减音量\n长按连续调整",
       .str_en_US = "Player: Up/Down\nUp raises volume\nDown lowers volume\nHold to adjust" },
-    { .str_zh_CN = "播放页 中键\n短按暂停或继续\n双击收藏或取消\n长按返回 继续播放",
-      .str_en_US = "Player: center key\nTap: pause or resume\nDouble tap: favorite\nHold: back, plays on" },
+    { .str_zh_CN = "播放页 中键\n短按暂停或继续\n双击收藏或取消\n长按打开播放操作",
+      .str_en_US = "Player: center key\nTap: pause or resume\nDouble tap: favorite\nHold: playback menu" },
+    { .str_zh_CN = "左右选 中键确认\n继续关闭菜单\n上级返回上一页\n熄屏只关闭屏幕",
+      .str_en_US = "L/R, tap center\nStay closes menu\nBack to source\nOff: display only" },
     { .str_zh_CN = "播放范围\n全部文件夹是全卡\n包括根目录和子目录\n随机仅当前文件夹",
       .str_en_US = "Play scope\nAll Folders: all SD\nRoot and subfolders\nRandom: current only" },
     { .str_zh_CN = "单曲循环\n自然播完重复本曲\n手动切歌按范围\n收藏和歌单各自播放",
@@ -2324,8 +2267,8 @@ static const wegui_string_t s_usb_help_pages[] = {
 #if APP_USB_AUDIO_EN
     { .str_zh_CN = "USB声卡\n接电脑并关闭读卡器\n开启时自动结束播放\n在电脑选本机输出",
       .str_en_US = "USB audio\nPlug in, reader off\nAuto-stops SD music\nSelect Pebby on PC" },
-    { .str_zh_CN = "耳机插本机耳机口\n音量与音效共用\n退出声卡后\n可恢复本地播放",
-      .str_en_US = "Plug headphones here\nShared volume/effect\nTurn off USB audio\nfor local playback" },
+    { .str_zh_CN = "耳机插本机耳机口\n声卡下一项播放声音\n设置与音乐共用\n关声卡可本地播放",
+      .str_en_US = "Plug headphones here\nPlayback Sound below\nShared with Music\nTurn off for SD play" },
 #endif
 #if APP_USB_VCP_EN
     { .str_zh_CN = "虚拟串口\n供电脑查看日志\n使用USB数据线\n开启后在电脑连接",
@@ -2350,7 +2293,6 @@ static const struct {
     HELP_ENTRY(s_clock_help, s_clock_help_pages),
 #if APP_PLAYER_EN
     HELP_ENTRY(s_music_controls, s_music_controls_pages),
-    HELP_ENTRY(m_music_eq_help, s_eq_help_pages),
     HELP_ENTRY(m_music_info_mp3, s_mp3_help_pages),
     HELP_ENTRY(m_music_info_flac, s_flac_help_pages),
     HELP_ENTRY(m_music_info_wav, s_wav_help_pages),
@@ -2358,8 +2300,8 @@ static const struct {
 #if APP_USB_EN
     HELP_ENTRY(s_usb_help, s_usb_help_pages),
 #endif
-#if APP_USB_AUDIO_EN
-    HELP_ENTRY(m_usb_eq_help, s_eq_help_pages),
+#if APP_PLAYER_EN || APP_USB_AUDIO_EN
+    HELP_ENTRY(s_eq_help, s_eq_help_pages),
 #endif
 #undef HELP_ENTRY
 };

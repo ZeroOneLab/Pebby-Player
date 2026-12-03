@@ -46,6 +46,9 @@ uint8_t app_player_ui_require_stopped(void);
 /** @brief 返回当前播放页面；无会话时只提示，不启动播放。 */
 void app_player_ui_now_playing(void);
 
+/** @brief 在「浏览音乐」中定位当前曲目，保留播放会话。 */
+void app_player_ui_reveal_current_track(void);
+
 /** @brief 音乐菜单显式停止播放并取消一次性定时，清理由音频任务完成。 */
 void app_player_ui_stop(void);
 
@@ -170,7 +173,7 @@ void app_player_ui_play_quit(void);
 uint8_t app_player_ui_play_refresh(uint8_t frames, uint16_t time_count);
 
 /**
- * @brief   处理播放页面按键
+ * @brief   处理播放页及长按中键打开的操作面板按键
  * @param   [in] key: 1=上、2=左、3=下、4=右、5=中键
  * @param   [in] event: 按键事件
  * @retval  无

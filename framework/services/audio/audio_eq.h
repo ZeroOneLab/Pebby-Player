@@ -3,8 +3,8 @@
 
 #include <stdint.h>
 
-#define AUDIO_EQ_MIN_DB (-6)
-#define AUDIO_EQ_MAX_DB 6
+#define AUDIO_EQ_MIN_DB (-10)
+#define AUDIO_EQ_MAX_DB 10
 #define AUDIO_EQ_BASS_HZ 120
 #define AUDIO_EQ_MID_HZ 1000
 #define AUDIO_EQ_TREBLE_HZ 3000

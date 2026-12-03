@@ -67,6 +67,8 @@ void app_ui_audio_swap_change(void);
 void app_ui_audio_eq_begin(void);
 void app_ui_audio_eq_edit_begin(void);
 void app_ui_audio_eq_save(void);
+/** @brief 将设备的三段 EQ 归零并保存，音乐和 USB 声卡共用。 */
+void app_ui_audio_eq_reset(void);
 
 /** @brief 绘制电池外框，内部用电量、外供闪电或未知标记表示状态。 */
 void app_ui_draw_battery(int16_t x, int16_t y, const app_power_status_t *status);

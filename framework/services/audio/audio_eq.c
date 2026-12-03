@@ -87,11 +87,13 @@ static void configure_band(audio_eq_band_t *band, unsigned index, uint32_t sampl
 
 static void configure(audio_eq_t *eq, const audio_eq_gains_t *gains)
 {
-    /* 滤波器幅度 A = 10^(dB/40)，索引依次对应 -6 到 +6 dB。 */
-    static const float amplitude[] = {
+    /* 滤波器幅度 A = 10^(dB/40)，索引依次对应 -10 到 +10 dB。 */
+    static const float amplitude[AUDIO_EQ_MAX_DB - AUDIO_EQ_MIN_DB + 1] = {
+        0.562341325f, 0.595662144f, 0.630957344f, 0.668343918f,
         0.707945784f, 0.749894209f, 0.794328235f, 0.841395142f, 0.891250938f,
         0.944060876f, 1.000000000f, 1.059253725f, 1.122018454f, 1.188502227f,
-        1.258925412f, 1.333521432f, 1.412537545f
+        1.258925412f, 1.333521432f, 1.412537545f, 1.496235656f,
+        1.584893192f, 1.678804018f, 1.778279410f
     };
 
     eq->active = 0u;

@@ -87,13 +87,11 @@ extern menu_t m_music_mode_random;
 extern menu_t m_music_scope;
 extern menu_t m_music_scope_folder;
 extern menu_t m_music_scope_recursive;
-extern menu_t m_music_volume;
 extern menu_t m_music_display;
 extern menu_t m_music_display_inline;
 extern menu_t m_music_display_lyric;
 extern menu_t m_music_display_spectrum;
 extern menu_t m_music_lyric_offset;
-extern menu_t m_music_stereo_strength;
 extern menu_t m_music_timer;
 /* 描述文字随定时器状态更新，故不用 const menu_t */
 extern struct menu_t m_music_timer_remaining;

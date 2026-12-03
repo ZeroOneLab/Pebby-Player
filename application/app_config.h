@@ -30,7 +30,7 @@
 
 /* OS 资源与总线 */
 #define APP_OS_TICK_HZ                  1000u
-#define APP_OS_HEAP_BYTES               (69u * 1024u)   /**< RTOS 堆容量（字节） */
+#define APP_OS_HEAP_BYTES               (69u * 1024u - 128u) /**< RTOS 堆 */
 #define APP_I2C_EN                      (APP_AUDIO0_DEV_EN)
 
 /* 屏幕 UI */
