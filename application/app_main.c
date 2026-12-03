@@ -415,7 +415,6 @@ static void app_main_task(void *arg)
     uint32_t prev = os_svc_get_tick_ms();
     uint32_t last_poll = prev - 100u;
 #if APP_POWER_EN
-    uint32_t last_sample = prev - APP_SENSOR_VBAT_PERIOD_MS;
     uint32_t last_power_log = prev - 10000u;
 #endif
     while (1) {
@@ -437,10 +436,7 @@ static void app_main_task(void *arg)
         }
 #endif
 #if APP_POWER_EN
-        if (now - last_sample >= APP_SENSOR_VBAT_PERIOD_MS) {
-            last_sample = now;
-            app_power_update();
-        }
+        if (poll) app_power_update();
         if (now - last_power_log >= 10000u) {
             app_power_status_t power;
             int ret = app_power_get_status(&power);
@@ -449,6 +445,8 @@ static void app_main_task(void *arg)
                 LOG_W("[POWER] voltage unavailable: %d", ret);
             else if (power.supply == APP_POWER_SUPPLY_EXTERNAL)
                 LOG_I("[POWER] external");
+            else if (power.rechecking)
+                LOG_I("[POWER] battery recheck, SYS=%u mV", (unsigned)power.voltage_mv);
             else
                 LOG_I("[POWER] battery=%u%%%s", (unsigned)power.percent,
                       power.low_voltage ? " (below discharge limit)" : "");

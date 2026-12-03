@@ -319,7 +319,7 @@ void app_ui_draw_battery(int16_t x, int16_t y, const app_power_status_t *status)
 
     lcd_set_driver_mode(write_1);
     lcd_draw_bitmap(x, y, 16, 8, s_image_battery);
-    if (status && status->supply == APP_POWER_SUPPLY_EXTERNAL) {
+    if (app_ui_power_shows_external(status)) {
         lcd_draw_bitmap((int16_t)(x + 3), (int16_t)(y + 2), 8, 4,
                         s_image_battery_bolt);
         return;
@@ -347,7 +347,7 @@ void app_ui_draw_battery(int16_t x, int16_t y, const app_power_status_t *status)
 void app_ui_draw_power(int16_t x, int16_t y, const app_power_status_t *status)
 {
 #if APP_POWER_EN
-    if (status && status->supply == APP_POWER_SUPPLY_EXTERNAL) {
+    if (app_ui_power_shows_external(status)) {
         lcd_set_driver_mode(write_1);
         lcd_draw_utf8_string((int16_t)(x - 2), (int16_t)(y - 2), "USB");
         return;

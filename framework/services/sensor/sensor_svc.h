@@ -115,6 +115,9 @@ int sensor_svc_external_read_report(sensor_dev_base_t *sensor, uint8_t fails);
  */
 int sensor_svc_read_now(sensor_dev_base_t *sensor);
 
+/** @brief 尝试立即采样，服务锁忙时直接返回 ERR_BUSY。 */
+int sensor_svc_try_read_now(sensor_dev_base_t *sensor);
+
 /**
  * @brief   注销传感器
  * @param   [in] sensor: 传感器设备指针

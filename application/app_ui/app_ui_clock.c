@@ -701,20 +701,19 @@ static void clock_draw_status(void)
 #endif
 
 #if APP_POWER_EN
-    const int16_t percent_x = 108;
+    int16_t percent_x = 108;
     app_power_status_t power;
     int power_rc = app_power_get_status(&power);
-    char percent[4] = "--%";
+    char percent[sizeof("100%")] = "--%";
 
     app_ui_draw_battery(89, APP_UI_POWER_Y, power_rc == ERR_OK ? &power : NULL);
-    if (power_rc == ERR_OK && power.supply == APP_POWER_SUPPLY_EXTERNAL) {
+    if (power_rc == ERR_OK && app_ui_power_shows_external(&power)) {
         lcd_draw_utf8_string(percent_x, 0, "USB");
         return;
     }
     if (power_rc == ERR_OK && power.supply == APP_POWER_SUPPLY_BATTERY && power.percent <= 100u) {
-        unsigned display_percent = power.percent < 100u ? power.percent : 99u;
-
-        snprintf(percent, sizeof(percent), "%u%%", display_percent);
+        snprintf(percent, sizeof(percent), "%u%%", (unsigned)power.percent);
+        if (power.percent == 100u) percent_x = SCREEN_WIDTH - (int16_t)lcd_get_utf8_string_xlen(percent);
     }
     lcd_draw_utf8_string(percent_x, 0, percent);
 #endif

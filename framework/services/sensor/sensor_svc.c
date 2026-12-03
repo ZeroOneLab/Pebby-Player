@@ -321,7 +321,7 @@ int sensor_svc_external_read_report(sensor_dev_base_t *sensor, uint8_t fails)
     return ERR_NOT_FOUND;
 }
 
-int sensor_svc_read_now(sensor_dev_base_t *sensor)
+static int sensor_read_now(sensor_dev_base_t *sensor, uint32_t lock_timeout_ms)
 {
     int      ret = ERR_NOT_FOUND;
     uint8_t  do_deinit = 0;
@@ -330,9 +330,10 @@ int sensor_svc_read_now(sensor_dev_base_t *sensor)
     if (!sensor) return ERR_PARAM;
     if (!s_initialized) return ERR_NOT_READY;
 
-    /* 与周期采样共用同一把锁：立即采样排队等服务任务，不与其并发访问总线*/
-    if (os_svc_mutex_lock(s_mutex, SENSOR_SERVICE_LOCK_TIMEOUT_MS) != ERR_OK) {
-        LOG_W("read_now: lock busy > %u ms", (unsigned)SENSOR_SERVICE_LOCK_TIMEOUT_MS);
+    /* 与周期采样共用同一把锁，避免并发访问总线。 */
+    if (os_svc_mutex_lock(s_mutex, lock_timeout_ms) != ERR_OK) {
+        if (lock_timeout_ms)
+            LOG_W("read_now: lock busy > %u ms", (unsigned)lock_timeout_ms);
         return ERR_BUSY;
     }
 
@@ -388,11 +389,21 @@ int sensor_svc_read_now(sensor_dev_base_t *sensor)
     if (do_deinit) {
         sensor_dev_deinit(sensor);
         LOG_W("'%s' error after %u fails (read_now), deinited", sensor->name, total);
-    } else if (ret == ERR_OK) {
+    } else if (ret == ERR_OK && lock_timeout_ms) {
         LOG_D("'%s' read_now OK", sensor->name);
     }
 
     return ret;
+}
+
+int sensor_svc_read_now(sensor_dev_base_t *sensor)
+{
+    return sensor_read_now(sensor, SENSOR_SERVICE_LOCK_TIMEOUT_MS);
+}
+
+int sensor_svc_try_read_now(sensor_dev_base_t *sensor)
+{
+    return sensor_read_now(sensor, OS_NO_WAIT);
 }
 
 int sensor_svc_unregister(sensor_dev_base_t *sensor)

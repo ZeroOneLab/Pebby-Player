@@ -82,6 +82,12 @@ void app_ui_draw_power(int16_t x, int16_t y, const app_power_status_t *status);
 /** @brief 绘制电池外框，内部用电量、外供闪电或未知标记表示状态。 */
 void app_ui_draw_battery(int16_t x, int16_t y, const app_power_status_t *status);
 
+/** @brief 拔线后保持外供显示，直到有新的电池百分比。 */
+static inline uint8_t app_ui_power_shows_external(const app_power_status_t *status)
+{
+    return status && (status->supply == APP_POWER_SUPPLY_EXTERNAL || status->rechecking);
+}
+
 /** @brief 在页面选项列表顶部绘制左右键提示和分隔线。 */
 void app_ui_draw_options_hint(void);
 

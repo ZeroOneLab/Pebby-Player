@@ -4,6 +4,7 @@
  */
 
 #include "app_ui_system.h"
+#include "app_ui.h"
 #include "app_ui_snake.h"
 #include "app_ui_tetris.h"
 #include "app_ui_sokoban.h"
@@ -319,7 +320,7 @@ static void app_sys_battery_update(void)
                      (status.supply == APP_POWER_SUPPLY_EXTERNAL ? "外供SYS电压\n%s" : "SYS电压\n%s") :
                      (status.supply == APP_POWER_SUPPLY_EXTERNAL ? "External SYS\n%s" : "SYS Voltage\n%s"),
                  g_app_sys_voltage);
-        if (status.supply == APP_POWER_SUPPLY_EXTERNAL) {
+        if (app_ui_power_shows_external(&status)) {
             snprintf(g_app_sys_battery, sizeof(g_app_sys_battery), "USB");
             message = wegui.setting.language == zh_CN ? "外部供电" : "External power";
         } else {
