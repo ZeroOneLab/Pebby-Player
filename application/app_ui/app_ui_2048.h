@@ -43,7 +43,7 @@ void app_2048_ui_quit(void);
 uint8_t app_2048_ui_refresh(uint8_t frames, uint16_t time_count);
 
 /**
- * @brief   处理方向移动、中键暂停及长按操作菜单
+ * @brief   处理方向移动、中键暂停和菜单确认
  * @param   [in] key: 一上、二左、三下、四右、五中
  * @param   [in] event: 消抖后的按键事件
  * @retval  无

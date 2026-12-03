@@ -30,7 +30,7 @@
 #define GAME_2048_WIN_POWER     11u
 #define GAME_2048_MAX_POWER     17u
 
-enum { GAME_2048_PLAY, GAME_2048_PAUSED, GAME_2048_ACTIONS, GAME_2048_WIN,
+enum { GAME_2048_PLAY, GAME_2048_PAUSED, GAME_2048_WIN,
        GAME_2048_RESULT,
        GAME_2048_REVIEW, GAME_2048_WIN_REVIEW };
 
@@ -45,7 +45,6 @@ typedef struct {
     uint8_t state;
     uint8_t focus;
     uint8_t center_down;
-    uint8_t center_resume;
     uint8_t won;             /**< 达到 2048 后锁存，继续挑战不再重复提示 */
     uint8_t completed;       /**< 达到 131072 时结束本局 */
     uint8_t rank;
@@ -293,16 +292,21 @@ void app_2048_ui_quit(void)
     lcd_clear_gram();
 }
 
-/* 系统遮挡后保持暂停，由用户短按中键恢复。 */
+static void game_2048_pause(void)
+{
+    s_2048->state = GAME_2048_PAUSED;
+    s_2048->focus = 0u;
+    s_2048->center_down = 0u;
+    s_2048->dirty = 1u;
+}
+
+/* 系统遮挡后保持暂停，由用户选择继续。 */
 void app_2048_ui_loop(void)
 {
     if (!s_2048) return;
     if (app_ui_screen_is_obscured() || (wegui.tip.state != FREE && wegui.tip.state != EXITING)) {
         s_2048->center_down = 0u;
-        if (s_2048->state == GAME_2048_PLAY) {
-            s_2048->state = GAME_2048_PAUSED;
-            s_2048->dirty = 1u;
-        }
+        if (s_2048->state == GAME_2048_PLAY) game_2048_pause();
     }
 }
 
@@ -442,19 +446,8 @@ uint8_t app_2048_ui_refresh(uint8_t frames, uint16_t time_count)
         break;
     case GAME_2048_PAUSED:
         game_2048_board();
-        lcd_set_driver_mode(write_0);
-        lcd_fill_box(2, 22, 125, 51);
-        lcd_set_driver_mode(write_1);
-        lcd_draw_box(2, 22, 125, 51);
-        game_2048_center(25, chinese ? "已暂停" : "Paused");
-        game_2048_center(38, chinese ? "短按继续 长按选择" : "OK:Go Hold:Menu");
+        app_ui_draw_game_pause(s_2048->focus);
         break;
-    case GAME_2048_ACTIONS: {
-        char *choices[] = {chinese ? "重开" : "Restart", chinese ? "退出" : "Exit"};
-        game_2048_board();
-        app_ui_draw_game_panel(chinese ? "已暂停" : "Paused", choices, 2u, s_2048->focus);
-        break;
-    }
     case GAME_2048_WIN:
         game_2048_center(0, chinese ? "达到2048! 长按返回" : "2048 / Hold:Back");
         snprintf(text, sizeof(text), chinese ? "得分 %lu" : "Score: %lu", (unsigned long)s_2048->score);
@@ -491,7 +484,11 @@ static void game_2048_confirm(void)
     case GAME_2048_WIN_REVIEW:
         s_2048->state = GAME_2048_WIN;
         break;
-    case GAME_2048_ACTIONS:
+    case GAME_2048_PAUSED:
+        if (s_2048->focus == 0u) s_2048->state = GAME_2048_PLAY;
+        else if (s_2048->focus == 1u) game_2048_restart();
+        else (void)wegui_mlist_Back_menu();
+        break;
     case GAME_2048_RESULT:
         if (s_2048->focus) (void)wegui_mlist_Back_menu();
         else game_2048_restart();
@@ -507,7 +504,7 @@ static void game_2048_confirm(void)
     wegui_wait_key_release();
 }
 
-/* 中键按下冻结、松开切换暂停；长按只打开菜单，不触发短按确认。 */
+/* 打开暂停菜单的按键等待松开，之后才接受确认。 */
 void app_2048_ui_key(uint8_t key, Key_return_t event)
 {
     uint8_t state;
@@ -518,39 +515,38 @@ void app_2048_ui_key(uint8_t key, Key_return_t event)
         return;
     }
     state = s_2048->state;
+    if (key == 5u && state == GAME_2048_PLAY &&
+        (event == start_short_press || event == start_long_press)) {
+        game_2048_pause();
+        wegui_wait_key_release();
+        return;
+    }
     if (key == 5u && event == start_long_press) {
         s_2048->center_down = 0u;
-        if (state == GAME_2048_ACTIONS) s_2048->state = GAME_2048_PAUSED;
-        else if (state == GAME_2048_RESULT) s_2048->state = GAME_2048_REVIEW;
+        if (state == GAME_2048_RESULT) s_2048->state = GAME_2048_REVIEW;
         else if (state == GAME_2048_REVIEW) s_2048->state = GAME_2048_RESULT;
         else if (state == GAME_2048_WIN) s_2048->state = GAME_2048_WIN_REVIEW;
         else if (state == GAME_2048_WIN_REVIEW) s_2048->state = GAME_2048_WIN;
-        else { s_2048->state = GAME_2048_ACTIONS; s_2048->focus = 0u; }
         s_2048->dirty = 1u;
         wegui_wait_key_release();
         return;
     }
     if (key == 5u) {
-        if (event == start_short_press) {
-            s_2048->center_down = 1u;
-            if (state == GAME_2048_PLAY || state == GAME_2048_PAUSED) {
-                s_2048->center_resume = state == GAME_2048_PAUSED;
-                s_2048->state = GAME_2048_PAUSED;
-                s_2048->dirty = 1u;
-            }
-        } else if (event == end_short_press && s_2048->center_down) {
+        if (event == start_short_press) s_2048->center_down = 1u;
+        else if (event == end_short_press && s_2048->center_down) {
             s_2048->center_down = 0u;
-            if (state == GAME_2048_PAUSED) {
-                if (s_2048->center_resume) s_2048->state = GAME_2048_PLAY;
-                s_2048->dirty = 1u;
-            } else game_2048_confirm();
+            game_2048_confirm();
         } else s_2048->center_down = 0u;
         return;
     }
     if (event != start_short_press || key < 1u || key > 4u || s_2048->center_down ||
         state == GAME_2048_REVIEW || state == GAME_2048_WIN_REVIEW) return;
     if (state == GAME_2048_PLAY) game_2048_move(key == 1u ? 0u : key == 2u ? 3u : key == 3u ? 2u : 1u);
-    else {
+    else if (state == GAME_2048_PAUSED) {
+        if (key == 2u && s_2048->focus) s_2048->focus--;
+        else if (key == 4u && s_2048->focus < 2u) s_2048->focus++;
+        s_2048->dirty = 1u;
+    } else {
         if (key == 2u) s_2048->focus = 0u;
         else if (key == 4u) s_2048->focus = 1u;
         s_2048->dirty = 1u;

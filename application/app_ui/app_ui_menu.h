@@ -23,6 +23,7 @@ extern menu_t m_ebook_read;
 extern menu_t m_games;
 extern menu_t m_game_breakout;
 extern menu_t m_game_breakout_play;
+extern menu_t m_game_breakout_levels;
 extern menu_t m_game_breakout_scores;
 extern menu_t m_game_breakout_clear;
 extern menu_t m_game_snake;

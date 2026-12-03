@@ -32,12 +32,12 @@
 #define SNAKE_RECORD_KEY    "game.snake.top5"
 #define SNAKE_START_MS      240u
 #define SNAKE_MIN_MS        70u
+#define SNAKE_RESUME_MS     1000u
 
 enum {
     SNAKE_COUNTDOWN = 0,
     SNAKE_RUNNING,
     SNAKE_PAUSED,
-    SNAKE_ACTIONS,
     SNAKE_RESULT,
     SNAKE_REVIEW
 };
@@ -45,7 +45,6 @@ enum {
 /* 每个格子用两位指向下一节，尾到头可遍历；占用位图用于碰撞和生成食物。 */
 typedef struct {
     uint32_t last_step_ms;
-    uint32_t countdown_ms;
     uint32_t random;
     int record_error;
     int save_error;
@@ -64,9 +63,6 @@ typedef struct {
     uint8_t focus;
     uint8_t dirty;
     uint8_t center_down;
-    uint8_t center_resume;
-    uint8_t countdown_seconds;
-    uint8_t countdown_shown;
     uint8_t rank;
     uint8_t new_record;
     uint8_t won;
@@ -208,12 +204,10 @@ static void snake_food(void)
     }
 }
 
-static void snake_countdown(uint8_t seconds)
+static void snake_pause(void)
 {
-    s_snake->state = SNAKE_COUNTDOWN;
-    s_snake->countdown_ms = os_svc_get_tick_ms();
-    s_snake->countdown_seconds = seconds;
-    s_snake->countdown_shown = seconds;
+    s_snake->state = SNAKE_PAUSED;
+    s_snake->focus = 0u;
     s_snake->turn_count = 0u;
     s_snake->center_down = 0u;
     s_snake->dirty = 1u;
@@ -237,7 +231,11 @@ static void snake_restart(void)
         snake_set_link(cell, 1u);
     }
     snake_food();
-    snake_countdown(3u);
+    s_snake->state = SNAKE_RUNNING;
+    s_snake->last_step_ms = os_svc_get_tick_ms();
+    s_snake->turn_count = 0u;
+    s_snake->center_down = 0u;
+    s_snake->dirty = 1u;
 }
 
 /* 状态先进入结算，保证同一局最多提交一次；允许结算写 Flash 暂时影响音频。 */
@@ -333,28 +331,21 @@ void app_snake_ui_quit(void)
 /* 弹窗和屏幕遮挡后保持暂停；时钟回绕用无符号差值处理。 */
 void app_snake_ui_loop(void)
 {
-    uint32_t now, elapsed, interval, reduction;
+    uint32_t now, interval, reduction;
 
     if (!s_snake) return;
     if (app_ui_screen_is_obscured() ||
         (wegui.tip.state != FREE && wegui.tip.state != EXITING)) {
         s_snake->center_down = 0u;
-        if (s_snake->state == SNAKE_RUNNING || s_snake->state == SNAKE_COUNTDOWN) {
-            s_snake->state = SNAKE_PAUSED;
-            s_snake->turn_count = 0u;
-            s_snake->dirty = 1u;
-        }
+        if (s_snake->state == SNAKE_RUNNING || s_snake->state == SNAKE_COUNTDOWN)
+            snake_pause();
         return;
     }
     now = os_svc_get_tick_ms();
     if (s_snake->state == SNAKE_COUNTDOWN) {
-        elapsed = (uint32_t)(now - s_snake->countdown_ms) / 1000u;
-        if (elapsed >= s_snake->countdown_seconds) {
+        if (now - s_snake->last_step_ms >= SNAKE_RESUME_MS) {
             s_snake->state = SNAKE_RUNNING;
             s_snake->last_step_ms = now;
-            s_snake->dirty = 1u;
-        } else if (s_snake->countdown_shown != s_snake->countdown_seconds - elapsed) {
-            s_snake->countdown_shown = (uint8_t)(s_snake->countdown_seconds - elapsed);
             s_snake->dirty = 1u;
         }
     } else if (s_snake->state == SNAKE_RUNNING) {
@@ -496,12 +487,10 @@ uint8_t app_snake_ui_refresh(uint8_t frames, uint16_t time_count)
     case SNAKE_REVIEW:
         snake_draw_board();
         break;
-    case SNAKE_ACTIONS: {
-        char *choices[] = {chinese ? "重开" : "Restart", chinese ? "退出" : "Exit"};
+    case SNAKE_PAUSED:
         snake_draw_board();
-        app_ui_draw_game_panel(chinese ? "已暂停" : "Paused", choices, 2u, s_snake->focus);
+        app_ui_draw_game_pause(s_snake->focus);
         break;
-    }
     case SNAKE_RESULT:
         snake_center_text(0, s_snake->won ? (chinese ? "完成 长按返回" : "Win / Hold:Back") :
                           s_snake->new_record ? (chinese ? "新纪录! 长按返回" : "New best / Hold:Back") :
@@ -517,22 +506,17 @@ uint8_t app_snake_ui_refresh(uint8_t frames, uint16_t time_count)
         }
         snake_choices(45, chinese ? "重开" : "Restart", chinese ? "退出" : "Exit");
         break;
+    case SNAKE_COUNTDOWN:
+        snake_draw_board();
+        lcd_set_driver_mode(write_0);
+        lcd_fill_box(2, 22, 125, 51);
+        lcd_set_driver_mode(write_1);
+        lcd_draw_box(2, 22, 125, 51);
+        snake_center_text(25, "1");
+        snake_center_text(38, chinese ? "准备" : "Ready");
+        break;
     default:
         snake_draw_board();
-        if (s_snake->state == SNAKE_PAUSED || s_snake->state == SNAKE_COUNTDOWN) {
-            lcd_set_driver_mode(write_0);
-            lcd_fill_box(2, 22, 125, 51);
-            lcd_set_driver_mode(write_1);
-            lcd_draw_box(2, 22, 125, 51);
-            if (s_snake->state == SNAKE_COUNTDOWN) {
-                snprintf(text, sizeof(text), "%u", (unsigned)s_snake->countdown_shown);
-                snake_center_text(25, text);
-                snake_center_text(38, chinese ? "准备" : "Ready");
-            } else {
-                snake_center_text(25, chinese ? "已暂停" : "Paused");
-                snake_center_text(38, chinese ? "短按继续 长按选择" : "OK:Go Hold:Menu");
-            }
-        }
         break;
     }
     return 1u;
@@ -541,15 +525,21 @@ uint8_t app_snake_ui_refresh(uint8_t frames, uint16_t time_count)
 static void snake_confirm(void)
 {
     if (s_snake->state == SNAKE_REVIEW) s_snake->state = SNAKE_RESULT;
-    else if (s_snake->state == SNAKE_ACTIONS || s_snake->state == SNAKE_RESULT) {
+    else if (s_snake->state == SNAKE_RESULT) {
         if (s_snake->focus) (void)wegui_mlist_Back_menu();
         else snake_restart();
+    } else if (s_snake->state == SNAKE_PAUSED) {
+        if (s_snake->focus == 0u) {
+            s_snake->state = SNAKE_COUNTDOWN;
+            s_snake->last_step_ms = os_svc_get_tick_ms();
+        } else if (s_snake->focus == 1u) snake_restart();
+        else (void)wegui_mlist_Back_menu();
     }
     if (s_snake) s_snake->dirty = 1u;
     wegui_wait_key_release();
 }
 
-/* 中键按下先冻结，松开才切换暂停；长按独立消费，不触发短按确认。 */
+/* 打开暂停菜单的按键等待松开，之后才接受确认。 */
 void app_snake_ui_key(uint8_t key, Key_return_t event)
 {
     uint8_t state;
@@ -560,36 +550,32 @@ void app_snake_ui_key(uint8_t key, Key_return_t event)
         return;
     }
     state = s_snake->state;
-    if (key == 5u && event == start_long_press) {
-        s_snake->center_down = 0u;
-        s_snake->turn_count = 0u;
-        if (state == SNAKE_ACTIONS) s_snake->state = SNAKE_PAUSED;
-        else if (state == SNAKE_RESULT) s_snake->state = SNAKE_REVIEW;
-        else if (state == SNAKE_REVIEW) s_snake->state = SNAKE_RESULT;
-        else { s_snake->state = SNAKE_ACTIONS; s_snake->focus = 0u; }
-        s_snake->dirty = 1u;
-        wegui_wait_key_release();
-        return;
-    }
     if (key == 5u) {
-        if (event == start_short_press) {
+        if ((state == SNAKE_RUNNING || state == SNAKE_COUNTDOWN) &&
+            (event == start_short_press || event == start_long_press)) {
+            snake_pause();
+            wegui_wait_key_release();
+        } else if (event == start_short_press) {
             s_snake->center_down = 1u;
-            if (state == SNAKE_RUNNING || state == SNAKE_PAUSED || state == SNAKE_COUNTDOWN) {
-                s_snake->center_resume = state == SNAKE_PAUSED;
-                s_snake->state = SNAKE_PAUSED;
-                s_snake->turn_count = 0u;
-                s_snake->dirty = 1u;
-            }
         } else if (event == end_short_press && s_snake->center_down) {
             s_snake->center_down = 0u;
-            if (state == SNAKE_PAUSED) {
-                if (s_snake->center_resume) snake_countdown(1u);
-            } else snake_confirm();
-        } else if (event != end_short_press) s_snake->center_down = 0u;
+            snake_confirm();
+        } else {
+            s_snake->center_down = 0u;
+            if (event == start_long_press && (state == SNAKE_RESULT || state == SNAKE_REVIEW)) {
+                s_snake->state = state == SNAKE_RESULT ? SNAKE_REVIEW : SNAKE_RESULT;
+                s_snake->dirty = 1u;
+                wegui_wait_key_release();
+            }
+        }
         return;
     }
     if (event != start_short_press) return;
-    if (state == SNAKE_ACTIONS || state == SNAKE_RESULT) {
+    if (state == SNAKE_PAUSED) {
+        if (key == 2u && s_snake->focus) s_snake->focus--;
+        else if (key == 4u && s_snake->focus < 2u) s_snake->focus++;
+        s_snake->dirty = 1u;
+    } else if (state == SNAKE_RESULT) {
         if (key == 2u) s_snake->focus = 0u;
         else if (key == 4u) s_snake->focus = 1u;
         s_snake->dirty = 1u;

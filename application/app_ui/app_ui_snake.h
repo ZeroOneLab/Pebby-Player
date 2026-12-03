@@ -11,7 +11,7 @@
 #include "wegui_4key_port.h"
 
 /**
- * @brief   进入新对局，读取成绩并开始倒计时；申请失败由页面提示
+ * @brief   读取成绩并开始新对局，开局倒计时为 1 秒
  * @param   无
  * @retval  无
  */
@@ -21,7 +21,7 @@ void app_snake_ui_begin(void);
 int app_snake_ui_read_scores(uint32_t *scores);
 
 /**
- * @brief   按 OS 毫秒时间推进对局；弹窗和熄屏提示期间自动暂停
+ * @brief   推进对局，系统弹窗或熄屏后等待手动继续
  * @param   无
  * @retval  无
  * @note    结束后保留终局棋盘，等待用户打开操作菜单。
@@ -29,7 +29,7 @@ int app_snake_ui_read_scores(uint32_t *scores);
 void app_snake_ui_loop(void);
 
 /**
- * @brief   释放页面持有的堆内存；放弃中的对局不结算
+ * @brief   归还共享游戏状态区，放弃中的对局不结算
  * @param   无
  * @retval  无
  */

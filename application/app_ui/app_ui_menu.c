@@ -487,7 +487,7 @@ menu_t m_game_breakout_play = {
     .fatherMenu = &m_game_breakout,
     .nextMenu = &s_breakout_help,
     .titel = { .str_zh_CN = "打砖块", .str_en_US = "Breakout" },
-    .discribe = { .str_zh_CN = "1.选择关卡", .str_en_US = "1.Select Level" },
+    .discribe = { .str_zh_CN = "1.开始游戏", .str_en_US = "1.Play" },
     .menuType = mPorgram,
     .menuPar.mPorgram_Par = {
         .begin_fun = app_breakout_ui_begin,
@@ -513,10 +513,24 @@ menu_t m_game_breakout_scores = {
 menu_t m_game_breakout_clear = {
     .fatherMenu = &m_game_breakout,
     .subMenu = &s_game_clear_confirm,
-    .titel = { .str_zh_CN = "清除记录?", .str_en_US = "Clear Records?" },
+    .nextMenu = &m_game_breakout_levels,
+    .titel = { .str_zh_CN = "清除进度?", .str_en_US = "Clear Progress?" },
     .discribe = { .str_zh_CN = "4.清除记录", .str_en_US = "4.Clear Records" },
     .menuType = mList,
     .menuPar.mList_Par = { .begin_fun = wegui_wait_key_release },
+};
+
+menu_t m_game_breakout_levels = {
+    .fatherMenu = &m_game_breakout,
+    .titel = { .str_zh_CN = "选择关卡", .str_en_US = "Select level" },
+    .discribe = { .str_zh_CN = "5.选择关卡", .str_en_US = "5.Select level" },
+    .menuType = mPorgram,
+    .menuPar.mPorgram_Par = {
+        .begin_fun = app_breakout_ui_levels_begin,
+        .loop_fun = app_breakout_ui_loop,
+        .quit_fun = app_breakout_ui_quit,
+        .refresh_fun = app_breakout_ui_refresh,
+    },
 };
 
 menu_t m_game_2048_play = {
@@ -2198,10 +2212,10 @@ static const wegui_string_t s_ebook_format_pages[] = {
 static const wegui_string_t s_snake_help_pages[] = {
     { .str_zh_CN = "方向键控制转向\n吃食物长一格\n每个食物加10分\n蛇会逐步加速",
       .str_en_US = "Arrows steer\nFood adds a segment\n10 points per food\nEat more to speed up" },
-    { .str_zh_CN = "撞墙或撞身结束\n填满棋盘即获胜\n短按中键暂停\n长按可重开或退出",
-      .str_en_US = "Hitting wall/body\nends the game\nFill board to win\nCenter: pause/resume" },
-    { .str_zh_CN = "长按中键打开选项\n左右键选择选项\n短按中键确认\n结算后可查看榜单",
-      .str_en_US = "Hold center: options\nL/R choose an action\nTap center: confirm\nSee scores afterward" },
+    { .str_zh_CN = "撞墙或撞身结束\n填满棋盘即获胜\n结算后可查看榜单",
+      .str_en_US = "Hitting wall/body\nends the game\nFill board to win\nSee scores afterward" },
+    { .str_zh_CN = "中键打开暂停菜单\n左右选择，中键确认\n继续时倒数1秒",
+      .str_en_US = "Center: pause menu\nL/R, tap center\nResume after 1 sec" },
 };
 
 static const wegui_string_t s_tetris_help_pages[] = {
@@ -2209,17 +2223,17 @@ static const wegui_string_t s_tetris_help_pages[] = {
       .str_en_US = "Hold upright\nL/R moves the piece\nUp rotates clockwise\nDown speeds up drop" },
     { .str_zh_CN = "填满一行即消除\n消1/2/3/4行得\n100/300/500/800分\n实际得分乘等级",
       .str_en_US = "Fill a row to clear\nClear 1/2/3/4 rows:\n100/300/500/800 pts\nMultiply by level" },
-    { .str_zh_CN = "每消10行升一级\n堆到顶时结束\n短按中键暂停\n长按可重开或退出",
-      .str_en_US = "Level up per 10 rows\nStack to top to end\nTap center to pause\nHold center: options" },
+    { .str_zh_CN = "每消10行升一级\n堆到顶时结束\n中键打开暂停菜单\n上下选择，中键确认",
+      .str_en_US = "Level up per 10 rows\nStack to top to end\nCenter: pause menu\nUp/Down, tap center" },
 };
 
 static const wegui_string_t s_sokoban_help_pages[] = {
     { .str_zh_CN = "方向键控制移动\n推动箱子到目标格\n带叉方框是箱子\n小方框是目标格",
       .str_en_US = "Arrows move you\nPush boxes to goals\nBox with X: crate\nSmall square: goal" },
-    { .str_zh_CN = "箱子全部归位过关\n步数越少越好\n每关单独记成绩\n短按中键撤销一步",
-      .str_en_US = "All boxes on goals:\nlevel complete\nFewest moves saved\nTap center to undo" },
-    { .str_zh_CN = "长按中键选操作\n可重开或选关\n也可退出游戏",
-      .str_en_US = "Hold center: options\nRetry or pick level\nOr exit the game" },
+    { .str_zh_CN = "箱子全部归位过关\n步数越少越好\n每关单独记成绩",
+      .str_en_US = "All boxes on goals:\nlevel complete\nFewest moves saved" },
+    { .str_zh_CN = "单击中键暂停\n双击中键撤销一步\n可继续、重玩或退出\n在游戏外选择关卡",
+      .str_en_US = "Tap center: pause\nDouble tap: undo\nResume, retry, exit\nPick levels outside" },
 };
 
 static const wegui_string_t s_2048_help_pages[] = {
@@ -2227,19 +2241,21 @@ static const wegui_string_t s_2048_help_pages[] = {
       .str_en_US = "Arrows slide tiles\nEqual tiles merge\nGain that tile value\n2+2 adds 4 points" },
     { .str_zh_CN = "有移动才生成新块\n无路可走即结束\n达到2048后可选\n继续游戏或结算",
       .str_en_US = "A valid move adds\none new tile\nNo moves ends play\nAt 2048: play or end" },
-    { .str_zh_CN = "短按中键暂停\n再按继续游戏\n长按可重开或退出\n结算后可查看榜单",
-      .str_en_US = "Tap center to pause\nTap again to resume\nHold center: options\nSee scores afterward" },
+    { .str_zh_CN = "中键打开暂停菜单\n左右选择，中键确认\n可继续、重玩或退出\n结算后可查看榜单",
+      .str_en_US = "Center: pause menu\nL/R, tap center\nResume, retry, exit\nSee scores afterward" },
 };
 
 static const wegui_string_t s_breakout_help_pages[] = {
-    { .str_zh_CN = "上下选关 右键进入\n左右长按移动挡板\n中键发球或暂停\n长按可重开或退出",
-      .str_en_US = "Up/Down picks level\nRight starts level\nHold L/R to move\nCenter: serve/pause" },
+    { .str_zh_CN = "开始游戏进上次关卡\n首次从第1关开始\n选择关卡可上下选\n右键开始此关",
+      .str_en_US = "Play: last level\nFirst play: level 1\nUp/Down picks level\nRight starts level" },
+    { .str_zh_CN = "左右长按移动挡板\n短按中键发球\n发球前长按可暂停",
+      .str_en_US = "Hold L/R to move\nTap center to serve\nHold before serving\nto pause" },
     { .str_zh_CN = "实心砖可以击碎\n空心挡墙打不碎\n清掉实心砖过关\n落球损失一条命",
       .str_en_US = "Solid bricks break\nHollow walls remain\nClear solids to win\nMiss: lose one life" },
-    { .str_zh_CN = "每关有3条命\n用完即结束\n长按中键打开选项\n结束后可回看棋盘",
-      .str_en_US = "3 lives per level\nLose all to end play\nHold center: options\nReview final board" },
-    { .str_zh_CN = "每块实心砖加10分\n通关后保存纪录\n选关可看每关\n最佳剩余命数",
-      .str_en_US = "10 points per brick\nClears save records\nLevel select shows\nbest lives left" },
+    { .str_zh_CN = "每关有3条命\n用完即结束\n打球时中键暂停\n结束后可回看棋盘",
+      .str_en_US = "3 lives per level\nLose all to end play\nCenter pauses play\nReview final board" },
+    { .str_zh_CN = "每块实心砖加10分\n通关后保存记录\n选关可看最佳命数\n清除记录重置进度",
+      .str_en_US = "10 points per brick\nClears save records\nBest lives on select\nClear resets progress" },
 };
 
 static const wegui_string_t s_clock_help_pages[] = {

@@ -35,14 +35,20 @@
 #define TETRIS_REPEAT_DELAY  180u
 #define TETRIS_REPEAT_MS     65u
 #define TETRIS_SOFT_MS       40u
+#define TETRIS_RESUME_MS     1000u
 
 enum {
     TETRIS_COUNTDOWN = 0,
     TETRIS_RUNNING,
     TETRIS_PAUSED,
-    TETRIS_ACTIONS,
     TETRIS_RESULT,
     TETRIS_REVIEW
+};
+
+enum {
+    TETRIS_CONTINUE = 0,
+    TETRIS_RESTART,
+    TETRIS_EXIT
 };
 
 /* 每行四位，从低位行开始；四个朝向按顺时针排列，O 保持原位。 */
@@ -89,16 +95,12 @@ typedef struct {
     uint8_t bag[7];
     uint8_t bag_index;         /**< 下一块的袋内下标，七表示需重新洗牌 */
     uint8_t state;
-    uint8_t focus;             /**< 两项选择的焦点：零为左，一为右 */
+    uint8_t focus;
     uint8_t grounded;
     uint8_t lock_resets;
     uint8_t held_key;          /**< 连动逻辑键：二左、三下、四右，零表示未按住 */
     uint8_t repeating;
     uint8_t center_down;
-    uint8_t center_resume;
-    /* 倒计时总长与当前显示值，单位为秒。 */
-    uint8_t countdown_seconds;
-    uint8_t countdown_shown;
     uint8_t rank;              /**< 入榜名次一至五，零表示未入榜 */
     uint8_t new_record;
     uint8_t scores_dirty;
@@ -412,14 +414,19 @@ static void tetris_lock(void)
     tetris_spawn();
 }
 
-static void tetris_countdown(uint8_t seconds)
+static void tetris_pause(void)
+{
+    s_tetris->state = TETRIS_PAUSED;
+    s_tetris->focus = TETRIS_CONTINUE;
+    s_tetris->held_key = 0u;
+    s_tetris->center_down = 0u;
+    s_tetris->dirty = 1u;
+}
+
+static void tetris_resume(void)
 {
     s_tetris->state = TETRIS_COUNTDOWN;
     s_tetris->countdown_ms = os_svc_get_tick_ms();
-    s_tetris->countdown_seconds = seconds;
-    s_tetris->countdown_shown = seconds;
-    s_tetris->held_key = 0u;
-    s_tetris->center_down = 0u;
     s_tetris->dirty = 1u;
 }
 
@@ -431,10 +438,12 @@ static void tetris_restart(void)
     s_tetris->rank = 0u;
     s_tetris->new_record = 0u;
     s_tetris->focus = 0u;
+    s_tetris->held_key = 0u;
+    s_tetris->center_down = 0u;
+    s_tetris->state = TETRIS_RUNNING;
     s_tetris->bag_index = 7u;
     s_tetris->next = tetris_draw_piece();
     tetris_spawn();
-    tetris_countdown(3u);
 }
 
 /* 遮挡清除按住状态并保持暂停；遮挡结束后由中键触发恢复倒计时。 */
@@ -445,10 +454,8 @@ static void tetris_pause_for_overlay(void)
         (wegui.tip.state != FREE && wegui.tip.state != EXITING)) {
         s_tetris->center_down = 0u;
         s_tetris->held_key = 0u;
-        if (s_tetris->state == TETRIS_RUNNING || s_tetris->state == TETRIS_COUNTDOWN) {
-            s_tetris->state = TETRIS_PAUSED;
-            s_tetris->dirty = 1u;
-        }
+        if (s_tetris->state == TETRIS_RUNNING || s_tetris->state == TETRIS_COUNTDOWN)
+            tetris_pause();
     }
 }
 
@@ -541,6 +548,31 @@ static void tetris_choices(int y, char *left, char *right)
     lcd_set_driver_mode(write_1);
 }
 
+static void tetris_pause_panel(uint8_t chinese)
+{
+    char *labels[] = {chinese ? "继续" : "Resume", chinese ? "重玩" : "Replay",
+                      chinese ? "退出" : "Exit"};
+
+    lcd_set_driver_mode(write_0);
+    tetris_fill(1, 32, 62, 96);
+    lcd_set_driver_mode(write_1);
+    tetris_box(1, 32, 62, 96);
+    tetris_center(35, chinese ? "已暂停" : "Paused");
+    for (uint8_t i = 0u; i < 3u; i++) {
+        int y = 49 + i * 15;
+
+        if (i == s_tetris->focus) {
+            tetris_fill(3, y, 60, y + 13);
+            lcd_set_driver_mode(write_0);
+            tetris_fill(7, y + 4, 7, y + 8);
+            tetris_fill(8, y + 5, 8, y + 7);
+            tetris_fill(9, y + 6, 9, y + 6);
+        }
+        tetris_center(y + 1, labels[i]);
+        lcd_set_driver_mode(write_1);
+    }
+}
+
 static void tetris_cell(int col, int row, uint8_t hollow)
 {
     int x = 12 + col * 4;
@@ -606,15 +638,9 @@ static void tetris_draw_frame(void)
     case TETRIS_REVIEW:
         tetris_board();
         break;
-    case TETRIS_ACTIONS:
+    case TETRIS_PAUSED:
         tetris_board();
-        lcd_set_driver_mode(write_0);
-        tetris_fill(1, 37, 62, 94);
-        lcd_set_driver_mode(write_1);
-        tetris_box(1, 37, 62, 94);
-        tetris_center(40, chinese ? "已暂停" : "Paused");
-        tetris_choices(54, chinese ? "重开" : "New", chinese ? "退出" : "Exit");
-        tetris_center(78, chinese ? "确认" : "Confirm");
+        tetris_pause_panel(chinese);
         break;
     case TETRIS_RESULT:
         tetris_center(6, s_tetris->new_record ? (chinese ? "新纪录!" : "New best!") :
@@ -633,23 +659,17 @@ static void tetris_draw_frame(void)
         tetris_choices(86, chinese ? "重开" : "New", chinese ? "退出" : "Exit");
         tetris_center(112, chinese ? "长按返回" : "Hold:Back");
         break;
+    case TETRIS_COUNTDOWN:
+        tetris_board();
+        lcd_set_driver_mode(write_0);
+        tetris_fill(1, 39, 62, 91);
+        lcd_set_driver_mode(write_1);
+        tetris_box(1, 39, 62, 91);
+        tetris_center(47, "1");
+        tetris_center(68, chinese ? "准备" : "Ready");
+        break;
     default:
         tetris_board();
-        if (s_tetris->state == TETRIS_PAUSED || s_tetris->state == TETRIS_COUNTDOWN) {
-            lcd_set_driver_mode(write_0);
-            tetris_fill(1, 39, 62, 91);
-            lcd_set_driver_mode(write_1);
-            tetris_box(1, 39, 62, 91);
-            if (s_tetris->state == TETRIS_COUNTDOWN) {
-                snprintf(text, sizeof(text), "%u", (unsigned)s_tetris->countdown_shown);
-                tetris_center(47, text);
-                tetris_center(68, chinese ? "准备" : "Ready");
-            } else {
-                tetris_center(44, chinese ? "已暂停" : "Paused");
-                tetris_center(60, chinese ? "短按继续" : "OK:Go");
-                tetris_center(76, chinese ? "长按选择" : "Hold:Menu");
-            }
-        }
         break;
     }
 }
@@ -746,20 +766,16 @@ void app_tetris_ui_quit(void)
 /* 按住连移与软降独立于菜单连发，阻塞后每轮最多补一次动作。 */
 void app_tetris_ui_loop(void)
 {
-    uint32_t now, interval, elapsed;
+    uint32_t now, interval;
 
     if (!s_tetris) return;
     tetris_pause_for_overlay();
     now = os_svc_get_tick_ms();
     if (s_tetris->state == TETRIS_COUNTDOWN) {
-        elapsed = (uint32_t)(now - s_tetris->countdown_ms) / 1000u;
-        if (elapsed >= s_tetris->countdown_seconds) {
+        if (now - s_tetris->countdown_ms >= TETRIS_RESUME_MS) {
             s_tetris->state = TETRIS_RUNNING;
             s_tetris->drop_ms = now;
             s_tetris->lock_ms = now;
-            s_tetris->dirty = 1u;
-        } else if (s_tetris->countdown_shown != s_tetris->countdown_seconds - elapsed) {
-            s_tetris->countdown_shown = (uint8_t)(s_tetris->countdown_seconds - elapsed);
             s_tetris->dirty = 1u;
         }
         return;
@@ -822,9 +838,13 @@ int app_tetris_ui_reset_scores(void)
 static void tetris_confirm(void)
 {
     if (s_tetris->state == TETRIS_REVIEW) s_tetris->state = TETRIS_RESULT;
-    else if (s_tetris->state == TETRIS_ACTIONS || s_tetris->state == TETRIS_RESULT) {
+    else if (s_tetris->state == TETRIS_RESULT) {
         if (s_tetris->focus) (void)wegui_mlist_Back_menu();
         else tetris_restart();
+    } else if (s_tetris->state == TETRIS_PAUSED) {
+        if (s_tetris->focus == TETRIS_CONTINUE) tetris_resume();
+        else if (s_tetris->focus == TETRIS_RESTART) tetris_restart();
+        else (void)wegui_mlist_Back_menu();
     }
     if (s_tetris) s_tetris->dirty = 1u;
     wegui_wait_key_release();
@@ -848,32 +868,24 @@ void app_tetris_ui_key(uint8_t key, Key_return_t event)
     }
     state = s_tetris->state;
     key = portrait_keys[g_app_tetris_direction == APP_TETRIS_SCREEN_RIGHT][key];
-    if (key == 5u && event == start_long_press) {
-        s_tetris->center_down = 0u;
-        s_tetris->held_key = 0u;
-        if (state == TETRIS_ACTIONS) s_tetris->state = TETRIS_PAUSED;
-        else if (state == TETRIS_RESULT) s_tetris->state = TETRIS_REVIEW;
-        else if (state == TETRIS_REVIEW) s_tetris->state = TETRIS_RESULT;
-        else { s_tetris->state = TETRIS_ACTIONS; s_tetris->focus = 0u; }
-        s_tetris->dirty = 1u;
-        wegui_wait_key_release();
-        return;
-    }
     if (key == 5u) {
-        if (event == start_short_press) {
+        if ((state == TETRIS_RUNNING || state == TETRIS_COUNTDOWN) &&
+            (event == start_short_press || event == start_long_press)) {
+            tetris_pause();
+            wegui_wait_key_release();
+        } else if (event == start_short_press) {
             s_tetris->center_down = 1u;
-            if (state == TETRIS_RUNNING || state == TETRIS_COUNTDOWN || state == TETRIS_PAUSED) {
-                s_tetris->center_resume = state == TETRIS_PAUSED;
-                s_tetris->state = TETRIS_PAUSED;
-                s_tetris->held_key = 0u;
-                s_tetris->dirty = 1u;
-            }
         } else if (event == end_short_press && s_tetris->center_down) {
             s_tetris->center_down = 0u;
-            if (state == TETRIS_PAUSED) {
-                if (s_tetris->center_resume) tetris_countdown(1u);
-            } else tetris_confirm();
-        } else if (event != end_short_press) s_tetris->center_down = 0u;
+            tetris_confirm();
+        } else {
+            s_tetris->center_down = 0u;
+            if (event == start_long_press && (state == TETRIS_RESULT || state == TETRIS_REVIEW)) {
+                s_tetris->state = state == TETRIS_RESULT ? TETRIS_REVIEW : TETRIS_RESULT;
+                s_tetris->dirty = 1u;
+                wegui_wait_key_release();
+            }
+        }
         return;
     }
     if (event == end_short_press || event == end_long_press || event == end_long_long_press) {
@@ -881,7 +893,15 @@ void app_tetris_ui_key(uint8_t key, Key_return_t event)
         return;
     }
     if (event != start_short_press) return;
-    if (state == TETRIS_ACTIONS || state == TETRIS_RESULT) {
+    if (state == TETRIS_PAUSED) {
+        if (key == 1u && s_tetris->focus > 0u) {
+            s_tetris->focus--;
+            s_tetris->dirty = 1u;
+        } else if (key == 3u && s_tetris->focus < TETRIS_EXIT) {
+            s_tetris->focus++;
+            s_tetris->dirty = 1u;
+        }
+    } else if (state == TETRIS_RESULT) {
         if (key == 2u) s_tetris->focus = 0u;
         else if (key == 4u) s_tetris->focus = 1u;
         s_tetris->dirty = 1u;

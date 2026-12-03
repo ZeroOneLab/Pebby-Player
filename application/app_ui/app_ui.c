@@ -247,7 +247,7 @@ void app_ui_draw_option_row(uint8_t row, char *label, char *value, uint8_t selec
     lcd_set_driver_mode(write_1);
 }
 
-void app_ui_draw_game_panel(char *title, char *const *choices, uint8_t count, uint8_t focus)
+void app_ui_draw_action_panel(char *title, char *const *choices, uint8_t count, uint8_t focus)
 {
     const int16_t left = 9, right = 118;
     uint8_t width = (uint8_t)((right - left - 3) / count);
@@ -269,7 +269,16 @@ void app_ui_draw_game_panel(char *title, char *const *choices, uint8_t count, ui
         lcd_draw_utf8_string(x + (width - label_width) / 2, 33, choices[i]);
         lcd_set_driver_mode(write_1);
     }
-    app_ui_draw_centered_text(47, wegui.setting.language == zh_CN ? "确认" : "Confirm");
+    app_ui_draw_centered_text(47, wegui.setting.language == zh_CN ? "左右选 中键确认" : "L/R: Pick  OK: Go");
+}
+
+void app_ui_draw_game_pause(uint8_t focus)
+{
+    uint8_t chinese = wegui.setting.language == zh_CN;
+    char *choices[] = {chinese ? "继续" : "Go", chinese ? "重玩" : "New",
+                       chinese ? "退出" : "Exit"};
+
+    app_ui_draw_action_panel(chinese ? "已暂停" : "Paused", choices, 3u, focus);
 }
 
 void app_ui_draw_centered_text(int16_t y, char *text)
@@ -751,7 +760,7 @@ static void app_ui_program_key(uint8_t key, Key_return_t ev)
         app_sokoban_ui_key(key, ev);
     else if (wegui.menu == &m_game_2048_play)
         app_2048_ui_key(key, ev);
-    else if (wegui.menu == &m_game_breakout_play)
+    else if (wegui.menu == &m_game_breakout_play || wegui.menu == &m_game_breakout_levels)
         app_breakout_ui_key(key, ev);
 #if APP_PLAYER_EN
     else if (wegui.menu == &m_music_play || wegui.menu == &m_music_favorites ||

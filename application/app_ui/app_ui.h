@@ -86,8 +86,11 @@ void app_ui_draw_text_row(int16_t y, char *left, char *center, char *right);
 /** @brief 绘制 13px 表头下的一行选项，右侧保留滚动条空间。 */
 void app_ui_draw_option_row(uint8_t row, char *label, char *value, uint8_t selected);
 
-/** @brief 在棋盘上绘制横向焦点的暂停面板。 */
-void app_ui_draw_game_panel(char *title, char *const *choices, uint8_t count, uint8_t focus);
+/** @brief 在当前画面叠加横向选择的操作面板。 */
+void app_ui_draw_action_panel(char *title, char *const *choices, uint8_t count, uint8_t focus);
+
+/** @brief 绘制横屏暂停菜单。 */
+void app_ui_draw_game_pause(uint8_t focus);
 
 /** @brief 按文字的实际像素宽度水平居中。 */
 void app_ui_draw_centered_text(int16_t y, char *text);

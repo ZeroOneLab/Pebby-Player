@@ -30,7 +30,7 @@ void app_sokoban_ui_levels_begin(void);
 int app_sokoban_ui_read_records(uint32_t *best);
 
 /**
- * @brief   在系统提示或屏幕遮挡时取消未完成的中键短按
+ * @brief   判定中键单击，在系统提示或屏幕遮挡时取消待处理按键
  * @param   无
  * @retval  无
  */
@@ -53,7 +53,7 @@ void app_sokoban_ui_quit(void);
 uint8_t app_sokoban_ui_refresh(uint8_t frames, uint16_t time_count);
 
 /**
- * @brief   处理五键事件，对局中短按中键撤销，长按打开操作菜单
+ * @brief   处理五键事件，对局中单击中键暂停，双击撤销一步
  * @param   [in] key: 一上、二左、三下、四右、五中
  * @param   [in] event: 消抖后的按键事件
  * @retval  无

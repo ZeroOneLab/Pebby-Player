@@ -28,6 +28,7 @@
 #define PADDLE_WIDTH     20
 #define PADDLE_STEP_X2   3
 #define PLAY_STEP_MS     10u
+#define RESUME_MS        1000u
 #define BRICK_TOP        16
 #define BRICK_WIDTH      7
 #define BRICK_HEIGHT     3
@@ -38,7 +39,7 @@
 #define START_LIVES      3u
 #define RECORD_KEY       "game.breakout.lives"
 
-enum { SELECT_LEVEL, SERVE, PLAY, PAUSE, OPTIONS, REVIEW, RESULT };
+enum { SELECT_LEVEL, SERVE, PLAY, PAUSE, RESUME_COUNTDOWN, REVIEW, RESULT };
 
 /* 每行低位对应左侧，固定墙和可击碎的砖使用独立位图。 */
 static const struct {
@@ -53,9 +54,11 @@ static const struct {
 };
 
 #define LEVEL_COUNT (sizeof(s_levels) / sizeof(s_levels[0]))
+#define RECORD_LIVES_BITS (2u * LEVEL_COUNT)
+#define RECORD_LIVES_MASK ((UINT32_C(1) << RECORD_LIVES_BITS) - 1u)
 
 typedef char breakout_level_count_matches[(LEVEL_COUNT == APP_BREAKOUT_LEVELS) ? 1 : -1];
-typedef char breakout_records_fit[(2u * LEVEL_COUNT < 32u) ? 1 : -1];
+typedef char breakout_records_fit[(LEVEL_COUNT <= 8u && RECORD_LIVES_BITS + 3u <= 32u) ? 1 : -1];
 
 typedef struct {
     key_base_t *left;
@@ -69,15 +72,17 @@ typedef struct {
     uint16_t bricks[ROWS];
     uint16_t score;
     uint8_t level, lives, phase, resume, focus, bricks_left, won, center_down;
-    uint8_t dirty;
+    uint8_t dirty, saved_level;
 } breakout_t;
 
 typedef char breakout_state_fits_budget[(sizeof(breakout_t) <= APP_UI_GAME_BYTES) ? 1 : -1];
 static breakout_t *s_game;
 
-static int breakout_load_records(uint32_t *records)
+/* 低位保留原有成绩编码，高位为上次开始的关卡。旧记录高位为零。 */
+static int breakout_load_records(uint32_t *records, uint8_t *level)
 {
     *records = 0u;
+    if (level) *level = 0u;
 #if APP_STORAGE_PARAM_EN
     uint32_t value;
     nvs_store_t *store = nvs_svc_store_find(APP_STORAGE_PARAM_STORE_NAME);
@@ -87,8 +92,10 @@ static int breakout_load_records(uint32_t *records)
     rc = nvs_svc_get_u32(store, RECORD_KEY, &value, 0u);
     if (rc == ERR_NOT_FOUND) return ERR_OK;
     if (rc != ERR_OK) return rc;
-    if (value >> (2u * LEVEL_COUNT)) return ERR_FS_CORRUPT;
-    *records = value;
+    const uint32_t saved_level = value >> RECORD_LIVES_BITS;
+    if (saved_level >= LEVEL_COUNT) return ERR_FS_CORRUPT;
+    *records = value & RECORD_LIVES_MASK;
+    if (level) *level = (uint8_t)saved_level;
 #endif
     return ERR_OK;
 }
@@ -99,7 +106,7 @@ int app_breakout_ui_read_records(uint32_t *best)
     int ret;
 
     if (!best) return ERR_PARAM;
-    ret = breakout_load_records(&records);
+    ret = breakout_load_records(&records, NULL);
     if (ret != ERR_OK) return ret;
     for (uint8_t i = 0u; i < APP_BREAKOUT_LEVELS; i++)
         best[i] = (records >> (2u * i)) & 3u;
@@ -118,30 +125,27 @@ int app_breakout_ui_reset_records(void)
 #endif
     if (s_game) {
         s_game->best_lives = 0u;
+        s_game->saved_level = 0u;
         s_game->record_error = ERR_OK;
         s_game->dirty = 1u;
     }
     return ERR_OK;
 }
 
-static int breakout_save_record(void)
+static int breakout_save_progress(uint32_t records)
 {
-    unsigned shift = 2u * s_game->level;
-    uint32_t mask = 3u << shift;
-    uint32_t result = (uint32_t)s_game->lives << shift;
-
     if (s_game->record_error != ERR_OK) return s_game->record_error;
-    if (result <= (s_game->best_lives & mask)) return ERR_OK;
-    result |= s_game->best_lives & ~mask;
+    if (records == s_game->best_lives && s_game->level == s_game->saved_level) return ERR_OK;
 #if APP_STORAGE_PARAM_EN
     nvs_store_t *store = nvs_svc_store_find(APP_STORAGE_PARAM_STORE_NAME);
-    int rc;
+    const uint32_t packed = records | ((uint32_t)s_game->level << RECORD_LIVES_BITS);
 
     if (!store) return ERR_NOT_READY;
-    rc = nvs_svc_set_u32(store, RECORD_KEY, result);
+    int rc = nvs_svc_set_u32(store, RECORD_KEY, packed);
     if (rc != ERR_OK) return rc;
 #endif
-    s_game->best_lives = result;
+    s_game->best_lives = records;
+    s_game->saved_level = s_game->level;
     return ERR_OK;
 }
 
@@ -162,6 +166,10 @@ static void serve(void)
 
 static void start_level(void)
 {
+    if (s_game->level != s_game->saved_level) {
+        int rc = breakout_save_progress(s_game->best_lives);
+        if (rc != ERR_OK) LOG_W("level selection not saved: %d", rc);
+    }
     memcpy(s_game->bricks, s_levels[s_game->level].bricks, sizeof(s_game->bricks));
     s_game->bricks_left = 0u;
     for (unsigned row = 0u; row < ROWS; row++) {
@@ -181,7 +189,13 @@ static void result(uint8_t won)
     s_game->phase = REVIEW;
     s_game->center_down = 0u;
     if (won) {
-        int rc = breakout_save_record();
+        const unsigned shift = 2u * s_game->level;
+        const uint32_t mask = 3u << shift;
+        const uint32_t result = (uint32_t)s_game->lives << shift;
+        uint32_t records = s_game->best_lives;
+
+        if (result > (records & mask)) records = (records & ~mask) | result;
+        int rc = breakout_save_progress(records);
 
         if (rc != ERR_OK) {
             LOG_W("level record not saved: %d", rc);
@@ -264,12 +278,13 @@ static void move_ball(void)
     }
 }
 
-void app_breakout_ui_begin(void)
+static void breakout_open(void)
 {
     s_game = app_ui_game_acquire(sizeof(*s_game));
     if (!s_game) return;
     memset(s_game, 0, sizeof(*s_game));
-    s_game->record_error = breakout_load_records(&s_game->best_lives);
+    s_game->record_error = breakout_load_records(&s_game->best_lives, &s_game->saved_level);
+    s_game->level = s_game->saved_level;
     if (s_game->record_error != ERR_OK)
         LOG_W("level records unavailable: %d", s_game->record_error);
     s_game->left = key_dev_registry_find(APP_KEY1_DEV_NAME);
@@ -278,10 +293,30 @@ void app_breakout_ui_begin(void)
     wegui_wait_key_release();
 }
 
+void app_breakout_ui_begin(void)
+{
+    breakout_open();
+    if (s_game) start_level();
+}
+
+void app_breakout_ui_levels_begin(void)
+{
+    breakout_open();
+}
+
 void app_breakout_ui_quit(void)
 {
     app_ui_game_release(s_game);
     s_game = NULL;
+}
+
+static void pause_game(void)
+{
+    s_game->resume = s_game->phase == SERVE ? SERVE : PLAY;
+    s_game->phase = PAUSE;
+    s_game->focus = 0u;
+    s_game->center_down = 0u;
+    s_game->dirty = 1u;
 }
 
 void app_breakout_ui_loop(void)
@@ -289,15 +324,23 @@ void app_breakout_ui_loop(void)
     uint32_t now;
     int move;
 
-    if (!s_game || (s_game->phase != SERVE && s_game->phase != PLAY)) return;
+    if (!s_game) return;
     if (app_ui_screen_is_obscured() || wegui.tip.state != FREE) {
-        s_game->resume = s_game->phase;
-        s_game->phase = PAUSE;
         s_game->center_down = 0u;
-        s_game->dirty = 1u;
+        if (s_game->phase == SERVE || s_game->phase == PLAY || s_game->phase == RESUME_COUNTDOWN)
+            pause_game();
         return;
     }
     now = os_svc_get_tick_ms();
+    if (s_game->phase == RESUME_COUNTDOWN) {
+        if (now - s_game->last_step >= RESUME_MS) {
+            s_game->phase = PLAY;
+            s_game->last_step = now;
+            s_game->dirty = 1u;
+        }
+        return;
+    }
+    if (s_game->phase != SERVE && s_game->phase != PLAY) return;
     if (now - s_game->last_step < PLAY_STEP_MS) return;
     s_game->last_step = now;
     move = (s_game->right && key_is_pressed(s_game->right)) -
@@ -372,47 +415,51 @@ uint8_t app_breakout_ui_refresh(uint8_t frames, uint16_t time_count)
     }
     s_game->dirty = wegui.tip.state != FREE;
     if (s_game->phase == SELECT_LEVEL) {
-        unsigned best = (unsigned)((s_game->best_lives >> (2u * s_game->level)) & 3u);
+        const unsigned best = (unsigned)((s_game->best_lives >> (2u * s_game->level)) & 3u);
+        unsigned completed = 0u;
 
-        app_ui_draw_text_row(0, chinese ? "选择关卡" : "Select level", NULL,
-                             chinese ? "上下选关" : "Up/Down");
-        lcd_draw_line(1, 12, SCREEN_WIDTH - 2, 12);
+        for (unsigned i = 0u; i < LEVEL_COUNT; i++) {
+            if ((s_game->best_lives >> (2u * i)) & 3u) completed++;
+        }
         snprintf(text, sizeof(text), chinese ? "关卡 %02u/%02u" : "Level %02u/%02u",
                  (unsigned)s_game->level + 1u, (unsigned)LEVEL_COUNT);
-        app_ui_draw_centered_text(15, text);
+        app_ui_draw_centered_text(0, text);
+        snprintf(text, sizeof(text), chinese ? "完成 %u/%u" : "Cleared %u/%u",
+                 completed, (unsigned)LEVEL_COUNT);
+        app_ui_draw_centered_text(14, text);
         if (s_game->record_error != ERR_OK)
-            app_ui_draw_centered_text(33, chinese ? "记录不可用" : "Record unavailable");
+            app_ui_draw_centered_text(28, chinese ? "记录不可用" : "Record unavailable");
         else if (!best)
-            app_ui_draw_centered_text(33, chinese ? "未通关" : "Not cleared");
+            app_ui_draw_centered_text(28, chinese ? "未通关" : "Not cleared");
         else {
             snprintf(text, sizeof(text), chinese ? "最佳剩 %u 命" : "Best lives: %u", best);
-            app_ui_draw_centered_text(27, chinese ? "已通关" : "Cleared");
-            app_ui_draw_centered_text(39, text);
+            app_ui_draw_centered_text(28, text);
         }
-        app_ui_draw_text_row(52, chinese ? "<返回" : "<Back", NULL, chinese ? "开始>" : "Play>");
-    } else if (s_game->phase == OPTIONS || s_game->phase == RESULT) {
-        uint8_t finished = s_game->phase == RESULT;
+        app_ui_draw_centered_text(40, chinese ? "上下选关" : "Up/Down: level");
+        app_ui_draw_centered_text(52, chinese ? "<返回  开始>" : "<Back  Play>");
+    } else if (s_game->phase == RESULT) {
         uint8_t first = first_option();
-        char *title = finished ? (s_game->won ? (chinese ? "过关" : "Cleared") :
-                                                (chinese ? "已结束" : "Finished")) :
-                                  (chinese ? "已暂停" : "Paused");
+        char *title = s_game->won ? (chinese ? "过关" : "Cleared") :
+                                    (chinese ? "已结束" : "Finished");
         char *actions[] = {
-            chinese ? "下关" : "Next", chinese ? "重开" : "New",
-            chinese ? "选关" : (first ? "Level" : "Lv"), chinese ? "退出" : "Exit",
+            chinese ? "下关" : "Next", chinese ? "重玩" : "New", chinese ? "退出" : "Exit",
         };
 
         draw_board(chinese);
-        app_ui_draw_game_panel(title, actions + first, 4u - first, s_game->focus);
+        app_ui_draw_action_panel(title, actions + first, 3u - first, s_game->focus);
     } else {
         draw_board(chinese);
-        if (s_game->phase == PAUSE || s_game->phase == SERVE || s_game->phase == REVIEW) {
+        if (s_game->phase == PAUSE) {
+            app_ui_draw_game_pause(s_game->focus);
+        } else if (s_game->phase == SERVE || s_game->phase == REVIEW ||
+                   s_game->phase == RESUME_COUNTDOWN) {
             char *hint = chinese ? "中键发球" : "OK: Serve";
 
             if (s_game->phase == REVIEW)
                 hint = s_game->won ? (chinese ? "过关 中键菜单" : "Clear / OK:Menu") :
                                      (chinese ? "结束 中键菜单" : "End / OK:Menu");
-            else if (s_game->phase == PAUSE)
-                hint = chinese ? "短按继续 长按选择" : "OK:Go Hold:Menu";
+            else if (s_game->phase == RESUME_COUNTDOWN)
+                hint = chinese ? "准备 1" : "Ready 1";
             lcd_set_driver_mode(write_0);
             lcd_fill_box(11, 43, 116, 55);
             lcd_set_driver_mode(write_1);
@@ -422,12 +469,21 @@ uint8_t app_breakout_ui_refresh(uint8_t frames, uint16_t time_count)
     return 1u;
 }
 
-static void options_confirm(void)
+static void pause_confirm(void)
+{
+    if (s_game->focus == 0u) {
+        s_game->phase = s_game->resume == SERVE ? SERVE : RESUME_COUNTDOWN;
+        s_game->last_step = os_svc_get_tick_ms();
+    } else if (s_game->focus == 1u) start_level();
+    else (void)wegui_mlist_Back_menu();
+    wegui_wait_key_release();
+}
+
+static void result_confirm(void)
 {
     switch (s_game->focus + first_option()) {
     case 0u: s_game->level++; start_level(); break;
     case 1u: start_level(); break;
-    case 2u: s_game->phase = SELECT_LEVEL; break;
     default: (void)wegui_mlist_Back_menu(); break;
     }
     wegui_wait_key_release();
@@ -445,39 +501,45 @@ void app_breakout_ui_key(uint8_t key, Key_return_t event)
         if (key == 2u && event == start_short_press) (void)wegui_mlist_Back_menu();
         return;
     }
+    if (key == 5u && (s_game->phase == PLAY || s_game->phase == RESUME_COUNTDOWN) &&
+        (event == start_short_press || event == start_long_press)) {
+        pause_game();
+        wegui_wait_key_release();
+        return;
+    }
     if (key == 5u && event == start_long_press && s_game->phase != SELECT_LEVEL) {
         s_game->center_down = 0u;
         switch (s_game->phase) {
         case REVIEW: review_menu(); break;
         case RESULT: s_game->phase = REVIEW; break;
-        case OPTIONS: s_game->phase = PAUSE; break;
-        default:
-            if (s_game->phase != PAUSE) s_game->resume = s_game->phase;
-            s_game->phase = OPTIONS;
-            s_game->focus = 0u;
-            break;
+        case SERVE: pause_game(); break;
+        default: break;
         }
         wegui_wait_key_release();
     } else if (key == 5u && event == end_short_press && s_game->center_down) {
         s_game->center_down = 0u;
         switch (s_game->phase) {
-        case SERVE: s_game->phase = PLAY; break;
-        case PLAY: s_game->resume = PLAY; s_game->phase = PAUSE; break;
-        case PAUSE: s_game->phase = s_game->resume; break;
+        case SERVE:
+            s_game->phase = PLAY;
+            s_game->last_step = os_svc_get_tick_ms();
+            break;
+        case PAUSE: pause_confirm(); break;
         case REVIEW: review_menu(); wegui_wait_key_release(); break;
-        case SELECT_LEVEL: start_level(); break;
-        default: options_confirm(); break;
+        case SELECT_LEVEL: start_level(); wegui_wait_key_release(); break;
+        case RESULT: result_confirm(); break;
+        default: break;
         }
     } else if (event == start_short_press) {
         if (key == 5u) s_game->center_down = 1u;
         else if (s_game->phase == SELECT_LEVEL) {
             if (key == 1u && s_game->level) s_game->level--;
             else if (key == 3u && s_game->level + 1u < LEVEL_COUNT) s_game->level++;
-            else if (key == 4u) start_level();
+            else if (key == 4u) { start_level(); wegui_wait_key_release(); }
             else if (key == 2u) (void)wegui_mlist_Back_menu();
-        } else if (s_game->phase == OPTIONS || s_game->phase == RESULT) {
+        } else if (s_game->phase == PAUSE || s_game->phase == RESULT) {
+            uint8_t last = s_game->phase == PAUSE ? 2u : 2u - first_option();
             if (key == 2u && s_game->focus) s_game->focus--;
-            else if (key == 4u && s_game->focus + first_option() < 3u) s_game->focus++;
+            else if (key == 4u && s_game->focus < last) s_game->focus++;
         }
     } else if (key == 5u && event != end_short_press) s_game->center_down = 0u;
     if (s_game) s_game->dirty = 1u;
