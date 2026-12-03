@@ -44,7 +44,7 @@ Pebby-Player 是一台用实体按键操作的便携音乐播放器。把 MP3、
 │  │  ├─ 播放声音
 │  │  │  ├─ 设备音量
 │  │  │  ├─ 立体声增强
-│  │  │  ├─ 均衡器（测试）
+│  │  │  ├─ 均衡器
 │  │  │  ├─ 单声道
 │  │  │  └─ 声道互换
 │  │  └─ 定时停止
@@ -118,10 +118,16 @@ Pebby-Player 是一台用实体按键操作的便携音乐播放器。把 MP3、
 - **时钟显示与设置**　开机显示日期、时间和电量。首页左键进入日期与时间设置，右键打开主菜单，上下键调音量，长按中键返回当前播放。
 - **供电状态**　外部供电时，时钟页显示 `USB`，电脑识别声卡后显示 `UAC`。拔线后，设备完成电量重估再切回电池百分比。
 - **秒表**　中键开始、暂停或继续计时，右键清零。
-- **倒计时**　提供 1、5、10、25 分钟预设，也可自定义时长。可暂停和继续，到点亮屏提醒。
+- **倒计时**　上下键切换 1、5、10、20、30、45、60 分钟预设，右键可自定义时长。可暂停和继续，到点亮屏提醒。
 - **闹钟**　可设置提醒时间及开关，到点亮屏。时钟菜单的「操作说明」可随时查看按键用法。
 
-![秒表实机演示，从时钟菜单进入秒表，开始计时后暂停](docs/图片/秒表演示.gif)
+<table>
+  <tr>
+    <td align="center"><a href="docs/图片/功能演示/时钟走时.gif"><img src="docs/图片/功能演示/时钟走时.gif" width="204" alt="时钟首页，秒数走动并跨到下一分钟"></a><br>时钟走时</td>
+    <td align="center"><a href="docs/图片/功能演示/秒表计时.gif"><img src="docs/图片/功能演示/秒表计时.gif" width="204" alt="按下中键启动秒表，显示秒和百分之一秒"></a><br>启动秒表</td>
+    <td align="center"><a href="docs/图片/功能演示/设置闹钟.gif"><img src="docs/图片/功能演示/设置闹钟.gif" width="204" alt="调整闹钟的小时和分钟，保存后开启闹钟"></a><br>设置并开启闹钟</td>
+  </tr>
+</table>
 
 ### 音乐
 
@@ -132,13 +138,19 @@ Pebby-Player 是一台用实体按键操作的便携音乐播放器。把 MP3、
 - **播放设置**
   - **播放模式与范围**　支持顺序播放、目录循环、单曲循环和随机播放。可选择当前文件夹或整张卡作为播放范围，随机播放限当前文件夹。
   - **播放显示**　可分别开关歌词和频谱，按毫秒提前或延后歌词，设置歌名与歌手同行显示，调节标题、歌词的滚动速度和标题滚动前的等待时间。
-  - **播放声音**　可调设备音量、立体声增强、单声道、声道互换和三段均衡器（测试）。EQ 每段可调 −10 至 +10 dB，「全部归零」可恢复到 0 dB。
+  - **播放声音**　可调设备音量、立体声增强、单声道、声道互换和三段均衡器。重低音、超重低音、人声突出和柔和高音互斥，关闭当前音效后恢复自定义曲线。「自定义」每段可调 −10 至 +10 dB，返回时自动保存并选中。用「对比上次」试听上次的曲线，开机时该对照曲线为 0 dB。
   - **定时停止**　可设定最多 90 分钟后停止播放，选择到时立即停或播完当前曲目再停，也可开启停止后休眠。
 - **累计听歌时间**　可在菜单中查看设备累计播放本地音乐的时长。
 - **音乐说明**　内置三种格式的规格说明。本机统一以 **16-bit PCM** 输出。MP3 最高 320 kbps、48 kHz。FLAC 支持最高 48 kHz、16/24-bit 音源，24-bit 解码后转为 16-bit 播放。WAV 支持最高 96 kHz 的 16-bit PCM。三种格式均支持单声道和双声道音源。
 - **按键说明**　播放页短按左右键切歌，长按可预览快退或快进，松开后跳到预览位置。中键短按暂停或继续，上下键调音量，长按可连续调节。
 
-![Pebby-Player 实机演示，从菜单浏览 SD 卡歌曲并进入播放界面](docs/图片/实机播放.gif)
+<table>
+  <tr>
+    <td align="center"><a href="docs/图片/功能演示/音乐播放与操作.gif"><img src="docs/图片/功能演示/音乐播放与操作.gif" width="212" alt="选歌并查看实时频谱，收藏、快进和切歌，最后长按中键打开播放面板，选择上级返回曲目列表"></a><br>播放操作与返回曲目列表</td>
+    <td align="center"><a href="docs/图片/功能演示/收藏与歌单.gif"><img src="docs/图片/功能演示/收藏与歌单.gif" width="212" alt="从音乐菜单查看已收藏的歌曲，再打开歌单查看曲目"></a><br>浏览收藏和歌单</td>
+    <td align="center"><a href="docs/图片/功能演示/播放设置与均衡器.gif"><img src="docs/图片/功能演示/播放设置与均衡器.gif" width="212" alt="逐项浏览播放模式、播放范围、播放显示和播放声音菜单，进入均衡器与自定义音效"></a><br>浏览播放设置与均衡器</td>
+  </tr>
+</table>
 
 ### 游戏
 
@@ -150,7 +162,10 @@ Pebby-Player 是一台用实体按键操作的便携音乐播放器。把 MP3、
 
 每款游戏都有玩法说明和历史成绩，也可清除记录。游戏结束后可回看终局，也可从游戏内菜单重开或退出。
 
-![实机竖握演示，通过实体按键操作俄罗斯方块](docs/图片/俄罗斯方块.gif)
+<p>
+  <a href="docs/图片/功能演示/贪吃蛇与俄罗斯方块.gif"><img src="docs/图片/功能演示/贪吃蛇与俄罗斯方块.gif" width="264" alt="进入贪吃蛇并结算，切换到俄罗斯方块，打开暂停面板并选择退出"></a><br>
+  贪吃蛇结算、俄罗斯方块暂停与退出
+</p>
 
 ### 电子书
 
@@ -158,11 +173,19 @@ Pebby-Player 是一台用实体按键操作的便携音乐播放器。把 MP3、
 - **操作说明**　阅读中短按中键可手动保存进度，设备也会定时保存并在退出阅读页时自动保存。长按中键打开书籍菜单，可继续或结束阅读，也可按章节目录或百分比跳转。
 - **格式说明**　支持 UTF-8、GBK / GB2312 和带 BOM 的 UTF-16。遇到乱码时，可从书籍菜单手动切换文本编码。
 
-![电子书实机演示，继续阅读 TXT、翻页并从章节目录跳转](docs/图片/电子书阅读.gif)
+<p>
+  <a href="docs/图片/功能演示/电子书目录与翻页.gif"><img src="docs/图片/功能演示/电子书目录与翻页.gif" width="264" alt="从列表选书，通过章节目录跳转，翻页后打开菜单退出阅读"></a><br>
+  选书、目录跳转、翻页与退出
+</p>
 
 ### SD卡
 
 可浏览卡内文件和目录，查看 SD 卡插入与挂载状态、总容量和可用空间。SD 卡也可用于固件更新，升级由 Bootloader 在开机时完成。 [SD 卡升级步骤](#sd-卡升级)
+
+<p>
+  <a href="docs/图片/功能演示/SD卡浏览与剩余空间.gif"><img src="docs/图片/功能演示/SD卡浏览与剩余空间.gif" width="264" alt="浏览 SD 卡目录，并打开显示总容量和剩余空间的弹窗"></a><br>
+  浏览目录与查看剩余空间
+</p>
 
 ### USB功能
 
@@ -171,6 +194,14 @@ Pebby-Player 是一台用实体按键操作的便携音乐播放器。把 MP3、
 - **声卡**　开启「USB功能 → 声卡」后，在电脑的声音设置里选择 **Pebby-Player USB Audio**，将耳机接到设备的 3.5 mm 耳机口。支持 **48 kHz、16-bit 双声道**输出。**实机复测中连续播放流畅，未出现音频断流。**
 - **播放声音**　从「USB功能 → 播放声音」设置设备音量、立体声增强、均衡器、单声道和声道互换。这些设置与本机音乐共用。
 - **操作说明**　开启读卡器或声卡时，设备会自动结束本机音乐播放并显示提示。在读卡器与声卡之间切换时，先关闭当前使用的功能。关闭声卡后可恢复本机播放，设备也内置连接与退出操作说明。
+
+<table>
+  <tr>
+    <td align="center" valign="bottom"><a href="docs/图片/功能演示/读卡器开启与弹出.gif"><img src="docs/图片/功能演示/读卡器开启与弹出.gif" width="174" alt="在 Pebby-Player 上开启读卡器，电脑安全弹出后设备显示 U 盘已弹出"></a><br>开启读卡器与弹出提示</td>
+    <td align="center" valign="bottom"><a href="docs/图片/功能演示/读卡器复制文件与弹出.gif"><img src="docs/图片/功能演示/读卡器复制文件与弹出.gif" width="272" alt="Windows 识别 U 盘，复制一个文件后安全弹出"></a><br>电脑识别、复制文件与弹出</td>
+    <td align="center" valign="bottom"><a href="docs/图片/功能演示/USB声卡选择与音量调节.gif"><img src="docs/图片/功能演示/USB声卡选择与音量调节.gif" width="224" alt="从 Windows 右下角选择 Pebby-Player USB Audio，并调整播放音量"></a><br>选择 USB 声卡与调音量</td>
+  </tr>
+</table>
 
 ### 显示
 
@@ -202,7 +233,10 @@ Pebby-Player 是一台用实体按键操作的便携音乐播放器。把 MP3、
 
 已安装 Bootloader 的设备可将新版 `UPDATE.BIN` 放到 SD 卡根目录，再从主菜单选择「重启 → 确认重启」或重新上电。OLED 会显示升级进度，等待升级完成并进入时钟首页即可。 [固件发布页](https://github.com/ZeroOneLab/Pebby-Player/releases)
 
-![SD 卡升级实机演示，确认重启后显示升级与校验进度，完成后回到时钟首页](docs/图片/SD卡升级演示.gif)
+<p>
+  <a href="docs/图片/SD卡升级演示.gif"><img src="docs/图片/SD卡升级演示.gif" width="264" alt="确认重启后检查 SD 卡上的升级文件，擦除、写入并校验，显示升级成功后回到时钟首页"></a><br>
+  从确认重启到写入、校验与升级成功
+</p>
 
 需要覆盖同版本时，可按住中键开机进入强制升级。空白板可参照[复刻步骤](#复刻步骤)，先烧录 Bootloader，再用 SD 卡安装 App。
 
@@ -227,6 +261,11 @@ Pebby-Player 是一台用实体按键操作的便携音乐播放器。把 MP3、
 ### 外壳与装配
 
 合壳后的整机尺寸约为 **51 × 32.5 × 12 mm**（长 × 宽 × 厚 手工测量）。
+
+<p>
+  <a href="docs/图片/功能演示/实机外观展示.gif"><img src="docs/图片/功能演示/实机外观展示.gif" width="264" alt="把 Pebby-Player 握在手掌里并旋转，依次展示正面、侧边接口和背面"></a><br>
+  单手握持，查看侧边接口与背面
+</p>
 
 后壳、屏幕垫片、按键和前壳使用 **SolidWorks 2022** 设计，外壳使用 **M2×10** 螺丝组装。 [外壳模型（SolidWorks / STEP）](https://github.com/ZeroOneLab/Pebby-Player/tree/main/docs/3D%E5%A4%96%E5%A3%B3%E6%A8%A1%E5%9E%8B)
 
@@ -278,29 +317,22 @@ v1.0 原理图标示每声道使用两颗 47 µF 电容并联耦合，并串入 
 
 音量 **20 档**播放静音 WAV，示波器读数为 **2.78 mV RMS**。将探头尖端和接地弹簧接到同一 AGND，短接基线为 **0.137 mV RMS**。两次测量均使用 **2 ms/div、10 mV/div**。
 
-<details>
-<summary>展开示波器截图（8 张）</summary>
-
 <table>
   <tr>
-    <td align="center"><a href="docs/图片/耳机口-47µFx2%20MLCC-10Ω/输出-1kHz-32档.png"><img src="docs/图片/耳机口-47µFx2%20MLCC-10Ω/输出-1kHz-32档.png" width="240" alt="1 kHz，音量 32 档，760 mV RMS"></a><br>1 kHz · 32 档</td>
-    <td align="center"><a href="docs/图片/耳机口-47µFx2%20MLCC-10Ω/频响参考-1kHz-20档.png"><img src="docs/图片/耳机口-47µFx2%20MLCC-10Ω/频响参考-1kHz-20档.png" width="240" alt="1 kHz，音量 20 档，100 mV RMS"></a><br>1 kHz · 20 档参考</td>
+    <td align="center"><a href="docs/图片/耳机口-47µFx2%20MLCC-10Ω/输出-1kHz-32档.png"><img src="docs/图片/耳机口-47µFx2%20MLCC-10Ω/输出-1kHz-32档.png" width="220" alt="1 kHz，音量 32 档，760 mV RMS"></a><br>1 kHz · 32 档</td>
+    <td align="center"><a href="docs/图片/耳机口-47µFx2%20MLCC-10Ω/频响参考-1kHz-20档.png"><img src="docs/图片/耳机口-47µFx2%20MLCC-10Ω/频响参考-1kHz-20档.png" width="220" alt="1 kHz，音量 20 档，100 mV RMS"></a><br>1 kHz · 20 档参考</td>
+    <td align="center"><a href="docs/图片/耳机口-47µFx2%20MLCC-10Ω/低频-20Hz-20档.png"><img src="docs/图片/耳机口-47µFx2%20MLCC-10Ω/低频-20Hz-20档.png" width="220" alt="20 Hz，音量 20 档，23.9 mV RMS"></a><br>20 Hz · 20 档</td>
   </tr>
   <tr>
-    <td align="center"><a href="docs/图片/耳机口-47µFx2%20MLCC-10Ω/低频-20Hz-20档.png"><img src="docs/图片/耳机口-47µFx2%20MLCC-10Ω/低频-20Hz-20档.png" width="240" alt="20 Hz，音量 20 档，23.9 mV RMS"></a><br>20 Hz · 20 档</td>
-    <td align="center"><a href="docs/图片/耳机口-47µFx2%20MLCC-10Ω/低频-40Hz-20档.png"><img src="docs/图片/耳机口-47µFx2%20MLCC-10Ω/低频-40Hz-20档.png" width="240" alt="40 Hz，音量 20 档，43.6 mV RMS"></a><br>40 Hz · 20 档</td>
+    <td align="center"><a href="docs/图片/耳机口-47µFx2%20MLCC-10Ω/低频-40Hz-20档.png"><img src="docs/图片/耳机口-47µFx2%20MLCC-10Ω/低频-40Hz-20档.png" width="220" alt="40 Hz，音量 20 档，43.6 mV RMS"></a><br>40 Hz · 20 档</td>
+    <td align="center"><a href="docs/图片/耳机口-47µFx2%20MLCC-10Ω/低频-80Hz-20档.png"><img src="docs/图片/耳机口-47µFx2%20MLCC-10Ω/低频-80Hz-20档.png" width="220" alt="80 Hz，音量 20 档，69.7 mV RMS"></a><br>80 Hz · 20 档</td>
+    <td align="center"><a href="docs/图片/耳机口-47µFx2%20MLCC-10Ω/低频-100Hz-20档.png"><img src="docs/图片/耳机口-47µFx2%20MLCC-10Ω/低频-100Hz-20档.png" width="220" alt="100 Hz，音量 20 档，78.1 mV RMS"></a><br>100 Hz · 20 档</td>
   </tr>
   <tr>
-    <td align="center"><a href="docs/图片/耳机口-47µFx2%20MLCC-10Ω/低频-80Hz-20档.png"><img src="docs/图片/耳机口-47µFx2%20MLCC-10Ω/低频-80Hz-20档.png" width="240" alt="80 Hz，音量 20 档，69.7 mV RMS"></a><br>80 Hz · 20 档</td>
-    <td align="center"><a href="docs/图片/耳机口-47µFx2%20MLCC-10Ω/低频-100Hz-20档.png"><img src="docs/图片/耳机口-47µFx2%20MLCC-10Ω/低频-100Hz-20档.png" width="240" alt="100 Hz，音量 20 档，78.1 mV RMS"></a><br>100 Hz · 20 档</td>
-  </tr>
-  <tr>
-    <td align="center"><a href="docs/图片/耳机口-47µFx2%20MLCC-10Ω/静音输出-20档.png"><img src="docs/图片/耳机口-47µFx2%20MLCC-10Ω/静音输出-20档.png" width="240" alt="静音输出，音量 20 档，2.78 mV RMS"></a><br>静音输出 · 20 档</td>
-    <td align="center"><a href="docs/图片/耳机口-47µFx2%20MLCC-10Ω/探头短接基线.png"><img src="docs/图片/耳机口-47µFx2%20MLCC-10Ω/探头短接基线.png" width="240" alt="探头短接基线，137 µV RMS"></a><br>探头短接基线</td>
+    <td align="center"><a href="docs/图片/耳机口-47µFx2%20MLCC-10Ω/静音输出-20档.png"><img src="docs/图片/耳机口-47µFx2%20MLCC-10Ω/静音输出-20档.png" width="220" alt="静音输出，音量 20 档，2.78 mV RMS"></a><br>静音输出 · 20 档</td>
+    <td align="center"><a href="docs/图片/耳机口-47µFx2%20MLCC-10Ω/探头短接基线.png"><img src="docs/图片/耳机口-47µFx2%20MLCC-10Ω/探头短接基线.png" width="220" alt="探头短接基线，137 µV RMS"></a><br>探头短接基线</td>
   </tr>
 </table>
-
-</details>
 
 ## 固件构建与首次烧录
 

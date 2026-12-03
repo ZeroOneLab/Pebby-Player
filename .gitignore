@@ -29,3 +29,4 @@ __pycache__/
 
 # Original footage for README GIFs
 /docs/视频图片/*.mp4
+/docs/图片/演示视频转gif/*.mp4

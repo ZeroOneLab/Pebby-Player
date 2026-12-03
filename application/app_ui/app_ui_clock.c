@@ -318,7 +318,7 @@ typedef struct {
 
 static clock_timer_t s_stopwatch;
 static clock_timer_t s_countdown;
-static const uint8_t s_countdown_presets[] = {1u, 5u, 10u, 25u};
+static const uint8_t s_countdown_presets[] = {1u, 5u, 10u, 20u, 30u, 45u, 60u};
 static uint8_t s_countdown_preset;
 static uint8_t s_countdown_minutes = 1u;
 static uint8_t s_edit_minutes; /**< 为零表示未编辑。 */
@@ -477,23 +477,6 @@ static void clock_draw_digits(int16_t x, uint32_t minutes, uint32_t seconds)
     }
 }
 
-static void clock_draw_presets(void)
-{
-    char text[3];
-
-    for (uint8_t i = 0u; i < sizeof(s_countdown_presets); i++) {
-        int16_t x = (int16_t)(56 + 17 * i);
-
-        if (s_countdown_minutes == s_countdown_presets[i]) {
-            lcd_fill_box(x - 1, 0, x + 14, 11);
-            lcd_set_driver_mode(write_0);
-        }
-        snprintf(text, sizeof(text), "%u", (unsigned)s_countdown_presets[i]);
-        lcd_draw_utf8_string(x, 0, text);
-        lcd_set_driver_mode(write_1);
-    }
-}
-
 uint8_t app_clock_tools_refresh(uint8_t frames, uint16_t time_count)
 {
     uint8_t stopwatch = wegui.menu == &m_clock_stopwatch;
@@ -547,7 +530,6 @@ uint8_t app_clock_tools_refresh(uint8_t frames, uint16_t time_count)
 
     lcd_clear_gram();
     app_ui_draw_text_row(0, title, NULL, status);
-    if (!stopwatch && state == CLOCK_TIMER_IDLE && !s_edit_minutes) clock_draw_presets();
     lcd_draw_line(1, 12, SCREEN_WIDTH - 2, 12);
     clock_draw_digits(stopwatch ? 8 : 18, seconds / 60u, seconds % 60u);
     if (stopwatch) {

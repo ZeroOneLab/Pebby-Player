@@ -14,6 +14,7 @@
 #include "time_svc.h"
 
 #include <stdio.h>
+#include <string.h>
 
 #include "lcd_driver.h"
 #include "lcd_wegui_config.h"
@@ -84,26 +85,36 @@ void app_ui_audio_volume_save(void)
     audio_settings_error("save audio volume", app_settings_audio_save_volume());
 }
 
-void app_ui_audio_stereo_begin(void)
+static uint8_t audio_stereo_editing(void)
+{
+    return (wegui.tip.state == ENTERING || wegui.tip.state == DISPLAYING) &&
+           wegui.tip.type == slider && wegui.tip.pvalue == &g_app_ui_audio_stereo;
+}
+
+void app_ui_audio_stereo_sync(void)
 {
     uint8_t strength;
 
     (void)audio_svc_get_stereo_strength(&strength, NULL, NULL);
     g_app_ui_audio_stereo = strength;
-    wegui.tip.show_Value = strength;
+    if (audio_stereo_editing()) wegui.tip.show_Value = strength;
 }
 
 static void audio_effects_update(void);
 
 void app_ui_audio_stereo_save(void)
 {
+    const uint8_t strength = (uint8_t)g_app_ui_audio_stereo;
+
     if (s_audio_save_pending) audio_effects_update();
-    int rc = s_audio_save_pending ? ERR_BUSY : audio_svc_set_stereo_strength((uint8_t)g_app_ui_audio_stereo);
+    int rc = s_audio_save_pending ? ERR_BUSY : audio_svc_set_stereo_strength(strength);
 
     if (rc == ERR_OK) {
+        g_app_ui_audio_stereo = strength;
         s_audio_save_pending = AUDIO_SAVE_STEREO;
         s_audio_effect_error_notice = ERR_OK;
     } else {
+        app_ui_audio_stereo_sync();
         audio_settings_error("submit stereo strength", rc);
     }
 }
@@ -142,33 +153,82 @@ void app_ui_audio_swap_change(void)
     submit_channel_switch(AUDIO_DEV_CHANNEL_SWAP, g_app_ui_audio_swap);
 }
 
+#if APP_PLAYER_EN || APP_USB_AUDIO_EN
+static audio_eq_gains_t s_eq_previous; /* 只保留到关机，开机从 0 dB 开始。 */
+static audio_eq_gains_t s_eq_edited;
+static uint8_t s_eq_has_previous;
+static uint8_t s_eq_open;
+static uint8_t s_eq_edit_started;
+static uint8_t s_eq_listening_before;
+
+static void eq_preview(void)
+{
+    /* 已有历史时，本轮开始修改后以这轮编辑前的设置为 A。 */
+    const audio_eq_gains_t before = s_eq_has_previous && s_eq_edit_started
+                                   ? app_settings_audio_custom_eq() : s_eq_previous;
+    const audio_eq_gains_t *gains = s_eq_listening_before ? &before : &s_eq_edited;
+
+    for (unsigned i = 0u; i < AUDIO_EQ_BANDS; i++)
+        g_app_ui_audio_eq[i] = gains->db[i];
+    (void)audio_eq_set_gains(gains);
+    app_ui_eq_compare_side(s_eq_listening_before ? 'A' : 'B');
+}
+
 void app_ui_audio_eq_begin(void)
 {
-    const audio_eq_gains_t gains = audio_eq_get_gains();
-
-    for (unsigned i = 0u; i < AUDIO_EQ_BANDS; i++) g_app_ui_audio_eq[i] = gains.db[i];
+    if (s_eq_open) return;
+    s_eq_edited = app_settings_audio_custom_eq();
+    s_eq_open = 1u;
+    s_eq_edit_started = 0u;
+    s_eq_listening_before = 0u;
+    eq_preview();
 }
 
-void app_ui_audio_eq_edit_begin(void)
+void app_ui_audio_eq_edit(void)
 {
-    wegui.tip.change_way = VALUE_DONE_AND_UPDATE;
+    for (unsigned i = 0u; i < AUDIO_EQ_BANDS; i++)
+        s_eq_edited.db[i] = (int8_t)g_app_ui_audio_eq[i];
+    s_eq_edit_started = 1u;
+    s_eq_listening_before = 0u;
+    eq_preview();
 }
 
-void app_ui_audio_eq_save(void)
+void app_ui_audio_eq_toggle_preset(app_eq_preset_t preset)
 {
-    audio_eq_gains_t gains;
+    const app_eq_preset_t selected = app_settings_audio_eq_preset();
+    const app_eq_preset_t next = selected == preset ? APP_EQ_CUSTOM : preset;
 
-    for (unsigned i = 0u; i < AUDIO_EQ_BANDS; i++) gains.db[i] = (int8_t)g_app_ui_audio_eq[i];
-    int rc = audio_eq_set_gains(&gains);
-    if (rc == ERR_OK) rc = app_settings_audio_save_eq();
-    audio_settings_error("save equalizer", rc);
+    audio_settings_error("select equalizer preset", app_settings_audio_select_eq_preset(next));
 }
 
-void app_ui_audio_eq_reset(void)
+void app_ui_audio_eq_compare(void)
 {
-    for (unsigned i = 0u; i < AUDIO_EQ_BANDS; i++) g_app_ui_audio_eq[i] = 0;
-    app_ui_audio_eq_save();
+    s_eq_listening_before = !s_eq_listening_before;
+    eq_preview();
 }
+
+void app_ui_audio_eq_end(void)
+{
+    if (!s_eq_open) return;
+    s_eq_open = 0u;
+
+    const audio_eq_gains_t saved = app_settings_audio_custom_eq();
+    const uint8_t changed = memcmp(&saved, &s_eq_edited, sizeof(saved)) != 0;
+
+    if (changed || app_settings_audio_eq_preset() != APP_EQ_CUSTOM) {
+        const int rc = app_settings_audio_save_custom_eq(s_eq_edited);
+        if (rc == ERR_OK) {
+            if (changed) {
+                s_eq_previous = saved;
+                s_eq_has_previous = 1u;
+            }
+            return;
+        }
+        audio_settings_error("save equalizer", rc);
+    }
+    (void)app_settings_audio_apply_eq();
+}
+#endif
 
 /* 两种输出任务只报告硬件结果，保存与提示仍由 UI 处理。 */
 static void audio_effects_update(void)
@@ -179,6 +239,7 @@ static void audio_effects_update(void)
 
     (void)audio_svc_get_output_effects(&effects, &pending, &result);
     if (pending) return;
+    if (!audio_stereo_editing()) g_app_ui_audio_stereo = effects.stereo_strength;
     sync_channel_switches(effects.channel_mode);
     const uint8_t save = s_audio_save_pending;
     s_audio_save_pending = 0u;
@@ -489,6 +550,10 @@ static void ui_app_task(void *arg)
 #endif
         app_ui_screen_events_poll(os_svc_get_tick_ms());
 
+#if APP_PLAYER_EN || APP_USB_AUDIO_EN
+        if (s_eq_open && !app_ui_custom_eq_menu_contains(wegui.menu))
+            app_ui_audio_eq_end();
+#endif
         app_ui_screen_idle();
         period = app_ui_screen_is_on() ? 10u : 20u;
         os_svc_task_delay_until(&prev_ms, period);

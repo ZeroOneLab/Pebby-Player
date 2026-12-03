@@ -35,7 +35,7 @@
     .menuPar.wSliderTip_Par = { \
         .min = AUDIO_EQ_MIN_DB, .max = AUDIO_EQ_MAX_DB, .step = 1, \
         .pvalue = &g_app_ui_audio_eq[(band)], \
-        .Push_tip_func = app_ui_audio_eq_edit_begin, .End_tip_func = app_ui_audio_eq_save, \
+        .Change_Value_func = app_ui_audio_eq_edit, \
         .tip_string = { .str_zh_CN = zh " (dB)", .str_en_US = en " (dB)" }, \
     }, \
 }
@@ -63,35 +63,96 @@ static menu_t s_play_sound_mono = {
 
 /* EQ 菜单需要可写的父菜单，其余控件的定义可保存在 Flash。 */
 static struct menu_t s_play_sound_eq;
+static menu_t s_eq_custom;
+
+static char s_eq_compare_side[2] = "-";
 
 static menu_t s_eq_help = {
-    .fatherMenu = &s_play_sound_eq,
-    .titel = { .str_zh_CN = "EQ说明", .str_en_US = "EQ Help" },
-    .discribe = { .str_zh_CN = "操作说明", .str_en_US = "EQ Help" },
+    .fatherMenu = &s_eq_custom,
+    .titel = { .str_zh_CN = "操作说明", .str_en_US = "Help" },
+    .discribe = { .str_zh_CN = "操作说明", .str_en_US = "Help" },
     .menuType = mPorgram,
     .menuPar.mPorgram_Par = HELP_PAGE_CALLBACKS,
 };
 
-static menu_t s_eq_reset = {
+static menu_t s_eq_compare = {
     .nextMenu = &s_eq_help,
-    .titel = { .str_zh_CN = "全部归零", .str_en_US = "Reset EQ" },
-    .discribe = { .str_zh_CN = "全部归零", .str_en_US = "Reset EQ" },
+    .discribe = { .str_zh_CN = "对比上次", .str_en_US = "Compare Last" },
     .menuType = wMessage,
-    .menuPar.wMessage_Par = { .Press_func = app_ui_audio_eq_reset },
+    .menuPar.wMessage_Par = {
+        .Press_func = app_ui_audio_eq_compare,
+        .Value_string = s_eq_compare_side,
+    },
 };
 
-static menu_t s_eq_high = EQ_BAND_SLIDER(&s_eq_reset, AUDIO_EQ_TREBLE, AUDIO_EQ_TREBLE_HZ, "高音", "Treble");
+static menu_t s_eq_high = EQ_BAND_SLIDER(&s_eq_compare, AUDIO_EQ_TREBLE, AUDIO_EQ_TREBLE_HZ, "高音", "Treble");
 static menu_t s_eq_mid = EQ_BAND_SLIDER(&s_eq_high, AUDIO_EQ_MID, AUDIO_EQ_MID_HZ, "中音", "Mid");
 static menu_t s_eq_low = EQ_BAND_SLIDER(&s_eq_mid, AUDIO_EQ_BASS, AUDIO_EQ_BASS_HZ, "低音", "Bass");
 
-static struct menu_t s_play_sound_eq = {
+static menu_t s_eq_custom = {
+    .fatherMenu = &s_play_sound_eq,
     .subMenu = &s_eq_low,
-    .nextMenu = &s_play_sound_mono,
-    .titel = { .str_zh_CN = "EQ（测试）", .str_en_US = "EQ (Beta)" },
-    .discribe = { .str_zh_CN = "3.均衡器（测试）", .str_en_US = "3.Equalizer (Beta)" },
+    .titel = { .str_zh_CN = "自定义", .str_en_US = "Custom" },
+    .discribe = { .str_zh_CN = "自定义", .str_en_US = "Custom" },
     .menuType = mList,
     .menuPar.mList_Par = { .begin_fun = app_ui_audio_eq_begin },
 };
+
+static uint8_t s_eq_preset_enabled[APP_EQ_PRESET_COUNT];
+
+static void eq_sync_presets(void)
+{
+    const app_eq_preset_t selected = app_settings_audio_eq_preset();
+
+    for (unsigned i = APP_EQ_BASS_BOOST; i < APP_EQ_PRESET_COUNT; i++)
+        s_eq_preset_enabled[i] = i == (unsigned)selected;
+}
+
+static void eq_begin(void)
+{
+    app_ui_audio_eq_end();
+    eq_sync_presets();
+}
+
+#define EQ_PRESET_ITEM(name, next, preset, zh, en) \
+    static void name##_toggle(void) \
+    { \
+        app_ui_audio_eq_toggle_preset(preset); \
+        eq_sync_presets(); \
+    } \
+    static menu_t name = { \
+        .nextMenu = (next), \
+        .discribe = { .str_zh_CN = (zh), .str_en_US = (en) }, \
+        .menuType = wCheckBox, \
+        .menuPar.wCheckBox_Par = { .pstr = &s_eq_preset_enabled[(preset)], \
+                                   .Change_Value = name##_toggle }, \
+    }
+
+EQ_PRESET_ITEM(s_eq_soft, &s_eq_custom, APP_EQ_SOFT_TREBLE, "柔和高音", "Soft Treble");
+EQ_PRESET_ITEM(s_eq_vocals, &s_eq_soft, APP_EQ_VOCALS, "人声突出", "Vocals");
+EQ_PRESET_ITEM(s_eq_extra, &s_eq_vocals, APP_EQ_BASS_EXTRA, "超重低音", "Extra Bass");
+EQ_PRESET_ITEM(s_eq_boost, &s_eq_extra, APP_EQ_BASS_BOOST, "重低音", "Bass Boost");
+
+#undef EQ_PRESET_ITEM
+
+static struct menu_t s_play_sound_eq = {
+    .subMenu = &s_eq_boost,
+    .nextMenu = &s_play_sound_mono,
+    .titel = { .str_zh_CN = "均衡器", .str_en_US = "Equalizer" },
+    .discribe = { .str_zh_CN = "3.均衡器", .str_en_US = "3.Equalizer" },
+    .menuType = mList,
+    .menuPar.mList_Par = { .begin_fun = eq_begin },
+};
+
+uint8_t app_ui_custom_eq_menu_contains(menu_t *menu)
+{
+    return menu && (menu == &s_eq_custom || menu->fatherMenu == &s_eq_custom);
+}
+
+void app_ui_eq_compare_side(char side)
+{
+    s_eq_compare_side[0] = side;
+}
 
 static menu_t s_play_sound_stereo = {
     .nextMenu = &s_play_sound_eq,
@@ -103,7 +164,7 @@ static menu_t s_play_sound_stereo = {
         .max = AUDIO_DEV_STEREO_STRENGTH_MAX,
         .step = 1,
         .pvalue = &g_app_ui_audio_stereo,
-        .Push_tip_func = app_ui_audio_stereo_begin,
+        .Push_tip_func = app_ui_audio_stereo_sync,
         .End_tip_func = app_ui_audio_stereo_save,
         .tip_string = { .str_zh_CN = "0关闭 7最强", .str_en_US = "0=off 7=max" },
     },
@@ -130,6 +191,7 @@ static menu_t s_play_sound_volume = {
 static void play_sound_begin(void)
 {
     s_play_sound_eq.fatherMenu = wegui.menu;
+    app_ui_audio_stereo_sync();
 }
 
 #undef EQ_BAND_SLIDER
@@ -2125,8 +2187,10 @@ static menu_t m_usb_audio = {
 static const wegui_string_t s_eq_help_pages[] = {
     { .str_zh_CN = "低音听底鼓和贝斯\n中音听人声和吉他\n高音听镲片和齿音\n频率标的是参考点",
       .str_en_US = "Low shapes the kick\nMid shapes vocals\nHigh shapes cymbals\nHz marks each band" },
-    { .str_zh_CN = "+提升 -削减\n每段 -10 到 +10 dB\n全部归零恢复直通",
-      .str_en_US = "+ boost  - cut\n-10 to +10 dB/band\nReset EQ for bypass" },
+    { .str_zh_CN = "每段 -10 到 +10 dB\n左右键调节增益\n改动后立即试听",
+      .str_en_US = "-10 to +10 dB/band\nLeft / right to tune\nHear changes live" },
+    { .str_zh_CN = "对比上次切换试听\nA 上次 B 当前\n开机时 A 为零\n返回启用自定义",
+      .str_en_US = "Compare Last toggles\nA Last / B Current\nA starts flat\nBack uses Custom" },
     { .str_zh_CN = "增强前先降电平\n给峰值预留余量\n整首可能变小\n同音量比较音色",
       .str_en_US = "Boost lowers preamp\nLeaves peak headroom\nMay sound quieter\nMatch volume to test" },
 };

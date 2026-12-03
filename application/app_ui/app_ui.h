@@ -60,15 +60,14 @@ extern uint8_t g_app_ui_audio_swap;
 void app_ui_audio_volume_sync(void);
 void app_ui_audio_volume_change(void);
 void app_ui_audio_volume_save(void);
-void app_ui_audio_stereo_begin(void);
+void app_ui_audio_stereo_sync(void);
 void app_ui_audio_stereo_save(void);
 void app_ui_audio_mono_change(void);
 void app_ui_audio_swap_change(void);
 void app_ui_audio_eq_begin(void);
-void app_ui_audio_eq_edit_begin(void);
-void app_ui_audio_eq_save(void);
-/** @brief 将设备的三段 EQ 归零并保存，音乐和 USB 声卡共用。 */
-void app_ui_audio_eq_reset(void);
+void app_ui_audio_eq_end(void);
+void app_ui_audio_eq_edit(void);
+void app_ui_audio_eq_compare(void);
 
 /** @brief 绘制电池外框，内部用电量、外供闪电或未知标记表示状态。 */
 void app_ui_draw_battery(int16_t x, int16_t y, const app_power_status_t *status);

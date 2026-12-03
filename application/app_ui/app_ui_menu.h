@@ -11,6 +11,13 @@ extern menu_t m_main;
 
 const wegui_string_t *app_ui_help_pages(menu_t *menu, uint8_t *count);
 
+#if APP_PLAYER_EN || APP_USB_AUDIO_EN
+#include "app_settings_audio.h"
+uint8_t app_ui_custom_eq_menu_contains(menu_t *menu);
+void app_ui_eq_compare_side(char side);
+void app_ui_audio_eq_toggle_preset(app_eq_preset_t preset);
+#endif
+
 /* ── 电子书与游戏 ── */
 extern menu_t m_ebook;
 extern menu_t m_ebook_browse;
