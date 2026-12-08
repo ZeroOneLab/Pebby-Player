@@ -67,6 +67,7 @@ typedef enum {
 } screen_state_t;
 
 static volatile screen_state_t s_state;
+static uint8_t s_wake_pending;
 static uint32_t s_last_input_ms;
 /* 保留按住边沿，防止触发手动熄屏的同一次按住再次唤醒。 */
 static uint8_t s_prev_any;
@@ -189,6 +190,7 @@ static void screen_restore(void)
     lcd_set_bright(screen_current_brightness());
     if (was_off) {
         lcd_display_on();
+        s_wake_pending = 1u;
         LOG_I("display on, brightness=%u", (unsigned)screen_current_brightness());
     }
     s_state = SCREEN_ACTIVE;
@@ -216,6 +218,7 @@ static void screen_off(void)
     }
     lcd_display_off();
     s_state = SCREEN_OFF;
+    s_wake_pending = 0u;
     wegui.redraw = 1u;
     LOG_I("display off");
 }
@@ -281,6 +284,7 @@ static uint8_t screen_input_gate(uint8_t pressed)
 void app_ui_screen_init(void)
 {
     s_state = SCREEN_ACTIVE;
+    s_wake_pending = 0u;
     s_last_input_ms = os_svc_get_tick_ms();
     s_prev_any = 0u;
     s_notice_late = 0u;
@@ -307,6 +311,14 @@ void app_ui_screen_init(void)
 uint8_t app_ui_screen_is_on(void)
 {
     return s_state != SCREEN_OFF ? 1u : 0u;
+}
+
+uint8_t app_ui_screen_take_wake(void)
+{
+    uint8_t wake = s_wake_pending;
+
+    s_wake_pending = 0u;
+    return wake;
 }
 
 /* 预提示已接管按键，实时交互页面须停止推进。 */

@@ -555,6 +555,8 @@ static void ui_app_task(void *arg)
             app_ui_audio_eq_end();
 #endif
         app_ui_screen_idle();
+        /* 亮屏后重新安排按键扫描，避免连续补跑熄屏期间的周期。 */
+        if (app_ui_screen_take_wake()) prev_ms = os_svc_get_tick_ms();
         period = app_ui_screen_is_on() ? 10u : 20u;
         os_svc_task_delay_until(&prev_ms, period);
     }

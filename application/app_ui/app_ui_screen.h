@@ -116,6 +116,9 @@ void app_ui_screen_tick(uint32_t now_ms);
  */
 uint8_t app_ui_screen_is_on(void);
 
+/* 取出并清除一次熄屏后的亮屏事件，仅在 UI 任务调用。 */
+uint8_t app_ui_screen_take_wake(void);
+
 /**
  * @brief   查询是否需要暂停页面交互
  * @param   无
