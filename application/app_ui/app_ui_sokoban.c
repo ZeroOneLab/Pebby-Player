@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "app_config.h"
+#include "app_crc32.h"
 #include "app_ui_menu.h"
 #include "app_ui.h"
 #include "app_ui_screen.h"
@@ -142,18 +143,6 @@ static void sokoban_put_u32(uint8_t *data, uint32_t value)
     for (uint8_t i = 0u; i < 4u; i++) data[i] = (uint8_t)(value >> (i * 8u));
 }
 
-static uint32_t sokoban_crc(const uint8_t *data, uint32_t size)
-{
-    uint32_t crc = UINT32_MAX;
-
-    while (size--) {
-        crc ^= *data++;
-        for (uint8_t bit = 0u; bit < 8u; bit++)
-            crc = (crc >> 1) ^ ((0u - (crc & 1u)) & 0xEDB88320u);
-    }
-    return ~crc;
-}
-
 /* 先完整校验再使用；损坏或读取失败的记录仅由显式清空操作删除。 */
 static int sokoban_load(uint32_t *best, uint8_t *level)
 {
@@ -167,7 +156,7 @@ static int sokoban_load(uint32_t *best, uint8_t *level)
     if (rc != ERR_OK) return rc;
     if (memcmp(data, "SKB\x01", 4u) || data[4] >= APP_SOKOBAN_LEVELS ||
         data[5] || data[6] || data[7] ||
-        sokoban_u32(data + sizeof(data) - 4u) != sokoban_crc(data, sizeof(data) - 4u))
+        sokoban_u32(data + sizeof(data) - 4u) != app_crc32(data, sizeof(data) - 4u))
         return ERR_FS_CORRUPT;
     for (uint8_t i = 0u; i < APP_SOKOBAN_LEVELS; i++)
         best[i] = sokoban_u32(data + 8u + i * 4u);
@@ -184,7 +173,7 @@ static int sokoban_save(void)
     data[4] = s_sokoban->level;
     for (uint8_t i = 0u; i < APP_SOKOBAN_LEVELS; i++)
         sokoban_put_u32(data + 8u + i * 4u, s_sokoban->best[i]);
-    sokoban_put_u32(data + sizeof(data) - 4u, sokoban_crc(data, sizeof(data) - 4u));
+    sokoban_put_u32(data + sizeof(data) - 4u, app_crc32(data, sizeof(data) - 4u));
     return nvs_svc_set_blob(store, SOKOBAN_RECORD_KEY, data, sizeof(data));
 }
 #else

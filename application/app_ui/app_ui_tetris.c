@@ -5,6 +5,7 @@
 #include "app_ui_tetris.h"
 
 #include "app_config.h"
+#include "app_crc32.h"
 #include "app_settings_ui.h"
 #include "app_ui_menu.h"
 #include "app_ui.h"
@@ -156,18 +157,6 @@ void app_tetris_ui_select_right(void)
 }
 
 #if APP_STORAGE_PARAM_EN
-static uint32_t tetris_crc(const uint8_t *data, uint32_t size)
-{
-    uint32_t crc = UINT32_MAX;
-
-    while (size--) {
-        crc ^= *data++;
-        for (uint8_t bit = 0u; bit < 8u; bit++)
-            crc = (crc >> 1) ^ ((0u - (crc & 1u)) & 0xEDB88320u);
-    }
-    return ~crc;
-}
-
 static uint32_t tetris_u32(const uint8_t *data)
 {
     return (uint32_t)data[0] | ((uint32_t)data[1] << 8) |
@@ -195,7 +184,7 @@ int app_tetris_ui_read_scores(uint32_t *top)
     if (rc == ERR_NOT_FOUND) return ERR_OK;
     if (rc != ERR_OK) return rc;
     if (memcmp(data, "TET\x01", 4u) || tetris_u32(data + 24u) ||
-        tetris_u32(data + 28u) != tetris_crc(data, 28u)) return ERR_FS_CORRUPT;
+        tetris_u32(data + 28u) != app_crc32(data, 28u)) return ERR_FS_CORRUPT;
     for (uint8_t i = 0u; i < APP_UI_GAME_TOP_COUNT; i++) {
         uint32_t score = tetris_u32(data + 4u + i * 4u);
         if (score > previous) return ERR_FS_CORRUPT;
@@ -214,7 +203,7 @@ static int tetris_save_scores(void)
     if (!store) return ERR_NOT_READY;
     for (uint8_t i = 0u; i < APP_UI_GAME_TOP_COUNT; i++)
         tetris_put_u32(data + 4u + i * 4u, s_tetris->top[i]);
-    tetris_put_u32(data + 28u, tetris_crc(data, 28u));
+    tetris_put_u32(data + 28u, app_crc32(data, 28u));
     return nvs_svc_set_blob(store, TETRIS_RECORD_KEY, data, sizeof(data));
 }
 #else

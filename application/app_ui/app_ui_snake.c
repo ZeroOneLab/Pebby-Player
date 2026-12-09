@@ -5,6 +5,7 @@
 #include "app_ui_snake.h"
 
 #include "app_config.h"
+#include "app_crc32.h"
 #include "app_ui_menu.h"
 #include "app_ui.h"
 #include "app_ui_screen.h"
@@ -73,18 +74,6 @@ typedef char snake_state_fits_budget[(sizeof(snake_ui_t) <= APP_UI_GAME_BYTES) ?
 static snake_ui_t *s_snake;
 
 #if APP_STORAGE_PARAM_EN
-static uint32_t snake_crc(const uint8_t *data, uint32_t size)
-{
-    uint32_t crc = UINT32_MAX;
-
-    while (size--) {
-        crc ^= *data++;
-        for (uint8_t bit = 0u; bit < 8u; bit++)
-            crc = (crc >> 1) ^ ((0u - (crc & 1u)) & 0xEDB88320u);
-    }
-    return ~crc;
-}
-
 /* 固定版本、小端整数和 CRC；读取失败不覆盖原记录，需显式清空后重建。 */
 static int snake_load_scores(uint16_t *top)
 {
@@ -101,7 +90,7 @@ static int snake_load_scores(uint16_t *top)
     crc = (uint32_t)data[16] | ((uint32_t)data[17] << 8) |
           ((uint32_t)data[18] << 16) | ((uint32_t)data[19] << 24);
     if (memcmp(data, "SNK\x01", 4u) || data[14] || data[15] ||
-        crc != snake_crc(data, 16u)) return ERR_FS_CORRUPT;
+        crc != app_crc32(data, 16u)) return ERR_FS_CORRUPT;
     for (uint8_t i = 0u; i < APP_UI_GAME_TOP_COUNT; i++) {
         uint16_t score = (uint16_t)((uint16_t)data[4u + i * 2u] |
                                    ((uint16_t)data[5u + i * 2u] << 8));
@@ -125,7 +114,7 @@ static int snake_save_scores(void)
         data[4u + i * 2u] = (uint8_t)s_snake->top[i];
         data[5u + i * 2u] = (uint8_t)(s_snake->top[i] >> 8);
     }
-    crc = snake_crc(data, 16u);
+    crc = app_crc32(data, 16u);
     for (uint8_t i = 0u; i < 4u; i++) data[16u + i] = (uint8_t)(crc >> (i * 8u));
     return nvs_svc_set_blob(store, SNAKE_RECORD_KEY, data, sizeof(data));
 }

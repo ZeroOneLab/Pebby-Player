@@ -368,7 +368,7 @@
             <v6Lang>1</v6Lang>
             <v6LangP>1</v6LangP>
             <VariousControls>
-              <MiscControls>--no-multibyte-chars --split_sections -Ospace</MiscControls>
+              <MiscControls>--no-multibyte-chars --split_sections -Ospace --no_string_literal_pools</MiscControls>
               <Define>USE_HAL_DRIVER,STM32F401xE</Define>
               <Undefine></Undefine>
               <IncludePath>..\..\application;..\..\application\app_lyric;..\..\application\app_player;..\..\application\app_power;..\..\application\app_settings;..\..\application\app_ui;..\..\board;..\..\board\bsp;..\..\board\stm32f4xx_hal\CMSIS\Device\ST\STM32F4xx\Include;..\..\board\stm32f4xx_hal\CMSIS\Include;..\..\board\stm32f4xx_hal\STM32F4xx_HAL_Driver\Inc;..\..\board\USB_DEVICE\App;..\..\board\USB_DEVICE\Target;..\..\framework\drivers\audio;..\..\framework\drivers\audio\es8388;..\..\framework\drivers\hmi\key;..\..\framework\drivers\sensor;..\..\framework\drivers\sensor\adc_voltage;..\..\framework\drivers\sensor\adc_temperature;..\..\framework\drivers\storage\flash;..\..\framework\drivers\storage\flash\flash_internal;..\..\framework\drivers\storage\sd;..\..\framework\drivers\storage\sd\sd_sdio;..\..\framework\include;..\..\framework\middleware\dr_flac;..\..\framework\middleware\EasyLogger\easylogger\inc;..\..\framework\middleware\FlashDB\inc;..\..\framework\middleware\FATFS;..\..\framework\middleware\FATFS\source;..\..\framework\middleware\FlashDB\port\fal\inc;..\..\framework\middleware\FlashDB\port\fal\samples\porting;..\..\framework\middleware\FreeRTOS\include;..\..\framework\middleware\FreeRTOS\portable\RVDS\ARM_CM4F;..\..\framework\middleware\helix\pub;..\..\framework\middleware\helix\real;..\..\framework\middleware\letter-shell\src;..\..\framework\middleware\STM32_USB_Device\Core\Inc;..\..\framework\middleware\STM32_USB_Device\Class\CDC\Inc;..\..\framework\middleware\STM32_USB_Device\Class\CompositeBuilder\Inc;..\..\framework\middleware\STM32_USB_Device\Class\MSC\Inc;..\..\framework\middleware\swi2c;..\..\framework\middleware\WeGui_RGB\Lcd_Driver;..\..\framework\middleware\WeGui_RGB\Lcd_Port;..\..\framework\middleware\WeGui_RGB\Lcd_WeGui;..\..\framework\services\audio;..\..\framework\services\event;..\..\framework\services\fs;..\..\framework\services\log;..\..\framework\services\os;..\..\framework\services\sensor;..\..\framework\services\settings;..\..\framework\services\shell;..\..\framework\services\time;..\..\framework\services\usb\audio;..\..\framework\services\usb\msc;..\..\framework\services\wdt</IncludePath>
@@ -414,6 +414,11 @@
         <Group>
           <GroupName>application</GroupName>
           <Files>
+            <File>
+              <FileName>app_crc32.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\application\app_crc32.c</FilePath>
+            </File>
             <File>
               <FileName>app_main.c</FileName>
               <FileType>1</FileType>
@@ -1791,7 +1796,8 @@
                     <v6Lang>0</v6Lang>
                     <v6LangP>0</v6LangP>
                     <VariousControls>
-                      <MiscControls></MiscControls>
+                      <!-- AC5: keep dr_flac binary literals out of mergeable strings (L6096W). -->
+                      <MiscControls>--string_literal_pools</MiscControls>
                       <Define></Define>
                       <Undefine></Undefine>
                       <IncludePath></IncludePath>

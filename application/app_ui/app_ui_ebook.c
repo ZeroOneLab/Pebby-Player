@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "app_config.h"
+#include "app_crc32.h"
 #include "app_ui.h"
 #include "app_ui_menu.h"
 #include "app_ui_screen.h"
@@ -130,17 +131,6 @@ static uint32_t ebook_u32(const uint8_t *p)
 static void ebook_put_u32(uint8_t *p, uint32_t value)
 {
     for (uint8_t i = 0u; i < 4u; i++) p[i] = (uint8_t)(value >> (i * 8u));
-}
-
-static uint32_t ebook_crc(const uint8_t *p, uint32_t size)
-{
-    uint32_t crc = UINT32_MAX;
-    while (size--) {
-        crc ^= *p++;
-        for (uint8_t i = 0u; i < 8u; i++)
-            crc = (crc >> 1) ^ ((0u - (crc & 1u)) & 0xEDB88320u);
-    }
-    return ~crc;
 }
 
 static void ebook_tip(char *zh, char *en)
@@ -322,7 +312,7 @@ static uint8_t ebook_record_valid(void)
            offset >= s_book.data_start &&
            (offset < s_book.size || offset == s_book.data_start) &&
            memcmp(p + 24u, s_book.path, FB_PATH_LEN) == 0 &&
-           ebook_u32(p + 152u) == ebook_crc(p, 152u);
+           ebook_u32(p + 152u) == app_crc32(p, 152u);
 }
 
 static void ebook_load_progress(void)
@@ -382,7 +372,7 @@ static int ebook_save_progress(void)
     ebook_put_u32(s_book.buffer + 16u, s_book.head_crc);
     ebook_put_u32(s_book.buffer + 20u, s_book.bookmark);
     memcpy(s_book.buffer + 24u, s_book.path, FB_PATH_LEN);
-    ebook_put_u32(s_book.buffer + 152u, ebook_crc(s_book.buffer, 152u));
+    ebook_put_u32(s_book.buffer + 152u, app_crc32(s_book.buffer, 152u));
     ebook_record_path(path, sizeof(path));
     rc = fs_svc_write_at(path, s_book.generation, slot * EBOOK_RECORD_BYTES,
                          s_book.buffer, EBOOK_RECORD_BYTES, 0u);
@@ -555,7 +545,7 @@ static int ebook_recent_read(uint8_t slot, uint8_t file)
     if (actual != EBOOK_RECENT_BYTES || memcmp(s_book.buffer, "PBR1", 4u) ||
         !memchr(s_book.buffer + 8u, 0, FB_PATH_LEN) ||
         s_book.buffer[8] == 0u ||
-        ebook_u32(s_book.buffer + 136u) != ebook_crc(s_book.buffer, 136u)) return ERR_FS_CORRUPT;
+        ebook_u32(s_book.buffer + 136u) != app_crc32(s_book.buffer, 136u)) return ERR_FS_CORRUPT;
     return ERR_OK;
 }
 
@@ -644,7 +634,7 @@ static int ebook_recent_promote(void)
     memcpy(s_book.buffer, "PBR1", 4u);
     ebook_put_u32(s_book.buffer + 4u, s_book.recent_sequence + 1u);
     memcpy(s_book.buffer + 8u, s_book.path, FB_PATH_LEN);
-    ebook_put_u32(s_book.buffer + 136u, ebook_crc(s_book.buffer, 136u));
+    ebook_put_u32(s_book.buffer + 136u, app_crc32(s_book.buffer, 136u));
     rc = fs_svc_write_at(path, s_book.generation, offset, s_book.buffer, EBOOK_RECENT_BYTES, 0u);
     if (rc != ERR_OK) return rc;
     s_book.recent_files = (s_book.recent_files & ~((uint32_t)1u << slot)) | ((uint32_t)file << slot);
@@ -700,7 +690,7 @@ static int ebook_index_header_read(uint8_t chapters, uint32_t *count)
         ebook_u32(p + 16u) != s_book.tail_crc || ebook_u32(p + 20u) != s_book.stamp ||
         ebook_u32(p + 24u) != s_book.encoding || memcmp(p + 28u, s_book.path, FB_PATH_LEN) ||
         ebook_u32(p + 160u) != s_book.data_start ||
-        ebook_u32(p + 164u) != ebook_crc(p, 164u)) return ERR_FS_CORRUPT;
+        ebook_u32(p + 164u) != app_crc32(p, 164u)) return ERR_FS_CORRUPT;
     entries = ebook_u32(p + 156u);
     if (entries > (UINT32_MAX - EBOOK_INDEX_HEADER) / EBOOK_INDEX_RECORD) return ERR_FS_CORRUPT;
     rc = fs_svc_stat(path, &size);
@@ -734,7 +724,7 @@ static int ebook_index_header_write(uint8_t chapters)
     memcpy(p + 28u, s_book.path, FB_PATH_LEN);
     ebook_put_u32(p + 156u, chapters ? s_book.chapter_count : s_book.page_index_count);
     ebook_put_u32(p + 160u, s_book.data_start);
-    ebook_put_u32(p + 164u, ebook_crc(p, 164u));
+    ebook_put_u32(p + 164u, app_crc32(p, 164u));
     ebook_index_path(path, chapters);
     return fs_svc_write_at(path, s_book.generation, 0u, p, EBOOK_INDEX_HEADER, 0u);
 }
@@ -747,7 +737,7 @@ static int ebook_index_append(uint8_t chapters, uint32_t position, uint32_t valu
     int rc;
     if (*count >= (UINT32_MAX - EBOOK_INDEX_HEADER) / EBOOK_INDEX_RECORD) return ERR_FULL;
     ebook_put_u32(record, position); ebook_put_u32(record + 4u, value);
-    ebook_put_u32(record + 8u, ebook_crc(record, 8u));
+    ebook_put_u32(record + 8u, app_crc32(record, 8u));
     ebook_index_path(path, chapters);
     rc = fs_svc_write_at(path, s_book.generation, EBOOK_INDEX_HEADER + *count * EBOOK_INDEX_RECORD,
                          record, sizeof(record), 0u);
@@ -766,7 +756,7 @@ static int ebook_index_get(uint8_t chapters, uint32_t index, uint32_t *position,
     rc = fs_svc_read_at(path, s_book.generation, EBOOK_INDEX_HEADER + index * EBOOK_INDEX_RECORD,
                         record, sizeof(record), &actual);
     if (rc != ERR_OK) return rc;
-    if (actual != sizeof(record) || ebook_u32(record + 8u) != ebook_crc(record, 8u)) return ERR_FS_CORRUPT;
+    if (actual != sizeof(record) || ebook_u32(record + 8u) != app_crc32(record, 8u)) return ERR_FS_CORRUPT;
     *position = ebook_u32(record); *value = ebook_u32(record + 4u);
     if (*position < s_book.data_start || (*position >= s_book.size && *position != s_book.data_start) ||
         (chapters && (*value < s_book.data_start || *value > *position))) return ERR_FS_CORRUPT;
@@ -1136,8 +1126,8 @@ static void ebook_open_book(void)
         rc = fs_svc_read_at(s_book.path, s_book.generation, 0u,
                             s_book.buffer, sizeof(s_book.buffer), &actual);
     if (rc != ERR_OK) { ebook_fail(rc); return; }
-    s_book.head_crc = ebook_crc(s_book.buffer, actual);
-    s_book.path_crc = ebook_crc((const uint8_t *)s_book.path, (uint32_t)strlen(s_book.path));
+    s_book.head_crc = app_crc32(s_book.buffer, actual);
+    s_book.path_crc = app_crc32((const uint8_t *)s_book.path, (uint32_t)strlen(s_book.path));
     utf8 = ebook_utf8_sample(s_book.buffer, actual);
     if (actual >= 2u && s_book.buffer[0] == 0xFFu && s_book.buffer[1] == 0xFEu)
         { bom = BOOK_UTF16_LE; s_book.data_start = 2u; }
@@ -1150,7 +1140,7 @@ static void ebook_open_book(void)
                         s_book.size > EBOOK_READ_BYTES ? s_book.size - EBOOK_READ_BYTES : 0u,
                         s_book.buffer, sizeof(s_book.buffer), &actual);
     if (rc != ERR_OK) { ebook_fail(rc); return; }
-    s_book.tail_crc = ebook_crc(s_book.buffer, actual);
+    s_book.tail_crc = app_crc32(s_book.buffer, actual);
     s_book.saved_offset = s_book.data_start;
     ebook_load_progress();
     if (s_book.encoding_request != BOOK_AUTO) s_book.encoding = s_book.encoding_request;

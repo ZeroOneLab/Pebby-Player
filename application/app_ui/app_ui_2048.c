@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "app_config.h"
+#include "app_crc32.h"
 #include "app_ui_menu.h"
 #include "app_ui.h"
 #include "app_ui_screen.h"
@@ -67,18 +68,6 @@ static void game_2048_put_u32(uint8_t *data, uint32_t value)
     for (uint8_t i = 0u; i < 4u; i++) data[i] = (uint8_t)(value >> (i * 8u));
 }
 
-static uint32_t game_2048_crc(const uint8_t *data, uint32_t size)
-{
-    uint32_t crc = UINT32_MAX;
-
-    while (size--) {
-        crc ^= *data++;
-        for (uint8_t bit = 0u; bit < 8u; bit++)
-            crc = (crc >> 1) ^ ((0u - (crc & 1u)) & 0xEDB88320u);
-    }
-    return ~crc;
-}
-
 /* 固定长度、版本、小端分数和 CRC；验证失败不自动覆盖原记录。 */
 int app_2048_ui_read_scores(uint32_t *top)
 {
@@ -92,7 +81,7 @@ int app_2048_ui_read_scores(uint32_t *top)
     if (rc == ERR_NOT_FOUND) return ERR_OK;
     if (rc != ERR_OK) return rc;
     if (memcmp(data, "204\x01", 4u) || game_2048_u32(data + 24u) ||
-        game_2048_u32(data + 28u) != game_2048_crc(data, 28u)) return ERR_FS_CORRUPT;
+        game_2048_u32(data + 28u) != app_crc32(data, 28u)) return ERR_FS_CORRUPT;
     for (uint8_t i = 0u; i < APP_UI_GAME_TOP_COUNT; i++) {
         uint32_t score = game_2048_u32(data + 4u + i * 4u);
 
@@ -112,7 +101,7 @@ static int game_2048_save(void)
     if (!store) return ERR_NOT_READY;
     for (uint8_t i = 0u; i < APP_UI_GAME_TOP_COUNT; i++)
         game_2048_put_u32(data + 4u + i * 4u, s_2048->top[i]);
-    game_2048_put_u32(data + 28u, game_2048_crc(data, 28u));
+    game_2048_put_u32(data + 28u, app_crc32(data, 28u));
     return nvs_svc_set_blob(store, GAME_2048_RECORD_KEY, data, sizeof(data));
 }
 #else

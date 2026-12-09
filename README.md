@@ -11,6 +11,7 @@ Pebby-Player 是一台用实体按键操作的便携音乐播放器。把 MP3、
 
 - **[GitHub 仓库（ZeroOneLab/Pebby-Player）](https://github.com/ZeroOneLab/Pebby-Player)**　查看固件源码、原理图、PCB 工程、物料清单和外壳模型。
 - **[固件发布（GitHub Releases）](https://github.com/ZeroOneLab/Pebby-Player/releases)**　下载发布版固件及配套文件，包括 `UPDATE.BIN`、SWD 烧录包和 SD 卡资源包。
+- **[B 站演示视频](https://www.bilibili.com/video/BV1cukozQEAB/)**　展示 Pebby-Player 的整机外观和主要功能的实际操作。
 
 欢迎加入 QQ 交流群 `1063350748`，分享复刻经验，交流使用中遇到的问题。
 
@@ -237,8 +238,6 @@ Pebby-Player 是一台用实体按键操作的便携音乐播放器。把 MP3、
 </details>
 
 ## 功能介绍与演示
-
-完整实机演示计划在 B 站发布。
 
 ### 时钟
 

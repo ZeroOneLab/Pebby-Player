@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "app_config.h"
+#include "app_crc32.h"
 #include "error_code.h"
 #include "fs_svc.h"
 #include "os_svc.h"
@@ -71,18 +72,6 @@ static void favorite_put_u32(uint8_t *p, uint32_t value)
     for (i = 0u; i < 4u; i++) p[i] = (uint8_t)(value >> (i * 8u));
 }
 
-static uint32_t favorite_crc(const uint8_t *p, uint32_t size)
-{
-    uint32_t crc = UINT32_MAX, i;
-
-    while (size--) {
-        crc ^= *p++;
-        for (i = 0u; i < 8u; i++)
-            crc = (crc >> 1) ^ ((0u - (crc & 1u)) & 0xEDB88320u);
-    }
-    return ~crc;
-}
-
 static uint32_t favorite_offset(uint16_t record)
 {
     return FAVORITE_HEADER_BYTES + (uint32_t)record * FAVORITE_RECORD_BYTES;
@@ -119,7 +108,7 @@ static int playlist_catalog_header(uint8_t slot, uint32_t *sequence, uint8_t *ma
     if (rc == ERR_FS_NOENT) return ERR_NOT_FOUND;
     if (rc != ERR_OK) return rc;
     if (got != PLAYLIST_CATALOG_BYTES || memcmp(buffer, s_catalog_magic, sizeof(s_catalog_magic)) ||
-        favorite_u32(buffer + 16u) != favorite_crc(buffer, 16u) ||
+        favorite_u32(buffer + 16u) != app_crc32(buffer, 16u) ||
         favorite_u32(buffer + 12u) >= (1u << APP_PLAYLIST_MAX)) return ERR_FS_CORRUPT;
     *sequence = favorite_u32(buffer + 8u);
     *mask = buffer[12];
@@ -164,7 +153,7 @@ static int playlist_catalog_write(uint8_t mask, uint8_t *buffer)
     memcpy(buffer, s_catalog_magic, sizeof(s_catalog_magic));
     favorite_put_u32(buffer + 8u, s_catalog_sequence + 1u);
     favorite_put_u32(buffer + 12u, mask);
-    favorite_put_u32(buffer + 16u, favorite_crc(buffer, 16u));
+    favorite_put_u32(buffer + 16u, app_crc32(buffer, 16u));
     rc = fs_svc_write_at(s_catalog_files[target], s_generation, 0u,
                          buffer, PLAYLIST_CATALOG_BYTES, 1u);
     if (rc != ERR_OK) {
@@ -206,7 +195,7 @@ static int favorite_header(uint8_t file, uint32_t *sequence, uint8_t *buffer)
     if (rc == ERR_FS_NOENT) return ERR_NOT_FOUND;
     if (rc != ERR_OK) return rc;
     if (got != FAVORITE_HEADER_BYTES || memcmp(buffer, s_magic, sizeof(s_magic)) ||
-        favorite_u32(buffer + 12u) != favorite_crc(buffer, 12u)) return ERR_FS_CORRUPT;
+        favorite_u32(buffer + 12u) != app_crc32(buffer, 12u)) return ERR_FS_CORRUPT;
     *sequence = favorite_u32(buffer + 8u);
     return *sequence ? ERR_OK : ERR_FS_CORRUPT;
 }
@@ -215,7 +204,7 @@ static void favorite_make_header(uint32_t sequence, uint8_t *buffer)
 {
     memcpy(buffer, s_magic, sizeof(s_magic));
     favorite_put_u32(buffer + 8u, sequence);
-    favorite_put_u32(buffer + 12u, favorite_crc(buffer, 12u));
+    favorite_put_u32(buffer + 12u, app_crc32(buffer, 12u));
 }
 
 /* 扫描只恢复编号索引；最后一条短写或 CRC 错误留给下次追加覆盖。 */
@@ -248,7 +237,7 @@ static int favorite_load(uint8_t *buffer)
                             buffer, FAVORITE_RECORD_BYTES, &got);
         if (rc != ERR_OK) return rc;
         if (got < FAVORITE_RECORD_BYTES) return ERR_OK;
-        if (favorite_u32(buffer + 132u) != favorite_crc(buffer, 132u)) {
+        if (favorite_u32(buffer + 132u) != app_crc32(buffer, 132u)) {
             rc = fs_svc_read_at(s_files[s_list_id][s_file], s_generation,
                                 favorite_offset(s_records) + FAVORITE_RECORD_BYTES,
                                 buffer, 1u, &got);
@@ -311,7 +300,7 @@ static int favorite_read(uint16_t record, uint8_t *buffer)
 
     if (rc != ERR_OK) return rc;
     if (got != FAVORITE_RECORD_BYTES || favorite_u32(buffer) != FAVORITE_ADD ||
-        favorite_u32(buffer + 132u) != favorite_crc(buffer, 132u) ||
+        favorite_u32(buffer + 132u) != app_crc32(buffer, 132u) ||
         !memchr(buffer + 4u, 0, FAVORITE_PATH_BYTES)) return ERR_FS_CORRUPT;
     return ERR_OK;
 }
@@ -539,7 +528,7 @@ static int playlist_edit_track(void)
     memset(buffer, 0, FAVORITE_RECORD_BYTES);
     favorite_put_u32(buffer, s_selected ? FAVORITE_ADD : s_index[found]);
     if (s_selected) strcpy((char *)buffer + 4u, s_request_path);
-    favorite_put_u32(buffer + 132u, favorite_crc(buffer, 132u));
+    favorite_put_u32(buffer + 132u, app_crc32(buffer, 132u));
     rc = fs_svc_write_at(s_files[s_list_id][s_file], s_generation, favorite_offset(s_records),
                          buffer, FAVORITE_RECORD_BYTES, 1u);
     if (rc != ERR_OK) { s_loaded = 0u; return rc; }
