@@ -14,7 +14,7 @@
 #include "board_config.h"
 
 /* 固件标识 */
-#define APP_FIRMWARE_VERSION            "1.3.2"
+#define APP_FIRMWARE_VERSION            "1.3.3"
 #define APP_PRODUCT_MODEL               "Pebby-Player"
 
 /* 通用基础功能 */
@@ -114,6 +114,7 @@
 #define APP_USB_MSC_EN                  (APP_USB_MSC_SD_EN)
 #define APP_USB_VCP_EN                  (APP_LOG_USB_CDC_EN || APP_SHELL_USB_CDC_EN)
 #define APP_USB_MSC_SD_EN               1
+#define APP_USB_MSC_IO_BYTES            2048u           /**< 每批四个 SD 扇区 */
 #define APP_USB_AUDIO_EN                1               /**< 编译 USB 声卡，运行时由菜单开启 */
 #define APP_LOG_USB_CDC_EN              (APP_LOG_EN)
 #define APP_SHELL_USB_CDC_EN            (APP_SHELL_EN)

@@ -297,8 +297,7 @@ static uint32_t SD_FindSCR(SD_HandleTypeDef *hsd, uint32_t *pSCR);
 static void SD_PowerOFF(SD_HandleTypeDef *hsd);
 static void SD_Write_IT(SD_HandleTypeDef *hsd);
 static void SD_Read_IT(SD_HandleTypeDef *hsd);
-static void SD_DMATransmitCplt(DMA_HandleTypeDef *hdma);
-static void SD_DMAReceiveCplt(DMA_HandleTypeDef *hdma);
+static void SD_DMADataCplt(DMA_HandleTypeDef *hdma);
 static void SD_DMAError(DMA_HandleTypeDef *hdma);
 static void SD_DMATxAbort(DMA_HandleTypeDef *hdma);
 static void SD_DMARxAbort(DMA_HandleTypeDef *hdma);
@@ -1198,14 +1197,16 @@ HAL_StatusTypeDef HAL_SD_ReadBlocks_DMA(SD_HandleTypeDef *hsd, uint8_t *pData, u
     /* Initialize data control register */
     hsd->Instance->DCTRL = 0U;
 
+    /* DMA TC will unmask DATAEND after the last FIFO word reaches RAM. */
+    __HAL_SD_DISABLE_IT(hsd, SDIO_IT_DATAEND);
 #if defined(SDIO_STA_STBITERR)
-    __HAL_SD_ENABLE_IT(hsd, (SDIO_IT_DCRCFAIL | SDIO_IT_DTIMEOUT | SDIO_IT_RXOVERR | SDIO_IT_DATAEND | SDIO_IT_STBITERR));
+    __HAL_SD_ENABLE_IT(hsd, (SDIO_IT_DCRCFAIL | SDIO_IT_DTIMEOUT | SDIO_IT_RXOVERR | SDIO_IT_STBITERR));
 #else /* SDIO_STA_STBITERR not defined */
-    __HAL_SD_ENABLE_IT(hsd, (SDIO_IT_DCRCFAIL | SDIO_IT_DTIMEOUT | SDIO_IT_RXOVERR | SDIO_IT_DATAEND));
+    __HAL_SD_ENABLE_IT(hsd, (SDIO_IT_DCRCFAIL | SDIO_IT_DTIMEOUT | SDIO_IT_RXOVERR));
 #endif /* SDIO_STA_STBITERR */
 
     /* Set the DMA transfer complete callback */
-    hsd->hdmarx->XferCpltCallback = SD_DMAReceiveCplt;
+    hsd->hdmarx->XferCpltCallback = SD_DMADataCplt;
 
     /* Set the DMA error callback */
     hsd->hdmarx->XferErrorCallback = SD_DMAError;
@@ -1327,7 +1328,7 @@ HAL_StatusTypeDef HAL_SD_WriteBlocks_DMA(SD_HandleTypeDef *hsd, uint8_t *pData, 
 #endif /* SDIO_STA_STBITERR */
 
     /* Set the DMA transfer complete callback */
-    hsd->hdmatx->XferCpltCallback = SD_DMATransmitCplt;
+    hsd->hdmatx->XferCpltCallback = SD_DMADataCplt;
 
     /* Set the DMA error callback */
     hsd->hdmatx->XferErrorCallback = SD_DMAError;
@@ -1521,6 +1522,10 @@ void HAL_SD_IRQHandler(SD_HandleTypeDef *hsd)
 {
   uint32_t errorstate;
   uint32_t context = hsd->Context;
+  uint32_t data_errors = SDIO_FLAG_DCRCFAIL | SDIO_FLAG_DTIMEOUT | SDIO_FLAG_TXUNDERR | SDIO_FLAG_RXOVERR;
+#if defined(SDIO_STA_STBITERR)
+  data_errors |= SDIO_FLAG_STBITERR;
+#endif
 
   /* Check for SDIO interrupt flags */
   if((__HAL_SD_GET_FLAG(hsd, SDIO_FLAG_RXFIFOHF) != RESET) && ((context & SD_CONTEXT_IT) != 0U))
@@ -1528,7 +1533,9 @@ void HAL_SD_IRQHandler(SD_HandleTypeDef *hsd)
     SD_Read_IT(hsd);
   }
 
-  else if(__HAL_SD_GET_FLAG(hsd, SDIO_FLAG_DATAEND) != RESET)
+  else if ((__HAL_SD_GET_FLAG(hsd, SDIO_FLAG_DATAEND) != RESET) &&
+           ((hsd->Instance->MASK & SDIO_IT_DATAEND) != 0U) &&
+           (__HAL_SD_GET_FLAG(hsd, data_errors) == RESET))
   {
     __HAL_SD_CLEAR_FLAG(hsd, SDIO_FLAG_DATAEND);
 
@@ -1584,32 +1591,41 @@ void HAL_SD_IRQHandler(SD_HandleTypeDef *hsd)
     }
     else if((context & SD_CONTEXT_DMA) != 0U)
     {
-      if((context & SD_CONTEXT_WRITE_MULTIPLE_BLOCK) != 0U)
+      /* DMA completion enabled DATAEND. Both the buffer and the SDIO data
+         path have now finished, so the final block CRC is available. */
+      errorstate = HAL_SD_ERROR_NONE;
+      if ((context & (SD_CONTEXT_READ_MULTIPLE_BLOCK | SD_CONTEXT_WRITE_MULTIPLE_BLOCK)) != 0U)
       {
         errorstate = SDMMC_CmdStopTransfer(hsd->Instance);
-        if(errorstate != HAL_SD_ERROR_NONE)
-        {
-          hsd->ErrorCode |= errorstate;
-#if defined (USE_HAL_SD_REGISTER_CALLBACKS) && (USE_HAL_SD_REGISTER_CALLBACKS == 1U)
-          hsd->ErrorCallback(hsd);
-#else
-          HAL_SD_ErrorCallback(hsd);
-#endif /* USE_HAL_SD_REGISTER_CALLBACKS */
-        }
       }
-      if(((context & SD_CONTEXT_READ_SINGLE_BLOCK) == 0U) && ((context & SD_CONTEXT_READ_MULTIPLE_BLOCK) == 0U))
+      hsd->Instance->DCTRL &= ~((uint32_t)SDIO_DCTRL_DMAEN);
+      hsd->State = HAL_SD_STATE_READY;
+      hsd->Context = SD_CONTEXT_NONE;
+
+      if (errorstate != HAL_SD_ERROR_NONE)
       {
-        /* Disable the DMA transfer for transmit request by setting the DMAEN bit
-        in the SD DCTRL register */
-        hsd->Instance->DCTRL &= (uint32_t)~((uint32_t)SDIO_DCTRL_DMAEN);
-
-        hsd->State = HAL_SD_STATE_READY;
-
-#if defined (USE_HAL_SD_REGISTER_CALLBACKS) && (USE_HAL_SD_REGISTER_CALLBACKS == 1U)
+        hsd->ErrorCode |= errorstate;
+#if (USE_HAL_SD_REGISTER_CALLBACKS == 1)
+        hsd->ErrorCallback(hsd);
+#else
+        HAL_SD_ErrorCallback(hsd);
+#endif
+      }
+      else if ((context & (SD_CONTEXT_READ_SINGLE_BLOCK | SD_CONTEXT_READ_MULTIPLE_BLOCK)) != 0U)
+      {
+#if (USE_HAL_SD_REGISTER_CALLBACKS == 1)
+        hsd->RxCpltCallback(hsd);
+#else
+        HAL_SD_RxCpltCallback(hsd);
+#endif
+      }
+      else
+      {
+#if (USE_HAL_SD_REGISTER_CALLBACKS == 1)
         hsd->TxCpltCallback(hsd);
 #else
         HAL_SD_TxCpltCallback(hsd);
-#endif /* USE_HAL_SD_REGISTER_CALLBACKS */
+#endif
       }
     }
     else
@@ -1623,11 +1639,7 @@ void HAL_SD_IRQHandler(SD_HandleTypeDef *hsd)
     SD_Write_IT(hsd);
   }
 
-#if defined(SDIO_STA_STBITERR)
-  else if(__HAL_SD_GET_FLAG(hsd, SDIO_FLAG_DCRCFAIL | SDIO_FLAG_DTIMEOUT | SDIO_FLAG_RXOVERR | SDIO_FLAG_TXUNDERR | SDIO_FLAG_STBITERR) != RESET)
-#else /* SDIO_STA_STBITERR not defined */
-  else if(__HAL_SD_GET_FLAG(hsd, SDIO_FLAG_DCRCFAIL | SDIO_FLAG_DTIMEOUT | SDIO_FLAG_RXOVERR | SDIO_FLAG_TXUNDERR) != RESET)
-#endif /* SDIO_STA_STBITERR */
+  else if (__HAL_SD_GET_FLAG(hsd, data_errors) != RESET)
   {
     /* Set Error code */
     if(__HAL_SD_GET_FLAG(hsd, SDIO_FLAG_DCRCFAIL) != RESET)
@@ -2494,11 +2506,11 @@ HAL_StatusTypeDef HAL_SD_Abort_IT(SD_HandleTypeDef *hsd)
   */
 
 /**
-  * @brief  DMA SD transmit process complete callback
+  * @brief  After the DMA stream finishes, service the latched or upcoming SDIO DATAEND.
   * @param  hdma: DMA handle
   * @retval None
   */
-static void SD_DMATransmitCplt(DMA_HandleTypeDef *hdma)
+static void SD_DMADataCplt(DMA_HandleTypeDef *hdma)
 {
   SD_HandleTypeDef* hsd = (SD_HandleTypeDef* )(hdma->Parent);
 
@@ -2506,47 +2518,6 @@ static void SD_DMATransmitCplt(DMA_HandleTypeDef *hdma)
   __HAL_SD_ENABLE_IT(hsd, (SDIO_IT_DATAEND));
 }
 
-/**
-  * @brief  DMA SD receive process complete callback
-  * @param  hdma: DMA handle
-  * @retval None
-  */
-static void SD_DMAReceiveCplt(DMA_HandleTypeDef *hdma)
-{
-  SD_HandleTypeDef* hsd = (SD_HandleTypeDef* )(hdma->Parent);
-  uint32_t errorstate;
-
-  /* Send stop command in multiblock write */
-  if(hsd->Context == (SD_CONTEXT_READ_MULTIPLE_BLOCK | SD_CONTEXT_DMA))
-  {
-    errorstate = SDMMC_CmdStopTransfer(hsd->Instance);
-    if(errorstate != HAL_SD_ERROR_NONE)
-    {
-      hsd->ErrorCode |= errorstate;
-#if (USE_HAL_SD_REGISTER_CALLBACKS == 1)
-      hsd->ErrorCallback(hsd);
-#else
-      HAL_SD_ErrorCallback(hsd);
-#endif
-    }
-  }
-
-  /* Disable the DMA transfer for transmit request by setting the DMAEN bit
-  in the SD DCTRL register */
-  hsd->Instance->DCTRL &= (uint32_t)~((uint32_t)SDIO_DCTRL_DMAEN);
-
-  /* Clear all the static flags */
-  __HAL_SD_CLEAR_FLAG(hsd, SDIO_STATIC_DATA_FLAGS);
-
-  hsd->State = HAL_SD_STATE_READY;
-  hsd->Context = SD_CONTEXT_NONE;
-
-#if (USE_HAL_SD_REGISTER_CALLBACKS == 1)
-  hsd->RxCpltCallback(hsd);
-#else
-  HAL_SD_RxCpltCallback(hsd);
-#endif
-}
 
 /**
   * @brief  DMA SD communication error callback

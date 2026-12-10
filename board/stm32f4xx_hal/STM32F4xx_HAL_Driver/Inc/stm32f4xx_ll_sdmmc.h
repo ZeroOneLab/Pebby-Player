@@ -330,9 +330,13 @@ typedef struct
   */
 #define SDIO_CCCC_ERASE                       0x00000020U
 
+#ifndef SDIO_CMDTIMEOUT
 #define SDIO_CMDTIMEOUT                       5000U         /* Command send and response timeout */
+#endif
 #define SDIO_MAXERASETIMEOUT                  63000U        /* Max erase Timeout 63 s            */
+#ifndef SDIO_STOPTRANSFERTIMEOUT
 #define SDIO_STOPTRANSFERTIMEOUT              100000000U    /* Timeout for STOP TRANSMISSION command */
+#endif
 
 /** @defgroup SDIO_LL_Clock_Edge Clock Edge
   * @{

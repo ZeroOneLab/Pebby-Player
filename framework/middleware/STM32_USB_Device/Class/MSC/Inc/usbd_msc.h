@@ -52,6 +52,7 @@ extern "C" {
 
 #define BOT_GET_MAX_LUN              0xFE
 #define BOT_RESET                    0xFF
+#define MSC_IO_PENDING               1  /* Storage will call SCSI_CompleteIO. */
 #define USB_MSC_CONFIG_DESC_SIZ      32
 
 #ifndef MSC_EPIN_ADDR
@@ -124,10 +125,11 @@ uint8_t  USBD_MSC_RegisterStorage(USBD_HandleTypeDef   *pdev,
   * @brief  Optional weak callback: host ejected the medium.
   * @param  lun: logical unit number
   * @retval None
-  * @note   Invoked from SCSI START STOP UNIT (LoEj=1) in USB interrupt
-  *         context. A strong definition in the application overrides it.
+  * @note   Invoked in USB interrupt context after the host receives the CSW.
   */
 void USBD_MSC_MediaEjectCallback(uint8_t lun);
+/* Asynchronous storage cancels outstanding requests on BOT reset or deinit. */
+void USBD_MSC_CancelIO(void);
 /**
   * @}
   */

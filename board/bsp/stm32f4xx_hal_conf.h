@@ -61,6 +61,10 @@
 #define HAL_RTC_MODULE_ENABLED
 /* #define HAL_SAI_MODULE_ENABLED */
 #define HAL_SD_MODULE_ENABLED
+/* Software guards for the command response only. Card programming/busy
+   is waited for separately by the SDIO block driver. */
+#define SDIO_CMDTIMEOUT         100U
+#define SDIO_STOPTRANSFERTIMEOUT SDIO_CMDTIMEOUT
 /* #define HAL_MMC_MODULE_ENABLED */
 #define HAL_SPI_MODULE_ENABLED
 //#define HAL_TIM_MODULE_ENABLED

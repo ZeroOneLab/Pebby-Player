@@ -21,6 +21,7 @@
 #include <stddef.h>
 
 #include "usb_msc_svc.h"
+#include "usb_device.h"
 
 #define STORAGE_LUN  0u
 
@@ -48,16 +49,32 @@ static int8_t STORAGE_IsWriteProtected_FS(uint8_t lun)
     return 0; /* 当前 SDIO 卡槽无写保护检测。 */
 }
 
+/* 工作任务已屏蔽 USB IRQ。CDC 可能是上次使用的类，返回前恢复它。 */
+static void storage_complete(int result)
+{
+    uint32_t saved = g_usb_device.classId;
+    g_usb_device.classId = USB_MSC_CLASS_ID;
+    SCSI_CompleteIO(&g_usb_device, result);
+    g_usb_device.classId = saved;
+}
+
+void USBD_MSC_CancelIO(void)
+{
+    usb_msc_svc_cancel();
+}
+
 static int8_t STORAGE_Read_FS(uint8_t lun, uint8_t *buf, uint32_t addr, uint16_t count)
 {
     if (lun != STORAGE_LUN || buf == NULL) return -1;
-    return (int8_t)usb_msc_svc_media_read(buf, addr, count);
+    return usb_msc_svc_submit(0u, buf, addr, count, storage_complete) == 0 ?
+           MSC_IO_PENDING : -1;
 }
 
 static int8_t STORAGE_Write_FS(uint8_t lun, uint8_t *buf, uint32_t addr, uint16_t count)
 {
     if (lun != STORAGE_LUN || buf == NULL) return -1;
-    return (int8_t)usb_msc_svc_media_write(buf, addr, count);
+    return usb_msc_svc_submit(1u, buf, addr, count, storage_complete) == 0 ?
+           MSC_IO_PENDING : -1;
 }
 
 static int8_t STORAGE_GetMaxLun_FS(void)

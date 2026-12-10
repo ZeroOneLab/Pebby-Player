@@ -127,6 +127,11 @@ void MSC_BOT_Init(USBD_HandleTypeDef *pdev)
                                USBD_BOT_CBW_LENGTH);
 }
 
+/* Synchronous storage has no outstanding I/O to cancel. */
+__weak void USBD_MSC_CancelIO(void)
+{
+}
+
 /**
   * @brief  MSC_BOT_Reset
   *         Reset the BOT Machine
@@ -149,6 +154,7 @@ void MSC_BOT_Reset(USBD_HandleTypeDef *pdev)
   }
 
   hmsc->bot_state  = USBD_BOT_IDLE;
+  USBD_MSC_CancelIO();
   hmsc->bot_status = USBD_BOT_STATUS_RECOVERY;
 
   (void)USBD_LL_ClearStallEP(pdev, MSCInEpAdd);
@@ -171,6 +177,7 @@ void MSC_BOT_DeInit(USBD_HandleTypeDef  *pdev)
 
   if (hmsc != NULL)
   {
+    USBD_MSC_CancelIO();
     hmsc->bot_state = USBD_BOT_IDLE;
   }
 }
@@ -195,6 +202,18 @@ void MSC_BOT_DataIn(USBD_HandleTypeDef *pdev, uint8_t epnum)
 
   switch (hmsc->bot_state)
   {
+    case USBD_BOT_STATUS_IN:
+      if ((hmsc->csw.bStatus == USBD_CSW_CMD_PASSED) &&
+          (hmsc->cbw.CB[0] == SCSI_START_STOP_UNIT) &&
+          ((hmsc->cbw.CB[4] & 3U) == 2U))
+      {
+        USBD_MSC_MediaEjectCallback(hmsc->cbw.bLUN);
+      }
+      hmsc->bot_state = USBD_BOT_IDLE;
+      (void)USBD_LL_PrepareReceive(pdev, MSCOutEpAdd, (uint8_t *)&hmsc->cbw,
+                                   USBD_BOT_CBW_LENGTH);
+      break;
+
     case USBD_BOT_DATA_IN:
       if (SCSI_ProcessCmd(pdev, hmsc->cbw.bLUN, &hmsc->cbw.CB[0]) < 0)
       {
@@ -236,6 +255,7 @@ void MSC_BOT_DataOut(USBD_HandleTypeDef *pdev, uint8_t epnum)
       break;
 
     case USBD_BOT_DATA_OUT:
+    case USBD_BOT_DISCARD_OUT:
       if (SCSI_ProcessCmd(pdev, hmsc->cbw.bLUN, &hmsc->cbw.CB[0]) < 0)
       {
         MSC_BOT_SendCSW(pdev, USBD_CSW_CMD_FAILED);
@@ -283,10 +303,17 @@ static void  MSC_BOT_CBW_Decode(USBD_HandleTypeDef *pdev)
   }
   else
   {
+    /* A valid new CBW ends reset recovery. */
+    hmsc->bot_status = USBD_BOT_STATUS_NORMAL;
     if (SCSI_ProcessCmd(pdev, hmsc->cbw.bLUN, &hmsc->cbw.CB[0]) < 0)
     {
       if (hmsc->bot_state == USBD_BOT_NO_DATA)
       {
+        if ((hmsc->cbw.bmFlags == 0U) && (hmsc->cbw.dDataLength != 0U))
+        {
+          /* No medium at command start: terminate the host's OUT phase. */
+          (void)USBD_LL_StallEP(pdev, MSCOutEpAdd);
+        }
         MSC_BOT_SendCSW(pdev, USBD_CSW_CMD_FAILED);
       }
       else
@@ -377,14 +404,9 @@ void  MSC_BOT_SendCSW(USBD_HandleTypeDef *pdev, uint8_t CSW_Status)
 
   hmsc->csw.dSignature = USBD_BOT_CSW_SIGNATURE;
   hmsc->csw.bStatus = CSW_Status;
-  hmsc->bot_state = USBD_BOT_IDLE;
-
+  hmsc->bot_state = USBD_BOT_STATUS_IN;
   (void)USBD_LL_Transmit(pdev, MSCInEpAdd, (uint8_t *)&hmsc->csw,
                          USBD_BOT_CSW_LENGTH);
-
-  /* Prepare EP to Receive next Cmd */
-  (void)USBD_LL_PrepareReceive(pdev, MSCOutEpAdd, (uint8_t *)&hmsc->cbw,
-                               USBD_BOT_CBW_LENGTH);
 }
 
 /**

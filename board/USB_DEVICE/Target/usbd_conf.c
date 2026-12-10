@@ -184,6 +184,10 @@ USBD_StatusTypeDef USBD_LL_CloseEP(USBD_HandleTypeDef *pdev, uint8_t addr)
 USBD_StatusTypeDef USBD_LL_FlushEP(USBD_HandleTypeDef *pdev, uint8_t addr)
 {
     (void)pdev;
+#ifdef USE_USBD_COMPOSITE
+    /* OUT 端点共用 RX FIFO。清除 MSC halt 时不得丢弃 CDC 的待收包。 */
+    if ((addr & 0x80u) == 0u) return USBD_OK;
+#endif
     return usb_ll_result(HAL_PCD_EP_Flush(&s_pcd, addr));
 }
 USBD_StatusTypeDef USBD_LL_StallEP(USBD_HandleTypeDef *pdev, uint8_t addr)

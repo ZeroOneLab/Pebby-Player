@@ -25,8 +25,6 @@
 #include "app_player.h"
 #endif
 #if APP_USB_MSC_EN
-#include "board_config.h"
-#include "bsp_sdio.h"
 #include "usb_msc_svc.h"
 #endif
 #include "usb_device.h"
@@ -35,12 +33,9 @@
 #endif
 
 #if APP_USB_MSC_EN
-#define APP_USB_MSC_IO_TIMEOUT_MS  500u
-
 static sd_dev_t *s_sd;
 
-/* USB MSC 介质适配：init/deinit/capacity 在任务上下文，
-   read/write 运行在 USB 中断上下文，必须使用独占轮询接口。 */
+/* MSC 工作任务与本地卷交替独占同一个 SD 块设备。 */
 static int sd_usb_media_init(void) { return sd_dev_init(s_sd); }
 static void sd_usb_media_deinit(void) { sd_dev_deinit(s_sd); }
 
@@ -57,14 +52,12 @@ static int sd_usb_media_capacity(uint32_t *blocks, uint16_t *block_size)
 
 static int sd_usb_media_read(uint8_t *buf, uint32_t lba, uint32_t blocks)
 {
-    return bsp_sdio_read_blocks_polling(BOARD_SD_0_SDIO_CH, buf, lba, blocks,
-                                        APP_USB_MSC_IO_TIMEOUT_MS);
+    return sd_dev_read_blocks(s_sd, buf, lba, blocks);
 }
 
 static int sd_usb_media_write(const uint8_t *buf, uint32_t lba, uint32_t blocks)
 {
-    return bsp_sdio_write_blocks_polling(BOARD_SD_0_SDIO_CH, buf, lba, blocks,
-                                         APP_USB_MSC_IO_TIMEOUT_MS);
+    return sd_dev_write_blocks(s_sd, buf, lba, blocks);
 }
 
 static const usb_msc_media_t s_sd_usb_media = {
@@ -95,12 +88,10 @@ static uint32_t s_usb_audio_enum_deadline;
 #endif
 #if APP_USB_MSC_EN
 #define APP_USB_READER_WAIT_MS  3000u
-#define APP_USB_EJECT_DRAIN_MS  100u
 static uint8_t s_usb_msc_ready;
 static uint8_t s_usb_reader_requested;
 static uint8_t s_usb_reader_pending;
 static uint32_t s_usb_reader_since_ms;
-static uint32_t s_usb_eject_stop_at_ms;
 #endif
 #if APP_USB_GATE_BY_POWER && APP_POWER_EN
 static uint8_t s_usb_external;
@@ -250,11 +241,6 @@ static int app_usb_reader_close(void)
 {
     int ret;
 
-    if (s_usb_reader_requested && !s_usb_reader_pending && usb_msc_svc_is_ejected()) {
-        /* MSC 正在回复弹出命令；最后一项需求取消时让状态包先传完。 */
-        s_usb_eject_stop_at_ms = os_svc_get_tick_ms() + APP_USB_EJECT_DRAIN_MS;
-        if (s_usb_eject_stop_at_ms == 0u) s_usb_eject_stop_at_ms = 1u;
-    }
     ret = s_usb_msc_ready ? usb_msc_svc_set_enabled(0u) : ERR_OK;
     s_usb_reader_requested = 0u;
     s_usb_reader_pending = 0u;
@@ -393,7 +379,7 @@ int app_usb_reader_set(uint8_t enabled)
         ret = ERR_OK;
     } else {
         ret = app_usb_reader_close();
-        if (!app_usb_needed() && s_usb_started && !s_usb_eject_stop_at_ms) {
+        if (!app_usb_needed() && s_usb_started) {
             int stop_ret = app_usb_stop();
             if (ret == ERR_OK) ret = stop_ret;
         }
@@ -532,10 +518,6 @@ void app_usb_update(void)
     if (!s_usb_lock) return;
     if (os_svc_mutex_lock(s_usb_lock, 0u) != ERR_OK) return;
     now = os_svc_get_tick_ms();
-#if APP_USB_MSC_EN
-    if (s_usb_eject_stop_at_ms && (int32_t)(now - s_usb_eject_stop_at_ms) >= 0)
-        s_usb_eject_stop_at_ms = 0u;
-#endif
     if (!app_usb_external()) {
 #if APP_USB_AUDIO_EN
         ret = app_usb_audio_disable();
@@ -544,7 +526,6 @@ void app_usb_update(void)
 #if APP_USB_MSC_EN
         s_usb_reader_requested = 0u;
         s_usb_reader_pending = 0u;
-        s_usb_eject_stop_at_ms = 0u;
 #endif
         goto stop;
     }
@@ -616,9 +597,6 @@ void app_usb_update(void)
     if (app_usb_needed()) goto done;
 
 stop:
-#if APP_USB_MSC_EN
-    if (s_usb_eject_stop_at_ms) goto done;
-#endif
     s_usb_retry_ms = 0u;
     if (s_usb_started) {
         ret = app_usb_stop();

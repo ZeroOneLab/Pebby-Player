@@ -5,10 +5,10 @@
  * 职责：
  *  - 唯一的读卡器模式入口：enable/disable，暂停/恢复本地文件系统卷
  *  - 管理介质生命周期：初始化、容量缓存、卡插拔、主机弹出
- *  - 向 usbd_storage_if 提供 USB 中断可查询的就绪/容量/块读写接口
+ *  - USB 中断查询就绪/容量、提交请求；工作任务执行块读写
  *
  * 分层约定：
- *  - 介质细节由 usb_msc_media_t 注入（app_main 绑定 SD 设备与 BSP）
+ *  - app_usb 通过 usb_msc_media_t 绑定 SD 块设备
  *  - 本服务不引用 BSP、不直接操作 USB 端点；只依赖通用卷服务和注入的介质回调
  *  - fs_vol_svc 的 media_changed 回调转到本服务；该回调在卷任务中、
  *    持有卷表锁时执行，回调内不得再调用 fs_vol_svc_suspend/resume
@@ -31,7 +31,7 @@
 #include "error_code.h"
 
 /* ================================================================
- *  介质适配块 —— 由 app_main 实例化并注入
+ *  介质适配块 —— 由 app_usb 实例化并注入
  * ================================================================ */
 
 typedef struct usb_msc_media {
@@ -41,9 +41,9 @@ typedef struct usb_msc_media {
     int  (*capacity)(uint32_t *blocks, uint16_t *block_size);
                                 /**< init 成功后读取几何；任务上下文          */
     int  (*read)(uint8_t *buf, uint32_t lba, uint32_t blocks);
-                                /**< 块读；USB 中断上下文，须为非阻塞轮询     */
+                                /**< 块读；任务上下文 */
     int  (*write)(const uint8_t *buf, uint32_t lba, uint32_t blocks);
-                                /**< 块写；USB 中断上下文，须为非阻塞轮询     */
+                                /**< 块写；任务上下文，成功须等卡就绪 */
 } usb_msc_media_t;
 
 /* ================================================================
@@ -115,17 +115,11 @@ int usb_msc_svc_media_ready(void);
  */
 int usb_msc_svc_media_capacity(uint32_t *blocks, uint16_t *block_size);
 
-/**
- * @brief   块读（USB 中断上下文，转发到介质轮询接口）
- * @retval  0 成功；-1 未就绪/越界/失败
- */
-int usb_msc_svc_media_read(uint8_t *buf, uint32_t lba, uint32_t blocks);
-
-/**
- * @brief   块写（USB 中断上下文，转发到介质轮询接口）
- * @retval  0 成功；-1 未就绪/越界/失败
- */
-int usb_msc_svc_media_write(const uint8_t *buf, uint32_t lba, uint32_t blocks);
+/* USB ISR 提交单批请求。返回 0 表示已接收；完成回调在屏蔽 USB IRQ 的
+   短临界区运行。BOT 复位/释放须先 cancel，随后可立即复用 USB 缓冲。 */
+int usb_msc_svc_submit(uint8_t write, uint8_t *buf, uint32_t lba, uint16_t blocks,
+                       void (*complete)(int result));
+void usb_msc_svc_cancel(void);
 
 #endif /* APP_USB_MSC_EN */
 

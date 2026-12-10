@@ -8,7 +8,7 @@
  * 时钟模型：SDIOCLK 来自 PLL48CK 域，与 AHB 主频无关，SDIO_CK = SDIOCLK/(div+2)；
  *   卡识别与线宽切换保持低速，完成后应用通道目标时钟并同步 HAL 句柄分频。
  *
- * 数据搬运：任务块接口使用 DMA；独占访问时另提供无 OS 等待的轮询接口。
+ * 数据搬运：任务通过 DMA 收发块数据，等待中断通知完成。
  */
 
 #include "bsp_sdio.h"
@@ -17,7 +17,6 @@
 #include "log_svc.h"
 
 #include "board_config.h"
-#include "bsp_delay.h"
 #include "common.h"
 #include "error_code.h"
 #include "os_svc.h"
@@ -26,7 +25,7 @@
 
 #include "stm32f4xx_hal.h"
 
-#define BSP_SDIO_READ_BATCH 8u /**< 对齐读每次 DMA 最多 4KiB，限制单次占用时长 */
+#define BSP_SDIO_DMA_BATCH 8u /**< 对齐收发每次 DMA 最多 4KiB */
 
 /* ================================================================
  *  通道配置表（逻辑通道 → SDIO 外设 / 六路信号引脚 / 板级线宽）
@@ -57,14 +56,6 @@ typedef struct {
     uint16_t            cmd_pin;  /**< CMD 引脚                             */
     uint32_t            bus_wide; /**< 通道目标线宽，不随降级改变 */
     uint32_t            run_clock_hz; /**< 传输阶段目标时钟（Hz） */
-    /* ISR 只保存本次独占访问的首个故障，释放通道时由任务输出。 */
-    volatile struct {
-        uint32_t lba;
-        uint32_t sd_error;
-        int rc;
-        uint8_t write;
-        uint8_t hal_status;
-    } poll_error;
 } sdio_ch_t;
 
 static sdio_ch_t s_ch[] = {
@@ -91,10 +82,6 @@ static sdio_ch_t s_ch[] = {
 /* SDIOCLK 分频计算的兜底值（Hz），正常路径由 RCC 的 PLL 参数推导。
    PLL 未启用或参数无效时使用该值以避免除零，不代表实际时钟有效。 */
 #define BSP_SDIO_SDIOCLK_FALLBACK_HZ   48000000u
-
-/* HAL 轮询逐字搬运并采样时基；6MHz 四线约 3MB/s，84MHz 下每字仍有约 112 周期余量。
-   实际取值还会被运行档位钳制，不会超过通道配置的时钟。 */
-#define BSP_SDIO_POLL_MAX_CLOCK_HZ    10000000u
 
 /* 读 RCC 推导 SDIOCLK：SDIOCLK = (HSE / PLLM) × PLLN / PLLQ */
 static uint32_t bsp_sdio_sdioclk_hz(void)
@@ -361,13 +348,6 @@ int bsp_sdio_deinit(uint8_t idx)
     if (idx >= SDIO_CH_MAX || s_ch[idx].sdio == NULL) return ERR_PARAM;
     ch = &s_ch[idx];
     if (ch->io_mutex) os_svc_mutex_lock(ch->io_mutex, OS_WAIT_FOREVER);
-    if (ch->poll_error.rc != ERR_OK) {
-        LOG_E("[sdio%u] poll %s lba=%lu rc=%d hal=%u sd=%08lx",
-              idx, ch->poll_error.write ? "write" : "read",
-              (unsigned long)ch->poll_error.lba, ch->poll_error.rc,
-              ch->poll_error.hal_status, (unsigned long)ch->poll_error.sd_error);
-        ch->poll_error.rc = ERR_OK;
-    }
     HAL_NVIC_DisableIRQ(ch->dma_irqn);
     HAL_NVIC_DisableIRQ(SDIO_IRQn);
     if (ch->hsd.State != HAL_SD_STATE_RESET) HAL_SD_DeInit(&ch->hsd);
@@ -392,14 +372,86 @@ int bsp_sdio_get_info(uint8_t idx, uint32_t *block_count, uint32_t *block_size)
     return ERR_OK;
 }
 
-/* 保留同步接口，DMA 工作期间任务阻塞，中断和其他任务可正常响应。 */
+/* 持有 io_mutex 时执行一个已对齐的批次，返回前须交还 DMA 缓冲。 */
+static int bsp_sdio_dma_batch(uint8_t idx, uint8_t *data, uint32_t lba,
+                              uint32_t blocks, uint32_t timeout_ms, uint8_t write)
+{
+    sdio_ch_t *ch = &s_ch[idx];
+    HAL_StatusTypeDef status;
+    const char *phase = "start";
+    uint32_t start, elapsed;
+    int rc;
+
+    os_svc_semaphore_take(ch->done, 0u);
+    ch->result = ERR_BUSY;
+    start = HAL_GetTick();
+
+    /* 等 HAL 取走块命令的响应，再允许完成中断发 CMD12，避免覆盖 RESPCMD。 */
+    HAL_NVIC_DisableIRQ(ch->dma_irqn);
+    HAL_NVIC_DisableIRQ(SDIO_IRQn);
+    status = write ? HAL_SD_WriteBlocks_DMA(&ch->hsd, data, lba, blocks) :
+                     HAL_SD_ReadBlocks_DMA(&ch->hsd, data, lba, blocks);
+    if (status != HAL_OK) {
+        rc = status == HAL_BUSY ? ERR_BUSY : bsp_sdio_map_error(&ch->hsd);
+        goto abort;
+    }
+    HAL_NVIC_EnableIRQ(ch->dma_irqn);
+    HAL_NVIC_EnableIRQ(SDIO_IRQn);
+
+    phase = "data";
+    elapsed = HAL_GetTick() - start;
+    rc = os_svc_semaphore_take(ch->done, elapsed < timeout_ms ? timeout_ms - elapsed : 0u);
+    if (rc != ERR_OK) goto abort;
+    rc = ch->result;
+    if (rc != ERR_OK) goto abort;
+
+    phase = "ready";
+    while (!bsp_sdio_card_ready(idx)) {
+        if (ch->hsd.ErrorCode != HAL_SD_ERROR_NONE) {
+            rc = bsp_sdio_map_error(&ch->hsd);
+            goto abort;
+        }
+        if (HAL_GetTick() - start >= timeout_ms) {
+            rc = ERR_TIMEOUT;
+            goto abort;
+        }
+        os_svc_task_delay(1u);
+    }
+    return ERR_OK;
+
+abort:
+    HAL_NVIC_DisableIRQ(ch->dma_irqn);
+    HAL_NVIC_DisableIRQ(SDIO_IRQn);
+    uint32_t sd_error = ch->hsd.ErrorCode;
+    uint32_t dma_error = ch->hdma.ErrorCode;
+    uint32_t sd_status = ch->sdio->STA;
+    uint32_t remaining = ch->dma->NDTR;
+    uint32_t cmd = ch->sdio->CMD & SDIO_CMD_CMDINDEX;
+    uint32_t resp = ch->sdio->RESPCMD;
+    elapsed = HAL_GetTick() - start;
+    /* 启动失败和超时均停止 DMA，返回前不再访问调用方的缓冲区。 */
+    __HAL_SD_DISABLE_IT(&ch->hsd, SDIO_IT_DATAEND | SDIO_IT_DCRCFAIL |
+                        SDIO_IT_DTIMEOUT | SDIO_IT_TXUNDERR | SDIO_IT_RXOVERR);
+    __HAL_SD_DMA_DISABLE(&ch->hsd);
+    HAL_SD_Abort(&ch->hsd);
+    /* 命令启动失败时 HAL 可能已清除 SD 上下文，但 DMA 仍在运行。 */
+    if (ch->hdma.State == HAL_DMA_STATE_BUSY) HAL_DMA_Abort(&ch->hdma);
+    HAL_NVIC_ClearPendingIRQ(ch->dma_irqn);
+    HAL_NVIC_ClearPendingIRQ(SDIO_IRQn);
+    HAL_NVIC_EnableIRQ(ch->dma_irqn);
+    HAL_NVIC_EnableIRQ(SDIO_IRQn);
+    LOG_E("[sdio%u] %s lba=%lu rc=%d sd=%08lx dma=%08lx sta=%08lx ndtr=%lu phase=%s cmd=%lu resp=%lu ms=%lu",
+          idx, write ? "write" : "read", (unsigned long)lba, rc,
+          (unsigned long)sd_error, (unsigned long)dma_error,
+          (unsigned long)sd_status, (unsigned long)remaining, phase,
+          (unsigned long)cmd, (unsigned long)resp, (unsigned long)elapsed);
+    return rc;
+}
+
 static int bsp_sdio_transfer(uint8_t idx, uint8_t *buf, uint32_t lba,
-                              uint32_t block_cnt, uint32_t timeout_ms, uint8_t write)
+                             uint32_t block_cnt, uint32_t timeout_ms, uint8_t write)
 {
     sdio_ch_t *ch;
-    uint8_t *data;
-    uint32_t start;
-    HAL_StatusTypeDef status;
     int rc;
 
     if (idx >= SDIO_CH_MAX || s_ch[idx].sdio == NULL || !buf) return ERR_PARAM;
@@ -408,65 +460,30 @@ static int bsp_sdio_transfer(uint8_t idx, uint8_t *buf, uint32_t lba,
     if (!ch->io_mutex || !ch->done) return ERR_NOT_READY;
     rc = os_svc_mutex_lock(ch->io_mutex, timeout_ms);
     if (rc != ERR_OK) return rc;
-    rc = ERR_BUSY;
-    if (!bsp_sdio_card_ready(idx)) goto done;
-    rc = ERR_RANGE;
-    if (lba >= ch->hsd.SdCard.LogBlockNbr ||
-        block_cnt > ch->hsd.SdCard.LogBlockNbr - lba) goto done;
+    if (!bsp_sdio_card_ready(idx)) {
+        rc = ERR_BUSY;
+        goto done;
+    }
+    if (lba >= ch->hsd.SdCard.LogBlockNbr || block_cnt > ch->hsd.SdCard.LogBlockNbr - lba) {
+        rc = ERR_RANGE;
+        goto done;
+    }
 
     while (block_cnt) {
-        uint32_t blocks = 1u;
-        data = ((uintptr_t)buf & 3u) ? (uint8_t *)ch->bounce : buf;
-        /* 对齐读合并连续扇区；写入与非对齐中转保持单扇区事务。 */
-        if (!write && data == buf)
-            blocks = block_cnt < BSP_SDIO_READ_BATCH ? block_cnt : BSP_SDIO_READ_BATCH;
-        if (write && data != buf) memcpy(data, buf, 512u);
-        os_svc_semaphore_take(ch->done, 0u);
-        ch->result = ERR_BUSY;
-        start = HAL_GetTick();
-        status = write ? HAL_SD_WriteBlocks_DMA(&ch->hsd, data, lba, 1u) :
-                         HAL_SD_ReadBlocks_DMA(&ch->hsd, data, lba, blocks);
-        if (status != HAL_OK) {
-            rc = status == HAL_BUSY ? ERR_BUSY : bsp_sdio_map_error(&ch->hsd);
-            goto abort;
+        uint32_t blocks = block_cnt < BSP_SDIO_DMA_BATCH ? block_cnt : BSP_SDIO_DMA_BATCH;
+        uint8_t *data = buf;
+        if ((uintptr_t)buf & 3u) {
+            blocks = 1u;
+            data = (uint8_t *)ch->bounce;
+            if (write) memcpy(data, buf, 512u);
         }
-        rc = os_svc_semaphore_take(ch->done, timeout_ms);
-        if (rc != ERR_OK) goto abort;
-        rc = ch->result;
-        if (rc != ERR_OK) goto abort;
-        while (!bsp_sdio_card_ready(idx)) {
-            if (HAL_GetTick() - start >= timeout_ms) {
-                rc = ERR_TIMEOUT;
-                goto abort;
-            }
-            os_svc_task_delay(1u);
-        }
+        rc = bsp_sdio_dma_batch(idx, data, lba, blocks, timeout_ms, write);
+        if (rc != ERR_OK) break;
         if (!write && data != buf) memcpy(buf, data, 512u);
         block_cnt -= blocks;
         lba += blocks;
         buf += blocks * 512u;
     }
-    rc = ERR_OK;
-    goto done;
-
-abort: {
-    uint32_t sd_error = ch->hsd.ErrorCode;
-    uint32_t dma_error = ch->hdma.ErrorCode;
-    uint32_t sd_status = ch->sdio->STA;
-    uint32_t remaining = ch->dma->NDTR;
-    /* 启动失败和超时均停止 DMA，返回前不再访问调用方的缓冲区。 */
-    __HAL_SD_DISABLE_IT(&ch->hsd, SDIO_IT_DATAEND | SDIO_IT_DCRCFAIL |
-                        SDIO_IT_DTIMEOUT | SDIO_IT_TXUNDERR | SDIO_IT_RXOVERR);
-    __HAL_SD_DMA_DISABLE(&ch->hsd);
-    HAL_DMA_Abort(&ch->hdma);
-    HAL_SD_Abort(&ch->hsd);
-    HAL_NVIC_ClearPendingIRQ(ch->dma_irqn);
-    HAL_NVIC_ClearPendingIRQ(SDIO_IRQn);
-    LOG_E("[sdio%u] %s lba=%lu rc=%d sd=%08lx dma=%08lx sta=%08lx ndtr=%lu",
-          idx, write ? "write" : "read", (unsigned long)lba, rc,
-          (unsigned long)sd_error, (unsigned long)dma_error,
-          (unsigned long)sd_status, (unsigned long)remaining);
-}
 done:
     os_svc_mutex_unlock(ch->io_mutex);
     return rc;
@@ -482,76 +499,4 @@ int bsp_sdio_write_blocks(uint8_t idx, const uint8_t *buf, uint32_t lba,
                           uint32_t block_cnt, uint32_t timeout_ms)
 {
     return bsp_sdio_transfer(idx, (uint8_t *)buf, lba, block_cnt, timeout_ms, 1u);
-}
-
-/* 调用者独占通道，不拿任务锁、不等待中断，也不在 ISR 输出普通日志。 */
-static int bsp_sdio_transfer_polling(uint8_t idx, uint8_t *buf, uint32_t lba,
-                                      uint32_t block_cnt, uint32_t timeout_ms, uint8_t write)
-{
-    sdio_ch_t *ch;
-    HAL_StatusTypeDef status;
-    uint32_t start;
-    uint32_t saved_clock;
-    uint32_t div;
-    int rc;
-
-    if (idx >= SDIO_CH_MAX || s_ch[idx].sdio == NULL || !buf) return ERR_PARAM;
-    if (!block_cnt) return ERR_OK;
-    ch = &s_ch[idx];
-    if (!ch->hsd.SdCard.LogBlockNbr) return ERR_NOT_READY;
-    if (ch->hsd.State != HAL_SD_STATE_READY) return ERR_BUSY;
-    if (lba >= ch->hsd.SdCard.LogBlockNbr ||
-        block_cnt > ch->hsd.SdCard.LogBlockNbr - lba ||
-        block_cnt > UINT32_MAX / 512u) return ERR_RANGE;
-
-    /* 仅在空闲时临时降速；原配置更慢时不提速，HAL Init 保留正常档位。 */
-    saved_clock = ch->sdio->CLKCR;
-    div = bsp_sdio_calc_div(bsp_sdio_sdioclk_hz(), BSP_SDIO_POLL_MAX_CLOCK_HZ);
-    if (!(saved_clock & SDIO_CLKCR_BYPASS) && div < (saved_clock & SDIO_CLKCR_CLKDIV))
-        div = saved_clock & SDIO_CLKCR_CLKDIV;
-    MODIFY_REG(ch->sdio->CLKCR, SDIO_CLKCR_CLKDIV | SDIO_CLKCR_BYPASS, div);
-
-    start = HAL_GetTick();
-    status = write ? HAL_SD_WriteBlocks(&ch->hsd, buf, lba, block_cnt, timeout_ms) :
-                     HAL_SD_ReadBlocks(&ch->hsd, buf, lba, block_cnt, timeout_ms);
-    if (status != HAL_OK) {
-        rc = status == HAL_TIMEOUT ? ERR_TIMEOUT : bsp_sdio_map_error(&ch->hsd);
-        goto failed;
-    }
-    while (!bsp_sdio_card_ready(idx)) {
-        if (HAL_GetTick() - start >= timeout_ms) {
-            rc = ERR_TIMEOUT;
-            goto failed;
-        }
-    }
-    rc = ERR_OK;
-    goto done;
-
-failed:
-    /* Abort 可能改写 ErrorCode；先保留原始错误，避免主机重试覆盖首因。 */
-    if (ch->poll_error.rc == ERR_OK) {
-        ch->poll_error.lba = lba;
-        ch->poll_error.sd_error = ch->hsd.ErrorCode;
-        ch->poll_error.write = write;
-        ch->poll_error.hal_status = (uint8_t)status;
-        ch->poll_error.rc = rc;
-    }
-    if (status != HAL_BUSY) (void)HAL_SD_Abort(&ch->hsd);
-done:
-    /* 成功或 Abort 完成后才恢复分频，后续 DMA 继续使用原时钟。 */
-    MODIFY_REG(ch->sdio->CLKCR, SDIO_CLKCR_CLKDIV | SDIO_CLKCR_BYPASS,
-               saved_clock & (SDIO_CLKCR_CLKDIV | SDIO_CLKCR_BYPASS));
-    return rc;
-}
-
-int bsp_sdio_read_blocks_polling(uint8_t idx, uint8_t *buf, uint32_t lba,
-                                 uint32_t block_cnt, uint32_t timeout_ms)
-{
-    return bsp_sdio_transfer_polling(idx, buf, lba, block_cnt, timeout_ms, 0u);
-}
-
-int bsp_sdio_write_blocks_polling(uint8_t idx, const uint8_t *buf, uint32_t lba,
-                                  uint32_t block_cnt, uint32_t timeout_ms)
-{
-    return bsp_sdio_transfer_polling(idx, (uint8_t *)buf, lba, block_cnt, timeout_ms, 1u);
 }

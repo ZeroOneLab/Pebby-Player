@@ -45,7 +45,7 @@ uint8_t *usb_device_audio_config_buffer(void);
 /* 单次介质回调的字节数。512B 时每块都要一次 SD 单块写并等卡编程完成，
    放大可摊薄每次调用的固定开销。2048 与 64KB 堆并存；4096 需再让 4KB 静态 RAM，
    而堆压到 60KB 会导致切歌内存不足，故取 2048。 */
-#define MSC_MEDIA_PACKET              2048U
+#define MSC_MEDIA_PACKET              APP_USB_MSC_IO_BYTES
 #define USBD_MAX_NUM_CONFIGURATION    1U
 #define USBD_MAX_STR_DESC_SIZ         128U
 /* 电池可独立供电；不能据此假定已完成 VBUS 接入合规验证。 */
