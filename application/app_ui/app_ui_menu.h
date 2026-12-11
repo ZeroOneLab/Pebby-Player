@@ -122,6 +122,7 @@ extern menu_t m_usb;
 #if APP_USB_VCP_EN
 extern menu_t m_usb_cdc;
 #endif
+extern menu_t m_project_resources;
 extern menu_t m_system;
 extern menu_t m_sys_display;
 extern menu_t m_sys_brightness;
@@ -143,14 +144,6 @@ extern menu_t m_sys_menu_loop;
 extern menu_t m_sys_auto_sleep;
 extern menu_t m_music_timer_sleep;
 extern menu_t m_sys_debug_win;
-extern menu_t m_sys_about;
-extern menu_t m_sys_about_model;
-extern menu_t m_sys_about_version;
-extern menu_t m_sys_about_author;
-extern menu_t m_sys_about_project;
-extern menu_t m_sys_about_temp;
-extern menu_t m_sys_battery;
-extern menu_t m_sys_voltage;
 extern menu_t m_sys_reboot;
 extern menu_t m_sys_reboot_confirm;
 extern menu_t m_sys_factory_reset;

@@ -1679,7 +1679,7 @@ struct menu_t m_music_play = {
 menu_t m_sys_display = {
     .fatherMenu = &m_main,
     .subMenu = &m_sys_brightness,
-    .nextMenu = &m_system,
+    .nextMenu = &m_project_resources,
     .titel =
         {
             .str_zh_CN = "显示",
@@ -2458,9 +2458,14 @@ menu_t m_sys_language_en = {
 
 /* 系统设置 */
 
+static menu_t m_sys_model;
+static menu_t m_sys_version;
+static menu_t m_sys_author;
+static menu_t m_sys_voltage;
+
 menu_t m_system = {
     .fatherMenu = &m_main,
-    .subMenu = &m_sys_language,
+    .subMenu = &m_sys_model,
     .nextMenu = &m_sys_reboot,
     .titel =
         {
@@ -2470,104 +2475,50 @@ menu_t m_system = {
     .discribe =
         {
 #if APP_PLAYER_EN
+            .str_zh_CN = "9.系统设置",
+            .str_en_US = "9.Settings",
+#else
             .str_zh_CN = "8.系统设置",
             .str_en_US = "8.Settings",
-#else
-            .str_zh_CN = "7.系统设置",
-            .str_en_US = "7.Settings",
 #endif
         },
     .menuType = mList, // 菜单类型
 };
 
-menu_t m_sys_about = {
+static menu_t m_sys_model = {
     .fatherMenu = &m_system,
-    .subMenu = &m_sys_about_model,
-    .nextMenu = &m_sys_factory_reset,
-    .titel =
-        {
-            .str_zh_CN = "设备信息",
-            .str_en_US = "Device Info",
-        },
-    .discribe =
-        {
-            .str_zh_CN = "设备信息",
-            .str_en_US = "Device Info",
-        },
-    .menuType = mList, // 菜单类型
+    .nextMenu = &m_sys_version,
+    .titel = { .str_zh_CN = "型号", .str_en_US = "Model" },
+    .discribe = { .str_zh_CN = "型号", .str_en_US = "Model" },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par = {
+        .Value_string = g_app_sys_model,
+        .Tip_string = { .str_zh_CN = g_app_sys_model, .str_en_US = g_app_sys_model },
+    },
 };
 
-menu_t m_sys_about_model = {
-    .fatherMenu = &m_sys_about,       // 父菜单
-    .nextMenu = &m_sys_about_version, // 同级下一个菜单
-    .titel =
-        {
-            .str_zh_CN = "型号",   // 中文标题
-            .str_en_US = "Model", // 英文标题
-        },
-    .discribe =
-        {
-            .str_zh_CN = "1.型号",   // 中文描述
-            .str_en_US = "1.Type", // 给右侧型号值保留间距
-        },
-    .menuType = wMessage, // 菜单类型
-    .menuPar.wMessage_Par =
-        {
-            .Press_func = 0x00,              // 按下执行一次
-            .Value_string = g_app_sys_model, // 末尾显示的值
-            .Tip_string =
-                {
-                    .str_zh_CN = g_app_sys_model, // 中文描述
-                    .str_en_US = g_app_sys_model, // 英文描述
-                },
-        },
+static menu_t m_sys_version = {
+    .fatherMenu = &m_system,
+    .nextMenu = &m_sys_author,
+    .titel = { .str_zh_CN = "版本", .str_en_US = "Version" },
+    .discribe = { .str_zh_CN = "版本", .str_en_US = "Version" },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par = {
+        .Value_string = g_app_sys_version,
+        .Tip_string = { .str_zh_CN = g_app_sys_version, .str_en_US = g_app_sys_version },
+    },
 };
 
-menu_t m_sys_about_version = {
-    .fatherMenu = &m_sys_about,
-    .nextMenu = &m_sys_about_author,
-    .titel =
-        {
-            .str_zh_CN = "版本",     // 中文标题
-            .str_en_US = "Version", // 英文标题
-        },
-    .discribe =
-        {
-            .str_zh_CN = "2.版本",     // 中文描述
-            .str_en_US = "2.Version", // 英文描述
-        },
-    .menuType = wMessage, // 菜单类型
-    .menuPar.wMessage_Par =
-        {
-            .Press_func = 0x00,                // 按下执行一次
-            .Value_string = g_app_sys_version, // 末尾显示的值
-            .Tip_string =
-                {
-                    .str_zh_CN = g_app_sys_version, // 中文描述
-                    .str_en_US = g_app_sys_version, // 英文描述
-                },
-        },
-};
-
-menu_t m_sys_about_author = {
-    .fatherMenu = &m_sys_about,
-    .nextMenu = &m_sys_about_project,
+static menu_t m_sys_author = {
+    .fatherMenu = &m_system,
+    .nextMenu = &m_sys_language,
     .titel = { .str_zh_CN = "作者", .str_en_US = "Author" },
-    .discribe = { .str_zh_CN = "3.作者", .str_en_US = "3.Author" },
+    .discribe = { .str_zh_CN = "作者", .str_en_US = "Author" },
     .menuType = wMessage,
     .menuPar.wMessage_Par = {
         .Value_string = "零壹实验室",
         .Tip_string = { .str_zh_CN = "零壹实验室", .str_en_US = "ZeroOneLab" },
     },
-};
-
-menu_t m_sys_about_project = {
-    .nextMenu = &m_sys_about_temp,
-    .fatherMenu = &m_sys_about,
-    .titel = { .str_zh_CN = "项目地址", .str_en_US = "Project URL" },
-    .discribe = { .str_zh_CN = "4.项目地址", .str_en_US = "4.Project URL" },
-    .menuType = wMessage,
-    .menuPar.wMessage_Par = { .Press_func = app_sys_show_project_url },
 };
 
 menu_t m_sys_menu_loop = {
@@ -2582,37 +2533,32 @@ menu_t m_sys_menu_loop = {
     },
 };
 
-menu_t m_sys_about_temp = {
-    .fatherMenu = &m_sys_about,
-    .nextMenu = &m_sys_battery,
-    .titel =
-        {
-            .str_zh_CN = "芯片温度",
-            .str_en_US = "Chip Temp",
-        },
-    .discribe =
-        {
-            .str_zh_CN = "5.芯片温度",
-            .str_en_US = "5.Chip Temp",
-        },
-    .menuType = wMessage, // 菜单类型
-    .menuPar.wMessage_Par =
-        {
-            .Press_func = 0x00,             // 按下执行一次
-            .Value_string = g_app_sys_temp, // 末尾显示的值
-            .Tip_string =
-                {
-                    .str_zh_CN = g_app_sys_temp, // 中文描述
-                    .str_en_US = g_app_sys_temp, // 英文描述
-                },
-        },
+static menu_t m_sys_chip_uid = {
+    .fatherMenu = &m_system,
+    .nextMenu = &m_sys_factory_reset,
+    .titel = { .str_zh_CN = "芯片唯一ID", .str_en_US = "Chip UID" },
+    .discribe = { .str_zh_CN = "芯片唯一ID", .str_en_US = "Chip UID" },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par = { .Press_func = app_sys_show_chip_id },
 };
 
-menu_t m_sys_battery = {
-    .fatherMenu = &m_sys_about,
+static menu_t m_sys_chip_temp = {
+    .fatherMenu = &m_system,
+    .nextMenu = &m_sys_chip_uid,
+    .titel = { .str_zh_CN = "芯片温度", .str_en_US = "Chip Temp" },
+    .discribe = { .str_zh_CN = "芯片温度", .str_en_US = "Chip Temp" },
+    .menuType = wMessage,
+    .menuPar.wMessage_Par = {
+        .Value_string = g_app_sys_temp,
+        .Tip_string = { .str_zh_CN = g_app_sys_temp, .str_en_US = g_app_sys_temp },
+    },
+};
+
+static menu_t m_sys_battery = {
+    .fatherMenu = &m_system,
     .nextMenu = &m_sys_voltage,
     .titel = { .str_zh_CN = "电池电量", .str_en_US = "Battery Level" },
-    .discribe = { .str_zh_CN = "6.电池电量", .str_en_US = "6.Battery" },
+    .discribe = { .str_zh_CN = "电池电量", .str_en_US = "Battery" },
     .menuType = wMessage,
     .menuPar.wMessage_Par = {
         .Press_func = app_sys_show_battery,
@@ -2620,19 +2566,11 @@ menu_t m_sys_battery = {
     },
 };
 
-static menu_t m_sys_about_uid = {
-    .fatherMenu = &m_sys_about,
-    .titel = { .str_zh_CN = "芯片唯一ID", .str_en_US = "Chip UID" },
-    .discribe = { .str_zh_CN = "8.芯片唯一ID", .str_en_US = "8.Chip UID" },
-    .menuType = wMessage,
-    .menuPar.wMessage_Par = { .Press_func = app_sys_show_chip_id },
-};
-
-menu_t m_sys_voltage = {
-    .fatherMenu = &m_sys_about,
-    .nextMenu = &m_sys_about_uid,
+static menu_t m_sys_voltage = {
+    .fatherMenu = &m_system,
+    .nextMenu = &m_sys_chip_temp,
     .titel = { .str_zh_CN = "电池电压", .str_en_US = "Battery Voltage" },
-    .discribe = { .str_zh_CN = "7.电池电压", .str_en_US = "7.Voltage" },
+    .discribe = { .str_zh_CN = "电池电压", .str_en_US = "Voltage" },
     .menuType = wMessage,
     .menuPar.wMessage_Par = {
         .Press_func = app_sys_show_voltage,
@@ -2642,7 +2580,7 @@ menu_t m_sys_voltage = {
 
 menu_t m_sys_debug_win = {
     .fatherMenu = &m_system,
-    .nextMenu = &m_sys_about,
+    .nextMenu = &m_sys_battery,
     .titel =
         {
             .str_zh_CN = "性能显示",
@@ -2690,11 +2628,11 @@ menu_t m_sys_reboot = {
     .discribe =
         {
 #if APP_PLAYER_EN
+            .str_zh_CN = "10.重启",
+            .str_en_US = "10.Reboot",
+#else
             .str_zh_CN = "9.重启",
             .str_en_US = "9.Reboot",
-#else
-            .str_zh_CN = "8.重启",
-            .str_en_US = "8.Reboot",
 #endif
         },
     .menuType = mList,

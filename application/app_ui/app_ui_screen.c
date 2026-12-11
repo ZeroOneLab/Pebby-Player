@@ -436,7 +436,9 @@ void app_ui_screen_notify_alarm(uint32_t now_ms)
 #if APP_USB_MSC_EN
 void app_ui_screen_notify_usb_ejected(void)
 {
+    /* 手动熄屏锁开启时保留提示，等用户解锁后显示。 */
     s_event_pending |= SCREEN_EVENT_USB_EJECT;
+    if (!s_manual_guard) screen_event_wake(os_svc_get_tick_ms());
 }
 #endif
 
@@ -600,7 +602,7 @@ void app_ui_screen_events_poll(uint32_t now_ms)
     }
 #endif
 #if APP_USB_MSC_EN
-    if (!text && (s_event_pending & SCREEN_EVENT_USB_EJECT)) {
+    if (!text && !s_manual_guard && (s_event_pending & SCREEN_EVENT_USB_EJECT)) {
         text = chinese ? "U盘已弹出" : "USB drive ejected";
         event = SCREEN_EVENT_USB_EJECT;
     }

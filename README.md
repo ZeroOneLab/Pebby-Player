@@ -12,8 +12,10 @@ Pebby-Player 是一台用实体按键操作的便携音乐播放器。把 MP3、
 - **[GitHub 仓库（ZeroOneLab/Pebby-Player）](https://github.com/ZeroOneLab/Pebby-Player)**　查看固件源码、原理图、PCB 工程、物料清单和外壳模型。
 - **[固件发布（GitHub Releases）](https://github.com/ZeroOneLab/Pebby-Player/releases)**　下载发布版固件及配套文件，包括 `UPDATE.BIN`、SWD 烧录包和 SD 卡资源包。
 - **[B 站演示视频](https://www.bilibili.com/video/BV1cukozQEAB/)**　展示 Pebby-Player 的整机外观和主要功能的实际操作。
+- **[立创开源工程](https://oshwhub.com/wang_2869902214/project_gnmvcrwa)**　查看硬件工程、原理图和物料清单。
+- **[SD 卡资源包与中文字库（百度网盘）](https://pan.baidu.com/s/14Jd7RoKGBvY8IloU4HgeAQ?pwd=1234)**　提取码 `1234`。解压后把 `PEBBY_SYSTEM` 文件夹复制到 SD 卡根目录。
 
-欢迎加入 QQ 交流群 `1063350748`，分享复刻经验，交流使用中遇到的问题。
+欢迎加入 Pebby-Player QQ 群 `1063350748`，分享复刻经验并交流使用问题。需要字库文件可以加群，或联系作者 QQ `2869902214`。
 
 ## 菜单一览
 
@@ -212,22 +214,27 @@ Pebby-Player 是一台用实体按键操作的便携音乐播放器。把 MP3、
 │  │  └─ SD卡插拔
 │  ├─ 长按中键唤醒
 │  └─ 屏幕照明
+├─ 项目资料
+│  ├─ 字库下载 → 网盘二维码、地址与提取码
+│  ├─ 固件升级 → 固件发布页二维码与地址
+│  ├─ GitHub仓库 → 地址与二维码
+│  ├─ B站演示 → 视频二维码与地址
+│  ├─ 立创开源 → 工程二维码与地址
+│  └─ 联系作者 → QQ 与群号
 ├─ 系统设置
+│  ├─ 型号
+│  ├─ 版本
+│  ├─ 作者
 │  ├─ 语言/Language
 │  │  ├─ 中文
 │  │  └─ English
 │  ├─ 熄屏后自动休眠
 │  ├─ 菜单循环
 │  ├─ 性能显示
-│  ├─ 设备信息
-│  │  ├─ 型号
-│  │  ├─ 版本
-│  │  ├─ 作者
-│  │  ├─ 项目地址
-│  │  ├─ 芯片温度
-│  │  ├─ 电池电量
-│  │  ├─ 电池电压
-│  │  └─ 芯片唯一ID
+│  ├─ 电池电量
+│  ├─ 电池电压
+│  ├─ 芯片温度
+│  ├─ 芯片唯一ID
 │  └─ 恢复出厂设置
 │     ├─ 取消（左键）
 │     └─ 恢复并重启（右键）
@@ -330,7 +337,7 @@ Pebby-Player 是一台用实体按键操作的便携音乐播放器。把 MP3、
 
 ### USB功能
 
-- **读卡器**　用 USB 数据线连接电脑，在「USB功能 → 读卡器」开启。USB Full Speed 链路速率为 12 Mbit/s，文件拷贝参考速度约 **400 KB/s**，会随 SD 卡和文件情况变化。用完在电脑上安全弹出，设备会重新挂载 SD 卡。
+- **读卡器**　用 USB 数据线连接电脑，在「USB功能 → 读卡器」开启。USB Full Speed 链路速率为 12 Mbit/s，文件拷贝参考速度约 **400 KB/s**，会随 SD 卡和文件情况变化。用完在电脑上安全弹出，设备会重新挂载 SD 卡并显示约 3 秒的「U盘已弹出」。自动熄屏时会亮屏显示，手动熄屏锁开启时在长按中键解锁后显示。
 - **虚拟串口**　连接电脑后可用串口终端查看设备日志，也可通过 Shell 执行设备调试命令。
 - **声卡**　开启「USB功能 → 声卡」后，在电脑的声音设置里选择 **Pebby-Player USB Audio**，将耳机接到设备的 3.5 mm 耳机口。支持 **48 kHz、16-bit 双声道**输出。**实机复测中连续播放流畅，未出现音频断流。**
 - **播放声音**　从「USB功能 → 播放声音」设置设备音量、立体声增强、均衡器、单声道和声道互换。这些设置与本机音乐共用。
@@ -353,11 +360,17 @@ Pebby-Player 是一台用实体按键操作的便携音乐播放器。把 MP3、
 - **长按中键唤醒**　开启后，手动熄屏时需长按中键唤醒，避免误触点亮。
 - **屏幕照明**　可临时点亮全屏用于近距离照明，约 1 分钟后自动退出。
 
+### 项目资料
+
+在主菜单打开「项目资料」。字库下载、固件升级、GitHub 仓库、B 站演示和立创开源的详情页均在左侧显示二维码、右侧显示完整地址。字库下载页右上角显示网盘提取码，固件升级入口可打开 GitHub Releases。联系作者页显示 QQ 和群号。
+
 ### 系统设置
+
+型号、固件版本和作者位于系统设置的前三项，可直接查看。
 
 - **语言与自动休眠**　可切换简体中文和英文，设置设备熄屏后自动休眠。
 - **菜单循环与性能显示**　可让列表在首尾之间循环滚动，也可开启性能窗口查看帧率和界面任务占用。
-- **设备信息**　可查看型号、固件版本、作者、项目地址、芯片温度、电池电量与电压，以及芯片唯一 ID。
+- **电池与芯片**　可直接查看电池电量、电池电压、芯片温度和芯片唯一 ID。
 - **恢复出厂设置**　可恢复设备设置和时钟，并清除游戏成绩、进度及累计听歌时间。
 
 ### 重启
@@ -366,7 +379,9 @@ Pebby-Player 是一台用实体按键操作的便携音乐播放器。把 MP3、
 
 ## 快速开始
 
-1. 准备一张 FAT32 格式的 SD 卡，将仓库中的 [PEBBY_SYSTEM 文件夹](https://github.com/ZeroOneLab/Pebby-Player/tree/main/docs/SD%E5%8D%A1%E6%A0%B9%E7%9B%AE%E5%BD%95%E6%96%87%E4%BB%B6/PEBBY_SYSTEM)复制到 SD 卡根目录，以加载中文字库。
+支持 FAT32 格式、容量 32 GB 及以内的 TF 卡（microSD）。
+
+1. 将仓库中的 [PEBBY_SYSTEM 文件夹](https://github.com/ZeroOneLab/Pebby-Player/tree/main/docs/SD%E5%8D%A1%E6%A0%B9%E7%9B%AE%E5%BD%95%E6%96%87%E4%BB%B6/PEBBY_SYSTEM)复制到卡的根目录，以加载中文字库。
 2. 将歌曲和 TXT 文件放入 SD 卡。配套歌词文件与歌曲放在同一目录。
 3. 插卡并开机，从「音乐 → 浏览音乐」选歌，或从「电子书 → 浏览书籍」打开 TXT 文件。
 
@@ -392,6 +407,11 @@ Pebby-Player 是一台用实体按键操作的便携音乐播放器。把 MP3、
 - **STM32F401RET6 主控**　采用 32 位 Arm Cortex-M4 内核，带浮点单元（FPU）和 DSP 指令，本项目运行在 **84 MHz**。片上有 **512 KiB Flash 和 96 KiB SRAM**。Flash 分为 32 KiB Bootloader、32 KiB 参数区和 448 KiB App 分区。ST 给出的 84 MHz 基准成绩为 **105 DMIPS / 285 CoreMark**。 [STM32F401 性能规格](https://www.st.com/en/microcontrollers-microprocessors/stm32f401.html) · [固件分区](bootloader/README.md)
 - **ES8388 音频编解码器**　通过 I²S 接收主控送出的 **16-bit PCM**，由片内立体声 DAC 和耳放驱动耳机口。手册中的 DAC 典型值为 **信噪比 96 dB、动态范围 96 dB、THD+N（总谐波失真加噪声）−83 dB**。 [ES8388 数据手册](docs/数据手册/C365736_ADC-DAC-专用型_ES8388_规格书_WJ233377.PDF)
 - **3.5 mm 立体声输出**　可直接连接常见的 **32 Ω 有线耳机**，也可通过 3.5 mm 音频线接入有源音箱的 AUX 输入。本机音乐和 USB 声卡共用这个耳机口。
+
+> [!IMPORTANT]
+> PCB 打样下单时，请将「成品板厚」设为 **1.2 mm**。原版外壳按此板厚设计，其他板厚无法直接装配。若使用其他板厚，需在外壳模型中调整螺丝孔支撑柱的高度。
+
+[<img src="docs/图片/下单板厚.png" alt="PCB 打样下单页面，红框标出已选中的 1.2 mm 成品板厚" width="760">](docs/图片/下单板厚.png)
 
 [嘉立创 EDA 专业版工程（.epro2）](https://github.com/ZeroOneLab/Pebby-Player/blob/main/docs/PCB%E6%96%87%E4%BB%B6/Pebby-Player-HW-v1.0-EDA.epro2) · [BOM 物料清单（Excel）](https://github.com/ZeroOneLab/Pebby-Player/blob/main/docs/PCB%E6%96%87%E4%BB%B6/Pebby-Player-HW-v1.0-BOM.xlsx) · [原理图 PDF](https://github.com/ZeroOneLab/Pebby-Player/blob/main/docs/PCB%E6%96%87%E4%BB%B6/Pebby-Player-HW-v1.0-Schematic.pdf)
 
@@ -509,6 +529,8 @@ v1.0 原理图标示每声道使用两颗 47 µF 电容并联耦合，并串入 
 
 本节适合从零组装一台并使用发布版固件。完成硬件装配后，先通过 ST-Link 烧录 Bootloader，再用 SD 卡安装 App。
 
+PCB 打样下单前，请先核对成品板厚。 [板厚与外壳适配要求](#电路与-pcb)
+
 ### 选屏幕与安装垫片
 
 请按 BOM 选择 **0.96 寸 SSD1315 OLED**，原设计用的面板型号为 **`X096-2864KSWPG01-H30`**，立创编号 **`C18723026`**。现有前壳开窗和垫片按这款屏的外形设计。换用 SSD1306 时，即使像素和显示区域相同，也要核对屏的外形长宽和排线，适配相应结构。也欢迎复刻的朋友贡献 SSD1306 版模型。 [屏幕规格](https://item.szlcsc.com/19915600.html)
@@ -544,7 +566,7 @@ v1.0 原理图标示每声道使用两颗 47 µF 电容并联耦合，并串入 
 ### 烧录 Bootloader，再用 SD 卡装 App
 
 1. 下载对应硬件版本的 Release 附件。解压 SWD 烧录包，通过 ST-Link 烧入其中的 `bootloader.hex`。
-2. 准备 FAT32 格式的 SD 卡，把 Release 里的 **`UPDATE.BIN`** 和 SD 卡资源包里解压出的 **`PEBBY_SYSTEM` 文件夹**放到卡的根目录。中文字库的完整路径应为 `PEBBY_SYSTEM/FONT/FONT12.BIN`。
+2. 准备一张 FAT32 格式、容量 32 GB 及以内的 TF 卡，把 Release 里的 **`UPDATE.BIN`** 和 SD 卡资源包里解压出的 **`PEBBY_SYSTEM` 文件夹**放到卡的根目录。中文字库的完整路径应为 `PEBBY_SYSTEM/FONT/FONT12.BIN`。
 3. 插卡并开机，等待 Bootloader 完成写入和校验。设备回到时钟首页后，就可以从菜单进入音乐播放。 [GitHub 固件下载](https://github.com/ZeroOneLab/Pebby-Player/releases)
 
 #### 用 STM32CubeProgrammer 直接烧录 HEX

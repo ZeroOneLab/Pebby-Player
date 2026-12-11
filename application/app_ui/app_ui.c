@@ -807,7 +807,12 @@ static void app_ui_program_key(uint8_t key, Key_return_t ev)
     if (wegui.menu->menuType == mPorgram &&
         wegui.menu->menuPar.mPorgram_Par.refresh_fun == app_ui_help_refresh)
         help_key(key, ev);
-    else if (wegui.menu == &m_clock_show)
+    else if (wegui.menu->menuType == mPorgram &&
+             wegui.menu->menuPar.mPorgram_Par.refresh_fun == app_sys_project_refresh &&
+             key == 2u && ev == start_short_press) {
+        (void)wegui_mlist_Back_menu();
+        wegui_wait_key_release();
+    } else if (wegui.menu == &m_clock_show)
         app_clock_user_key(key, ev);
     else if (wegui.menu == &m_clock_stopwatch || wegui.menu == &m_clock_countdown)
         app_clock_tools_key(key, ev);

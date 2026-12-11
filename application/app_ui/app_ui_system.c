@@ -1,10 +1,12 @@
 /**
  * @file    app_ui_system.c
- * @brief   系统设置回调与温度、电量、电压显示
+ * @brief   系统设置、项目资料与设备信息显示
  */
 
 #include "app_ui_system.h"
 #include "app_ui.h"
+#include "app_ui_menu.h"
+#include "app_ui_project_links.h"
 #include "app_ui_snake.h"
 #include "app_ui_tetris.h"
 #include "app_ui_sokoban.h"
@@ -66,10 +68,132 @@ char g_app_sys_temp[8]     = "--";
 char g_app_sys_battery[sizeof("正在充电")] = "--";
 char g_app_sys_voltage[8]  = "--";
 
-/* 在关于列表上显示完整仓库地址。 */
-void app_sys_show_project_url(void)
+#define PROJECT_PAGE(next, zh, en) { \
+    .fatherMenu = &m_project_resources, .nextMenu = (next), \
+    .titel = { .str_zh_CN = (zh), .str_en_US = (en) }, \
+    .discribe = { .str_zh_CN = (zh), .str_en_US = (en) }, \
+    .menuType = mPorgram, .menuPar.mPorgram_Par.refresh_fun = app_sys_project_refresh, \
+}
+
+static menu_t s_project_pages[] = {
+    [PROJECT_FONTS]    = PROJECT_PAGE(&s_project_pages[PROJECT_FIRMWARE], "字库下载", "Get Fonts"),
+    [PROJECT_FIRMWARE] = PROJECT_PAGE(&s_project_pages[PROJECT_GITHUB], "固件升级", "Firmware"),
+    [PROJECT_GITHUB]   = PROJECT_PAGE(&s_project_pages[PROJECT_BILIBILI], "GitHub仓库", "GitHub"),
+    [PROJECT_BILIBILI] = PROJECT_PAGE(&s_project_pages[PROJECT_OSHWHUB], "B站演示", "Bilibili"),
+    [PROJECT_OSHWHUB]  = PROJECT_PAGE(&s_project_pages[PROJECT_CONTACT], "立创开源", "OSHWHub"),
+    [PROJECT_CONTACT]  = PROJECT_PAGE(NULL, "联系作者", "Contact"),
+};
+#undef PROJECT_PAGE
+
+menu_t m_project_resources = {
+    .fatherMenu = &m_main,
+    .subMenu = &s_project_pages[PROJECT_FONTS],
+    .nextMenu = &m_system,
+    .titel = { .str_zh_CN = "项目资料", .str_en_US = "Project Resources" },
+    .discribe = {
+#if APP_PLAYER_EN
+        .str_zh_CN = "8.项目资料", .str_en_US = "8.Project Resources",
+#else
+        .str_zh_CN = "7.项目资料", .str_en_US = "7.Project Resources",
+#endif
+    },
+    .menuType = mList,
+};
+
+#define PROJECT_SIDE_MARGIN  3
+#define PROJECT_COLUMN_GAP   3
+#define PROJECT_BODY_Y       13
+#define PROJECT_URL_X        (PROJECT_SIDE_MARGIN + PROJECT_LINK_QR_SIZE + PROJECT_COLUMN_GAP)
+#define PROJECT_URL_FONT_W   6
+#define PROJECT_URL_FONT_H   12
+#define PROJECT_URL_ROWS     4
+
+static uint16_t project_url_glyph_column(const uint8_t *glyph, int16_t column)
 {
-    wegui_push_message_tip(10, "https://github.com/\nZeroOneLab/\nPebby-Player", 8000u);
+    return glyph[column] | ((uint16_t)glyph[column + PROJECT_URL_FONT_W] << 8);
+}
+
+/* 同行或相邻行的笔画之间至少留一列，字模本身保持原样。 */
+static int16_t project_url_glyph_advance(const uint8_t *previous, const uint8_t *glyph)
+{
+    int16_t advance = 4;
+
+    for (int16_t right = 0; right < PROJECT_URL_FONT_W; right++) {
+        uint16_t ink = project_url_glyph_column(glyph, right);
+
+        if (!ink) continue;
+        ink |= (uint16_t)((ink << 1) | (ink >> 1));
+        for (int16_t left = advance + right - 1; left < PROJECT_URL_FONT_W; left++) {
+            if (project_url_glyph_column(previous, left) & ink)
+                advance = left - right + 2;
+        }
+    }
+    return advance;
+}
+
+static void project_draw_url(const char *url)
+{
+    const fonts_ascii_t *font = &mcu_fonts_ascii_songti_6X12;
+    const uint8_t *previous = NULL;
+    int16_t x = PROJECT_URL_X;
+    int16_t y = (PROJECT_BODY_Y + SCREEN_HIGH - PROJECT_URL_ROWS * PROJECT_URL_FONT_H) / 2;
+
+    for (; *url; url++) {
+        if (*url == '\n') {
+            x = PROJECT_URL_X;
+            y += PROJECT_URL_FONT_H;
+            previous = NULL;
+            continue;
+        }
+        const uint8_t *glyph = font->store_par.IN_MCU_par.font +
+                               font->store_par.IN_MCU_par.byte_size * (*url - ' ');
+
+        if (previous) {
+            x += project_url_glyph_advance(previous, glyph);
+        } else {
+            for (int16_t column = 0; column < PROJECT_URL_FONT_W &&
+                 !project_url_glyph_column(glyph, column); column++)
+                x--;
+        }
+        lcd_draw_bitmap(x, y, PROJECT_URL_FONT_W, PROJECT_URL_FONT_H, glyph);
+        previous = glyph;
+    }
+}
+
+uint8_t app_sys_project_refresh(uint8_t frames, uint16_t time_count)
+{
+    project_page_t page = (project_page_t)(wegui.menu - s_project_pages);
+    uint8_t chinese = wegui.setting.language == zh_CN;
+    char *title = wegui_get_string(wegui.menu->titel, wegui.setting.language);
+
+    (void)frames;
+    (void)time_count;
+    lcd_clear_gram();
+    lcd_draw_utf8_string(PROJECT_SIDE_MARGIN, 0, "<");
+    if (page == PROJECT_FONTS) {
+        char *code = chinese ? "提取码 1234" : "Code 1234";
+
+        title = chinese ? "字库" : "Fonts";
+        lcd_draw_utf8_string((int16_t)(SCREEN_WIDTH - PROJECT_SIDE_MARGIN - lcd_get_utf8_string_xlen(code)),
+                             0, code);
+    }
+    lcd_draw_utf8_string(PROJECT_SIDE_MARGIN + 9, 0, title);
+    lcd_draw_line(PROJECT_SIDE_MARGIN, PROJECT_BODY_Y - 1,
+                  SCREEN_WIDTH - PROJECT_SIDE_MARGIN - 1, PROJECT_BODY_Y - 1);
+
+    if (page == PROJECT_CONTACT) {
+        lcd_draw_utf8_string(PROJECT_SIDE_MARGIN, 14, chinese ?
+            "作者QQ 2869902214\nQQ群 1063350748\n加群或联系作者\n获取字库文件" :
+            "Author QQ 2869902214\nQQ group 1063350748\nJoin or contact the\nauthor for fonts.");
+    } else {
+        const project_link_t *link = &s_project_links[page];
+        int16_t qr_x = PROJECT_SIDE_MARGIN + (PROJECT_LINK_QR_SIZE - link->qr_size) / 2;
+        int16_t qr_y = (PROJECT_BODY_Y + SCREEN_HIGH - link->qr_size) / 2;
+
+        lcd_draw_bitmap(qr_x, qr_y, link->qr_size, link->qr_size, link->qr);
+        project_draw_url(link->url);
+    }
+    return 1u;
 }
 
 void app_sys_show_chip_id(void)

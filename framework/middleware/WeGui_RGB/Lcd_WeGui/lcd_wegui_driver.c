@@ -369,7 +369,7 @@ void wegui_loop_func()
 	static uint16_t fps_time_count = 0; //帧率计时器
 	static uint8_t ui_farmes;
 	static uint16_t time_count=0;
-	uint8_t fps_farmes;
+	uint8_t fps_farmes = 0;
 	uint8_t refresh = 1;
 	uint16_t stick = wegui.ms_stick;
 	wegui.ms_stick = 0;
@@ -378,29 +378,33 @@ void wegui_loop_func()
 	if(fb_is_active()) fb_tick(stick);
 	#endif
 
-	ui_time_count  += stick;
-	time_count += stick;
-
-	if(UI_DRAW_TIME_MS!=0)
+	if(lcd_display_is_on())
 	{
-		ui_farmes  += ui_time_count / UI_DRAW_TIME_MS;
-		ui_time_count %= UI_DRAW_TIME_MS;
+		ui_time_count += stick;
+		time_count += stick;
+		if(UI_DRAW_TIME_MS!=0)
+		{
+			ui_farmes += ui_time_count / UI_DRAW_TIME_MS;
+			ui_time_count %= UI_DRAW_TIME_MS;
+		}
+		else
+		{
+			ui_farmes = 255;
+		}
+		fps_time_count += stick;
+		fps_farmes = fps_time_count / SCREEN_REFRESH_TIME_MS;
 	}
 	else
 	{
-		ui_farmes  = 255;
+		/* 熄屏期间没有绘制。亮屏首帧不补跑动画，也不扣除这段弹窗时间。 */
+		ui_time_count = 0;
+		fps_time_count = 0;
+		ui_farmes = 0;
+		time_count = 0;
 	}
 
-	fps_time_count += stick;
-	fps_farmes = fps_time_count / SCREEN_REFRESH_TIME_MS;
-
-	#if (0) //ui没刷新,禁止屏幕刷新
-	if(lcd_display_is_on()&&(lcd_is_busy()==0)&&(fps_farmes > 0)&&(ui_farmes > 0))
-	{
-	#else  //就算ui没刷新,屏幕也会重新刷一遍(浪费资源)
 	if(lcd_display_is_on()&&(lcd_is_busy()==0)&&(fps_farmes > 0))
 	{
-	#endif
 		{
 			//------------------屏幕刷新前自定义的操作---------------------
 

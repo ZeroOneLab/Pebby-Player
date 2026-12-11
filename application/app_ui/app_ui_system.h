@@ -133,12 +133,8 @@ void app_sys_save_menu_loop(void);
  */
 void app_sys_performance_change(void);
 
-/**
- * @brief   弹窗分行显示完整的项目仓库地址
- * @param   无
- * @retval  无
- */
-void app_sys_show_project_url(void);
+/** @brief 绘制当前项目资料详情页。 */
+uint8_t app_sys_project_refresh(uint8_t frames, uint16_t time_count);
 
 /** @brief 分三行显示完整的 96 位芯片 UID。 */
 void app_sys_show_chip_id(void);
