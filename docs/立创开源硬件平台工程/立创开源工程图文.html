@@ -1,0 +1,869 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pebby-Player · 嘉立创工程描述</title>
+<style>
+  * { box-sizing: border-box; }
+  html { background: #edf3f6; }
+  body { margin: 0; color: #233446; font: 16px/1.65 "Segoe UI", "Microsoft YaHei", sans-serif; }
+  .shell { max-width: 1032px; margin: 0 auto; padding: 32px clamp(12px, 4vw, 40px) 56px; }
+  .toolbar { background: #fff; border: 1px solid #d6e3e9; border-radius: 12px; padding: 24px; margin-bottom: 24px; }
+  .toolbar h1 { margin: 0 0 8px; color: #153b55; font-size: 22px; line-height: 1.35; }
+  .toolbar p { margin: 8px 0 12px; }
+  .toolbar ol { padding-left: 24px; margin: 8px 0 16px; }
+  .toolbar li + li { margin-top: 4px; }
+  label { display: block; font-weight: 650; margin-bottom: 5px; }
+  textarea { display: block; width: 100%; max-width: 680px; min-height: 53px; font: inherit; padding: 10px 12px; color: #204154; border: 1px solid #8199a6; border-radius: 7px; resize: vertical; }
+  textarea::placeholder { color: #4e6370; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  button { padding: 8px 14px; font: inherit; font-weight: 650; border: 1px solid #a9bec8; border-radius: 7px; color: #1a5164; background: #fff; cursor: pointer; }
+  button.primary { background: #087987; border-color: #087987; color: #fff; }
+  button:hover:not(:disabled) { filter: brightness(.94); }
+  button:disabled { background: #e5eeef; border-color: #cfdddf; color: #526b72; cursor: default; }
+  textarea:focus-visible, button:focus-visible { outline: 2px solid #1760a2; outline-offset: 2px; }
+  #status { color: #16606c; font-size: 14px; min-height: 23px; margin: 7px 0 0; }
+  #status[data-error] { color: #9a3a23; }
+  #preview { background: #fff; border: 1px solid #d6e3e9; border-radius: 12px; padding: clamp(15px, 5vw, 48px); overflow-wrap: anywhere; }
+  #preview summary { cursor: pointer; }
+  #preview a:hover { text-decoration: underline !important; }
+  @media (max-width: 560px) { .shell { padding-top: 14px; } .toolbar { padding: 15px; } }
+</style>
+</head>
+<body>
+<main class="shell">
+  <section class="toolbar" aria-labelledby="toolbar-title">
+    <h1 id="toolbar-title">嘉立创工程描述排版</h1>
+    <ol>
+      <li>在嘉立创打开已保存的工程描述，或导入已有 Word 稿并等图片上传完成。在「富文本」正文内按 <strong>Ctrl+A、Ctrl+C</strong>。</li>
+      <li>把复制的正文粘贴到下方，读取已上传的图片链接。</li>
+      <li>点击「复制美化版」，回到嘉立创选中旧正文，按 <strong>Ctrl+V</strong> 替换，再检查预览。</li>
+    </ol>
+    <label for="original">导入已上传的图片</label>
+    <textarea id="original" rows="1" placeholder="点击这里，然后按 Ctrl+V" spellcheck="false"></textarea>
+    <div class="actions">
+      <button class="primary" id="copy-styled" type="button" disabled>复制美化版</button>
+      <button id="copy-markers" type="button">复制美化版（预留插图位）</button>
+      <button id="copy-project-links" type="button">复制仓库与固件链接</button>
+    </div>
+    <p id="status" role="status">图片读取后即可复制整篇。</p>
+  </section>
+  <article id="preview" aria-label="工程描述预览"></article>
+</main>
+<template id="readme">
+<h1 id="pebby-player">Pebby-Player</h1>
+<p>Pebby-Player 是一台用实体按键操作的便携音乐播放器。把 MP3、WAV 或 FLAC 歌曲放进 SD 卡，接上有线耳机就能听歌。播放时可以看同步歌词、收藏歌曲和管理自建歌单。接上电脑后，可用它当 USB 声卡，也可切换到读卡器模式给 SD 卡拷歌。设备还内置时钟、TXT 阅读和五款小游戏。</p>
+<p>你可以照着开源资料做一台，也可以改菜单、调整按键操作或添加功能，再通过 SD 卡刷入自己编译的固件。</p>
+<p><img src="../%E5%9B%BE%E7%89%87/%E6%95%B4%E6%9C%BA%E5%B0%81%E9%9D%A2.jpg" data-source-name="整机封面.jpg" alt="两台 Pebby-Player 实机，分别显示时钟首页和音乐播放界面" /></p>
+<p><a href="#%E5%BF%AB%E9%80%9F%E5%BC%80%E5%A7%8B">快速开始</a> · <a href="#%E5%8A%9F%E8%83%BD%E4%BB%8B%E7%BB%8D%E4%B8%8E%E6%BC%94%E7%A4%BA">功能介绍与演示</a> · <a href="#%E5%A4%8D%E5%88%BB%E6%AD%A5%E9%AA%A4">复刻步骤</a> · <a href="#%E8%8F%9C%E5%8D%95%E4%B8%80%E8%A7%88">菜单一览</a> · <a href="#%E7%A1%AC%E4%BB%B6%E8%AE%BE%E8%AE%A1">硬件设计</a> · <a href="#%E6%95%B4%E6%9C%BA%E6%80%A7%E8%83%BD">整机性能</a> · <a href="#%E6%88%90%E5%93%81%E8%B4%AD%E4%B9%B0">成品购买</a></p>
+<ul id="project-links">
+<li><strong><a href="https://github.com/ZeroOneLab/Pebby-Player">GitHub 仓库（ZeroOneLab/Pebby-Player）</a></strong>　查看固件源码、原理图、PCB 工程、物料清单和外壳模型。</li>
+<li><strong><a href="https://github.com/ZeroOneLab/Pebby-Player/releases">固件发布（GitHub Releases）</a></strong>　下载发布版固件及配套文件，包括 <code>UPDATE.BIN</code>、SWD 烧录包和 SD 卡资源包。</li>
+</ul>
+<ul>
+<li><strong><a href="https://www.bilibili.com/video/BV1cukozQEAB/">B 站演示视频</a></strong>　展示 Pebby-Player 的整机外观和主要功能的实际操作。</li>
+<li><strong><a href="https://oshwhub.com/wang_2869902214/project_gnmvcrwa">立创开源工程</a></strong>　查看硬件工程、原理图和物料清单。</li>
+<li><strong><a href="https://pan.baidu.com/s/14Jd7RoKGBvY8IloU4HgeAQ?pwd=1234">SD 卡资源包与中文字库（百度网盘）</a></strong>　提取码 <code>1234</code>。解压后把 <code>PEBBY_SYSTEM</code> 文件夹复制到 SD 卡根目录。</li>
+</ul>
+<p>欢迎加入 Pebby-Player QQ 群 <code>1063350748</code>，分享复刻经验并交流使用问题。需要字库文件可以加群，或联系作者 QQ <code>2869902214</code>。</p>
+<h2 id="菜单一览">菜单一览</h2>
+<p>开机先进入时钟首页，按右键打开主菜单。下方按默认固件的中文菜单顺序列出各级项目。〈…〉表示动态列表，→ 标示可进入的页面或可执行的操作。 <a href="https://github.com/ZeroOneLab/Pebby-Player/blob/main/application/app_ui/app_ui_menu.c">菜单定义</a></p>
+<details>
+<summary>展开完整菜单树</summary>
+<pre><code class="language-text">主菜单
+├─ 时钟
+│  ├─ 时钟显示（左键进入时钟设置，长按中键返回播放）
+│  ├─ 时钟设置
+│  │  ├─ 年份设置
+│  │  ├─ 月份设置
+│  │  ├─ 日期设置
+│  │  ├─ 小时设置
+│  │  ├─ 分钟设置
+│  │  └─ 秒数设置
+│  ├─ 秒表（中键开始／暂停／继续，右键清零）
+│  ├─ 倒计时（上下键切换 1、5、10、20、30、45、60 分钟预设）
+│  │  └─ 自定义（右键，1–99 分钟）
+│  ├─ 闹钟（中键开启／关闭）
+│  │  └─ 编辑（右键，设置小时和分钟）
+│  └─ 操作说明
+├─ 音乐
+│  ├─ 浏览音乐
+│  │  └─ 〈SD 卡目录与文件〉（选曲 → 播放页）
+│  ├─ 我的收藏
+│  │  └─ 〈收藏曲目〉（选曲 → 播放页）
+│  ├─ 我的歌单
+│  │  ├─ 新建歌单
+│  │  └─ 〈已创建的歌单〉（歌单 01–08）
+│  │     ├─ 添加歌曲
+│  │     │  └─ 〈SD 卡目录与文件〉
+│  │     ├─ 移出歌曲
+│  │     │  └─ 〈歌单曲目〉（选曲 → 移出歌曲？）
+│  │     ├─ 〈歌单曲目〉（选曲 → 播放页，长按中键 → 移出歌曲？）
+│  │     └─ 删除歌单
+│  │        └─ 确认（「删除歌单？」页）
+│  ├─ 返回播放（有当前曲目时）
+│  │  └─ 播放页
+│  │     └─ 播放操作（长按中键）
+│  │        ├─ 继续
+│  │        ├─ 上级
+│  │        └─ 熄屏
+│  ├─ 结束播放
+│  ├─ 播放设置
+│  │  ├─ 播放模式
+│  │  │  ├─ 顺序播放
+│  │  │  ├─ 目录循环
+│  │  │  ├─ 单曲循环
+│  │  │  └─ 随机播放
+│  │  ├─ 播放范围
+│  │  │  ├─ 当前文件夹
+│  │  │  └─ 全部文件夹
+│  │  ├─ 播放显示
+│  │  │  ├─ 显示歌词
+│  │  │  ├─ 歌词偏移
+│  │  │  ├─ 显示频谱
+│  │  │  ├─ 歌名歌手同行
+│  │  │  ├─ 标题速度
+│  │  │  ├─ 歌词速度
+│  │  │  └─ 标题滚动等待
+│  │  ├─ 播放声音
+│  │  │  ├─ 设备音量
+│  │  │  ├─ 立体声增强
+│  │  │  ├─ 均衡器
+│  │  │  │  ├─ 重低音
+│  │  │  │  ├─ 超重低音
+│  │  │  │  ├─ 人声突出
+│  │  │  │  ├─ 柔和高音
+│  │  │  │  └─ 自定义
+│  │  │  │     ├─ 低音 120 Hz
+│  │  │  │     ├─ 中音 1000 Hz
+│  │  │  │     ├─ 高音 3000 Hz
+│  │  │  │     ├─ 对比上次
+│  │  │  │     └─ 操作说明
+│  │  │  ├─ 单声道
+│  │  │  └─ 声道互换
+│  │  └─ 定时停止
+│  │     ├─ 剩余分钟（0–90 分钟，0 关闭）
+│  │     ├─ 到时播完本曲
+│  │     └─ 停止后休眠
+│  ├─ 累计听歌时间
+│  ├─ 音乐说明
+│  │  ├─ MP3
+│  │  ├─ FLAC
+│  │  └─ WAV
+│  ├─ 按键说明
+│  └─ 定位当前曲目（打开曲目所在目录）
+├─ 游戏
+│  ├─ 贪吃蛇
+│  │  ├─ 开始游戏
+│  │  │  ├─ 已暂停 → 继续／重玩／退出
+│  │  │  └─ 结算 → 重开／退出
+│  │  ├─ 游戏说明
+│  │  ├─ 历史榜单
+│  │  └─ 清除记录
+│  │     └─ 确认清除
+│  ├─ 俄罗斯方块
+│  │  ├─ 开始游戏
+│  │  │  ├─ 已暂停 → 继续／重玩／退出
+│  │  │  └─ 结算 → 重开／退出
+│  │  ├─ 游戏说明
+│  │  ├─ 历史榜单
+│  │  ├─ 清除记录
+│  │  │  └─ 确认清除
+│  │  └─ 旋转方向
+│  │     ├─ 屏幕在左
+│  │     └─ 屏幕在右
+│  ├─ 推箱子
+│  │  ├─ 开始游戏
+│  │  │  ├─ 已暂停 → 继续／重玩／退出
+│  │  │  └─ 过关 → 重玩／下关（有下一关时）／退出
+│  │  ├─ 游戏说明
+│  │  ├─ 历史榜单
+│  │  ├─ 清除记录
+│  │  │  └─ 确认清除
+│  │  └─ 选择关卡（第 1–8 关）
+│  ├─ 2048
+│  │  ├─ 开始游戏
+│  │  │  ├─ 已暂停 → 继续／重玩／退出
+│  │  │  ├─ 继续挑战？（首次达到 2048） → 继续／结束
+│  │  │  └─ 结算 → 重开／退出
+│  │  ├─ 游戏说明
+│  │  ├─ 历史榜单
+│  │  └─ 清除记录
+│  │     └─ 确认清除
+│  └─ 打砖块
+│     ├─ 开始游戏
+│     │  ├─ 已暂停 → 继续／重玩／退出
+│     │  └─ 结算 → 下关（过关且有下一关时）／重玩／退出
+│     ├─ 游戏说明
+│     ├─ 历史榜单
+│     ├─ 清除记录
+│     │  └─ 确认清除
+│     └─ 选择关卡（第 1–5 关）
+├─ 电子书
+│  ├─ 浏览书籍
+│  │  └─ 〈SD 卡目录与文件〉
+│  │     └─ 书籍（选 TXT 文件后进入）
+│  │        ├─ 继续阅读（进入阅读页，长按中键返回「书籍」）
+│  │        ├─ 结束阅读
+│  │        ├─ 章节目录
+│  │        │  └─ 〈识别出的章节〉（选章节后开始阅读）
+│  │        ├─ 百分比跳转（0–100%）
+│  │        └─ 文本编码
+│  │           ├─ 自动
+│  │           ├─ UTF-8
+│  │           ├─ GBK / GB2312
+│  │           ├─ UTF-16 LE
+│  │           └─ UTF-16 BE
+│  ├─ 最近阅读
+│  │  └─ 〈最近阅读的书籍〉（选书 → 书籍）
+│  ├─ 操作说明
+│  └─ 格式说明
+├─ SD卡
+│  ├─ 文件浏览
+│  │  └─ 〈SD 卡目录与文件〉
+│  ├─ 卡状态
+│  ├─ 总容量
+│  └─ 可用空间
+├─ USB功能
+│  ├─ 读卡器
+│  ├─ 虚拟串口
+│  ├─ 声卡
+│  ├─ 播放声音（与音乐共用设置）
+│  │  ├─ 设备音量
+│  │  ├─ 立体声增强
+│  │  ├─ 均衡器
+│  │  │  ├─ 重低音
+│  │  │  ├─ 超重低音
+│  │  │  ├─ 人声突出
+│  │  │  ├─ 柔和高音
+│  │  │  └─ 自定义
+│  │  │     ├─ 低音 120 Hz
+│  │  │     ├─ 中音 1000 Hz
+│  │  │     ├─ 高音 3000 Hz
+│  │  │     ├─ 对比上次
+│  │  │     └─ 操作说明
+│  │  ├─ 单声道
+│  │  └─ 声道互换
+│  └─ 操作说明
+├─ 显示
+│  ├─ 亮度
+│  ├─ 暗屏时间
+│  ├─ 熄屏时间
+│  ├─ 屏幕帧率
+│  ├─ 动画帧率
+│  ├─ 立即熄屏
+│  ├─ 事件亮屏
+│  │  ├─ 低电量20%
+│  │  ├─ 外部供电
+│  │  ├─ 播放失败
+│  │  └─ SD卡插拔
+│  ├─ 长按中键唤醒
+│  └─ 屏幕照明
+├─ 项目资料
+│  ├─ 字库下载 → 网盘二维码、地址与提取码
+│  ├─ 固件升级 → 固件发布页二维码与地址
+│  ├─ GitHub仓库 → 地址与二维码
+│  ├─ B站演示 → 视频二维码与地址
+│  ├─ 立创开源 → 工程二维码与地址
+│  └─ 联系作者 → QQ 与群号
+├─ 系统设置
+│  ├─ 型号
+│  ├─ 版本
+│  ├─ 作者
+│  ├─ 语言/Language
+│  │  ├─ 中文
+│  │  └─ English
+│  ├─ 熄屏后自动休眠
+│  ├─ 菜单循环
+│  ├─ 性能显示
+│  ├─ 电池电量
+│  ├─ 电池电压
+│  ├─ 芯片温度
+│  ├─ 芯片唯一ID
+│  └─ 恢复出厂设置
+│     ├─ 取消（左键）
+│     └─ 恢复并重启（右键）
+└─ 重启
+   └─ 确认重启
+</code></pre>
+</details>
+<h2 id="功能介绍与演示">功能介绍与演示</h2>
+<h3 id="时钟">时钟</h3>
+<ul>
+<li><p><strong>时钟显示与设置</strong>　开机显示日期、时间和电量。首页左键进入日期与时间设置，右键打开主菜单。上键加音量，下键减音量，长按中键可返回当前曲目的播放页。</p>
+<table style="min-width: min(100%, 420px)">
+<thead>
+<tr>
+<th style="text-align: center;">时钟页图标</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: center;"><img src="../%E5%9B%BE%E7%89%87/%E6%97%B6%E9%92%9F%E5%9B%BE%E6%A0%87/SD%E5%8D%A1%E5%8F%AF%E7%94%A8.png" data-source-name="SD卡可用.png" width="36" alt="带触点的 SD 卡图标"></td>
+<td>已插卡，挂载成功，可以访问。</td>
+</tr>
+<tr>
+<td style="text-align: center;"><img src="../%E5%9B%BE%E7%89%87/%E6%97%B6%E9%92%9F%E5%9B%BE%E6%A0%87/%E6%9C%AA%E6%8F%92SD%E5%8D%A1.png" data-source-name="未插SD卡.png" width="36" alt="带斜杠的 SD 卡图标"></td>
+<td>未插卡。</td>
+</tr>
+<tr>
+<td style="text-align: center;"><img src="../%E5%9B%BE%E7%89%87/%E6%97%B6%E9%92%9F%E5%9B%BE%E6%A0%87/SD%E5%8D%A1%E4%B8%8D%E5%8F%AF%E7%94%A8.png" data-source-name="SD卡不可用.png" width="36" alt="带感叹号的 SD 卡图标"></td>
+<td>SD 卡暂不可用，例如已插卡但还未挂载。</td>
+</tr>
+<tr>
+<td style="text-align: center;"><img src="../%E5%9B%BE%E7%89%87/%E6%97%B6%E9%92%9F%E5%9B%BE%E6%A0%87/%E9%9F%B3%E4%B9%90%E6%AD%A3%E5%9C%A8%E6%92%AD%E6%94%BE.png" data-source-name="音乐正在播放.png" width="36" alt="不带斜杠的音符图标"></td>
+<td>本地音乐正在后台播放。</td>
+</tr>
+<tr>
+<td style="text-align: center;"><img src="../%E5%9B%BE%E7%89%87/%E6%97%B6%E9%92%9F%E5%9B%BE%E6%A0%87/%E9%9F%B3%E4%B9%90%E6%9C%AA%E5%9C%A8%E6%92%AD%E6%94%BE.png" data-source-name="音乐未在播放.png" width="36" alt="带斜杠的音符图标"></td>
+<td>当前没有正在播放的本地音乐，暂停时也会显示。</td>
+</tr>
+</tbody>
+</table>
+</li>
+<li><p><strong>供电状态</strong>　外部供电时，时钟页显示 <code>USB</code>，电脑识别声卡后显示 <code>UAC</code>。拔线后，设备完成电量重估再切回电池百分比。</p>
+</li>
+<li><p><strong>秒表</strong>　中键开始、暂停或继续计时，右键清零。</p>
+</li>
+<li><p><strong>倒计时</strong>　上下键切换 1、5、10、20、30、45、60 分钟预设，右键可自定义时长。可暂停和继续，到点亮屏提醒。</p>
+</li>
+<li><p><strong>闹钟</strong>　可设置提醒时间及开关，到点亮屏。时钟菜单的「操作说明」可随时查看按键用法。</p>
+</li>
+</ul>
+<table>
+  <tr>
+    <td align="center"><a data-image-link="" href="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%83%BD%E6%BC%94%E7%A4%BA/%E6%97%B6%E9%92%9F%E8%B5%B0%E6%97%B6.gif"><img src="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%83%BD%E6%BC%94%E7%A4%BA/%E6%97%B6%E9%92%9F%E8%B5%B0%E6%97%B6.gif" data-source-name="时钟走时.gif" width="204" alt="时钟首页，秒数走动并跨到下一分钟"></a><br>时钟走时</td>
+    <td align="center"><a data-image-link="" href="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%83%BD%E6%BC%94%E7%A4%BA/%E7%A7%92%E8%A1%A8%E8%AE%A1%E6%97%B6.gif"><img src="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%83%BD%E6%BC%94%E7%A4%BA/%E7%A7%92%E8%A1%A8%E8%AE%A1%E6%97%B6.gif" data-source-name="秒表计时.gif" width="204" alt="按下中键启动秒表，显示秒和百分之一秒"></a><br>启动秒表</td>
+    <td align="center"><a data-image-link="" href="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%83%BD%E6%BC%94%E7%A4%BA/%E8%AE%BE%E7%BD%AE%E9%97%B9%E9%92%9F.gif"><img src="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%83%BD%E6%BC%94%E7%A4%BA/%E8%AE%BE%E7%BD%AE%E9%97%B9%E9%92%9F.gif" data-source-name="设置闹钟.gif" width="204" alt="调整闹钟的小时和分钟，保存后开启闹钟"></a><br>设置并开启闹钟</td>
+  </tr>
+</table>
+<h3 id="音乐">音乐</h3>
+<ul>
+<li><strong>浏览音乐</strong>　按 SD 卡目录选播 MP3、WAV 和 FLAC。播放页可看实时频谱，也能显示与歌曲同目录、同名的 <code>.lrc</code> 同步歌词。</li>
+<li><strong>我的收藏</strong>　播放页双击中键可收藏或取消收藏，收藏列表可以单独播放。</li>
+<li><strong>我的歌单</strong>　可新建歌单、添加不同目录的歌曲、移出歌曲或删除歌单。歌单内的曲目可以单独播放。</li>
+<li><strong>播放操作</strong>　播放页长按中键，左右选择「继续」「上级」或「熄屏」，中键确认。「继续」关闭面板，「上级」回到进入播放页的位置，「熄屏」只关闭屏幕。可从音乐菜单返回播放页、结束播放或定位当前曲目。</li>
+<li><strong>后台播放</strong>　播放中选「上级」离开播放页，音乐会继续在后台播放。逐级回到时钟页后，可用上下键调音量，再长按中键回到当前曲目的播放页。</li>
+<li><strong>播放设置</strong>
+<ul>
+<li><strong>播放模式与范围</strong>　支持顺序播放、目录循环、单曲循环和随机播放。可选择当前文件夹或整张卡作为播放范围，随机播放限当前文件夹。</li>
+<li><strong>播放显示</strong>　可分别开关歌词和频谱，按毫秒提前或延后歌词，设置歌名与歌手同行显示，调节标题、歌词的滚动速度和标题滚动前的等待时间。</li>
+<li><strong>播放声音</strong>　可调设备音量、立体声增强、单声道、声道互换和三段均衡器。重低音、超重低音、人声突出和柔和高音互斥，关闭当前音效后恢复自定义曲线。「自定义」每段可调 −10 至 +10 dB，返回时自动保存并选中。用「对比上次」试听上次的曲线，开机时该对照曲线为 0 dB。</li>
+<li><strong>定时停止</strong>　可设定最多 90 分钟后停止播放，选择到时立即停或播完当前曲目再停，也可开启停止后休眠。</li>
+</ul>
+</li>
+<li><strong>累计听歌时间</strong>　可在菜单中查看设备累计播放本地音乐的时长。</li>
+<li><strong>音乐说明</strong>　内置三种格式的规格说明。本机统一以 <strong>16-bit PCM</strong> 输出。MP3 最高 320 kbps、48 kHz。FLAC 支持最高 48 kHz、16/24-bit 音源，24-bit 解码后转为 16-bit 播放。WAV 支持最高 96 kHz 的 16-bit PCM。三种格式均支持单声道和双声道音源。</li>
+<li><strong>按键说明</strong>　播放页短按左右键切歌，长按可预览快退或快进，松开后跳到预览位置。中键短按暂停或继续，上下键调音量，长按可连续调节。</li>
+</ul>
+<table>
+  <tr>
+    <td align="center"><a data-image-link="" href="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%83%BD%E6%BC%94%E7%A4%BA/%E9%9F%B3%E4%B9%90%E6%92%AD%E6%94%BE%E4%B8%8E%E6%93%8D%E4%BD%9C.gif"><img src="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%83%BD%E6%BC%94%E7%A4%BA/%E9%9F%B3%E4%B9%90%E6%92%AD%E6%94%BE%E4%B8%8E%E6%93%8D%E4%BD%9C.gif" data-source-name="音乐播放与操作.gif" width="204" alt="选歌并查看实时频谱，收藏、快进和切歌，最后长按中键打开播放面板，选择上级返回曲目列表"></a><br>播放操作</td>
+    <td align="center"><a data-image-link="" href="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%83%BD%E6%BC%94%E7%A4%BA/%E5%90%8E%E5%8F%B0%E6%92%AD%E6%94%BE%E4%B8%8E%E8%B0%83%E9%9F%B3%E9%87%8F.gif"><img src="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%83%BD%E6%BC%94%E7%A4%BA/%E5%90%8E%E5%8F%B0%E6%92%AD%E6%94%BE%E4%B8%8E%E8%B0%83%E9%9F%B3%E9%87%8F.gif" data-source-name="后台播放与调音量.gif" width="204" alt="选播《晴天》，从播放操作面板选择上级并逐级回到时钟页，音符显示音乐仍在播放。将音量从 15 降到 10，再长按中键返回同一首歌的播放页。"></a><br>后台播放与调音量</td>
+  </tr>
+  <tr>
+    <td align="center"><a data-image-link="" href="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%83%BD%E6%BC%94%E7%A4%BA/%E6%94%B6%E8%97%8F%E4%B8%8E%E6%AD%8C%E5%8D%95.gif"><img src="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%83%BD%E6%BC%94%E7%A4%BA/%E6%94%B6%E8%97%8F%E4%B8%8E%E6%AD%8C%E5%8D%95.gif" data-source-name="收藏与歌单.gif" width="204" alt="从音乐菜单查看已收藏的歌曲，再打开歌单查看曲目"></a><br>浏览收藏和歌单</td>
+    <td align="center"><a data-image-link="" href="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%83%BD%E6%BC%94%E7%A4%BA/%E6%92%AD%E6%94%BE%E8%AE%BE%E7%BD%AE%E4%B8%8E%E5%9D%87%E8%A1%A1%E5%99%A8.gif"><img src="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%83%BD%E6%BC%94%E7%A4%BA/%E6%92%AD%E6%94%BE%E8%AE%BE%E7%BD%AE%E4%B8%8E%E5%9D%87%E8%A1%A1%E5%99%A8.gif" data-source-name="播放设置与均衡器.gif" width="204" alt="逐项浏览播放模式、播放范围、播放显示和播放声音菜单，进入均衡器与自定义音效"></a><br>浏览音乐播放设置</td>
+  </tr>
+</table>
+<h3 id="游戏">游戏</h3>
+<ul>
+<li><strong>贪吃蛇</strong>　吃到食物后蛇会逐步加速，填满棋盘即可获胜。</li>
+<li><strong>俄罗斯方块</strong>　支持竖握，可选择屏幕在左或在右。</li>
+<li><strong>推箱子</strong>　可选择关卡，单击中键打开暂停菜单，双击中键撤销一步。每关记录最少通关步数。</li>
+<li><strong>2048</strong>　合成 2048 后可以继续挑战，也可以直接结算。</li>
+<li><strong>打砖块</strong>　「开始游戏」进入上次开始的关卡，也可从「选择关卡」进入指定关卡。过关后记录该关最佳剩余命数。</li>
+</ul>
+<p>每款游戏都有玩法说明和历史成绩，也可清除记录。游戏结束后可回看终局，也可从游戏内菜单重开或退出。</p>
+<table>
+  <tr>
+    <td align="center"><a data-image-link="" href="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%83%BD%E6%BC%94%E7%A4%BA/%E8%B4%AA%E5%90%83%E8%9B%87.gif"><img src="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%83%BD%E6%BC%94%E7%A4%BA/%E8%B4%AA%E5%90%83%E8%9B%87.gif" data-source-name="贪吃蛇.gif" width="204" alt="开始贪吃蛇，吃到食物后撞墙，查看得分并退出"></a><br>贪吃蛇游玩与结算</td>
+    <td align="center"><a data-image-link="" href="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%83%BD%E6%BC%94%E7%A4%BA/%E4%BF%84%E7%BD%97%E6%96%AF%E6%96%B9%E5%9D%97.gif"><img src="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%83%BD%E6%BC%94%E7%A4%BA/%E4%BF%84%E7%BD%97%E6%96%AF%E6%96%B9%E5%9D%97.gif" data-source-name="俄罗斯方块.gif" width="204" alt="进入俄罗斯方块，转动机身继续游玩，打开暂停面板并选择退出"></a><br>俄罗斯方块游玩、暂停与退出</td>
+  </tr>
+</table>
+<h3 id="电子书">电子书</h3>
+<ul>
+<li><strong>浏览书籍与最近阅读</strong>　可从 SD 卡打开 TXT，或从「最近阅读」回到上次读到的位置。阅读时可以继续听歌。</li>
+<li><strong>操作说明</strong>　阅读中短按中键可手动保存进度，设备也会定时保存并在退出阅读页时自动保存。长按中键打开书籍菜单，可继续或结束阅读，也可按章节目录或百分比跳转。</li>
+<li><strong>格式说明</strong>　支持 UTF-8、GBK / GB2312 和带 BOM 的 UTF-16。遇到乱码时，可从书籍菜单手动切换文本编码。</li>
+</ul>
+<p>
+  <a data-image-link="" href="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%83%BD%E6%BC%94%E7%A4%BA/%E7%94%B5%E5%AD%90%E4%B9%A6%E7%9B%AE%E5%BD%95%E4%B8%8E%E7%BF%BB%E9%A1%B5.gif"><img src="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%83%BD%E6%BC%94%E7%A4%BA/%E7%94%B5%E5%AD%90%E4%B9%A6%E7%9B%AE%E5%BD%95%E4%B8%8E%E7%BF%BB%E9%A1%B5.gif" data-source-name="电子书目录与翻页.gif" width="204" alt="从列表选书，通过章节目录跳转，翻页后打开菜单退出阅读"></a><br>
+  选书、目录跳转、翻页与退出
+</p>
+<h3 id="sd卡">SD卡</h3>
+<p>可浏览卡内文件和目录，查看 SD 卡插入与挂载状态、总容量和可用空间。SD 卡也可用于固件更新，升级由 Bootloader 在开机时完成。 <a href="#sd-%E5%8D%A1%E5%8D%87%E7%BA%A7">SD 卡升级步骤</a></p>
+<p>
+  <a data-image-link="" href="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%83%BD%E6%BC%94%E7%A4%BA/SD%E5%8D%A1%E6%B5%8F%E8%A7%88%E4%B8%8E%E5%89%A9%E4%BD%99%E7%A9%BA%E9%97%B4.gif"><img src="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%83%BD%E6%BC%94%E7%A4%BA/SD%E5%8D%A1%E6%B5%8F%E8%A7%88%E4%B8%8E%E5%89%A9%E4%BD%99%E7%A9%BA%E9%97%B4.gif" data-source-name="SD卡浏览与剩余空间.gif" width="204" alt="浏览 SD 卡目录，并打开显示总容量和剩余空间的弹窗"></a><br>
+  浏览目录与查看剩余空间
+</p>
+<h3 id="usb功能">USB功能</h3>
+<ul>
+<li><strong>读卡器</strong>　用 USB 数据线连接电脑，在「USB功能 → 读卡器」开启。USB Full Speed 链路速率为 12 Mbit/s，文件拷贝参考速度约 <strong>400 KB/s</strong>，会随 SD 卡和文件情况变化。用完在电脑上安全弹出，设备会重新挂载 SD 卡并显示约 3 秒的「U盘已弹出」。自动熄屏时会亮屏显示，手动熄屏锁开启时在长按中键解锁后显示。</li>
+<li><strong>虚拟串口</strong>　连接电脑后可用串口终端查看设备日志，也可通过 Shell 执行设备调试命令。</li>
+<li><strong>声卡</strong>　开启「USB功能 → 声卡」后，在电脑的声音设置里选择 <strong>Pebby-Player USB Audio</strong>，将耳机接到设备的 3.5 mm 耳机口。支持 <strong>48 kHz、16-bit 双声道</strong>输出。<strong>实机复测中连续播放流畅，未出现音频断流。</strong></li>
+<li><strong>播放声音</strong>　从「USB功能 → 播放声音」设置设备音量、立体声增强、均衡器、单声道和声道互换。这些设置与本机音乐共用。</li>
+<li><strong>操作说明</strong>　开启读卡器或声卡时，设备会自动结束本机音乐播放并显示提示。在读卡器与声卡之间切换时，先关闭当前使用的功能。关闭声卡后可恢复本机播放，设备也内置连接与退出操作说明。</li>
+</ul>
+<table>
+  <tr>
+    <td align="center" valign="bottom"><a data-image-link="" href="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%83%BD%E6%BC%94%E7%A4%BA/%E8%AF%BB%E5%8D%A1%E5%99%A8%E5%BC%80%E5%90%AF%E4%B8%8E%E5%BC%B9%E5%87%BA.gif"><img src="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%83%BD%E6%BC%94%E7%A4%BA/%E8%AF%BB%E5%8D%A1%E5%99%A8%E5%BC%80%E5%90%AF%E4%B8%8E%E5%BC%B9%E5%87%BA.gif" data-source-name="读卡器开启与弹出.gif" width="174" alt="在 Pebby-Player 上开启读卡器，电脑安全弹出后设备显示 U 盘已弹出"></a><br>开启读卡器与弹出提示</td>
+    <td align="center" valign="bottom"><a data-image-link="" href="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%83%BD%E6%BC%94%E7%A4%BA/%E8%AF%BB%E5%8D%A1%E5%99%A8%E5%A4%8D%E5%88%B6%E6%96%87%E4%BB%B6%E4%B8%8E%E5%BC%B9%E5%87%BA.gif"><img src="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%83%BD%E6%BC%94%E7%A4%BA/%E8%AF%BB%E5%8D%A1%E5%99%A8%E5%A4%8D%E5%88%B6%E6%96%87%E4%BB%B6%E4%B8%8E%E5%BC%B9%E5%87%BA.gif" data-source-name="读卡器复制文件与弹出.gif" width="272" alt="Windows 识别 U 盘，复制一个文件后安全弹出"></a><br>电脑识别、复制文件与弹出</td>
+    <td align="center" valign="bottom"><a data-image-link="" href="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%83%BD%E6%BC%94%E7%A4%BA/USB%E5%A3%B0%E5%8D%A1%E9%80%89%E6%8B%A9%E4%B8%8E%E9%9F%B3%E9%87%8F%E8%B0%83%E8%8A%82.gif"><img src="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%83%BD%E6%BC%94%E7%A4%BA/USB%E5%A3%B0%E5%8D%A1%E9%80%89%E6%8B%A9%E4%B8%8E%E9%9F%B3%E9%87%8F%E8%B0%83%E8%8A%82.gif" data-source-name="USB声卡选择与音量调节.gif" width="224" alt="从 Windows 右下角选择 Pebby-Player USB Audio，并调整播放音量"></a><br>选择 USB 声卡与调音量</td>
+  </tr>
+</table>
+<h3 id="显示">显示</h3>
+<ul>
+<li><strong>亮度、暗屏与熄屏</strong>　可调亮度，分别设置闲置多久后降亮度和熄屏。</li>
+<li><strong>屏幕帧率与动画帧率</strong>　可分别调整屏幕刷新和界面动画的帧率。</li>
+<li><strong>立即熄屏</strong>　可手动关闭屏幕。</li>
+<li><strong>事件亮屏</strong>　可分别设置低电量、接入外部电源、播放失败或 SD 卡插拔时是否亮屏提醒。低电量按电池估值和电压判断，估值降至 20% 或电压低于放电下限时会触发。</li>
+<li><strong>长按中键唤醒</strong>　开启后，手动熄屏时需长按中键唤醒，避免误触点亮。</li>
+<li><strong>屏幕照明</strong>　可临时点亮全屏用于近距离照明，约 1 分钟后自动退出。</li>
+</ul>
+<h3 id="项目资料">项目资料</h3>
+<p>在主菜单打开「项目资料」。字库下载、固件升级、GitHub 仓库、B 站演示和立创开源的详情页均在左侧显示二维码、右侧显示完整地址。字库下载页右上角显示网盘提取码，固件升级入口可打开 GitHub Releases。联系作者页显示 QQ 和群号。</p>
+<h3 id="系统设置">系统设置</h3>
+<p>型号、固件版本和作者位于系统设置的前三项，可直接查看。</p>
+<ul>
+<li><strong>语言与自动休眠</strong>　可切换简体中文和英文，设置设备熄屏后自动休眠。</li>
+<li><strong>菜单循环与性能显示</strong>　可让列表在首尾之间循环滚动，也可开启性能窗口查看帧率和界面任务占用。</li>
+<li><strong>电池与芯片</strong>　可直接查看电池电量、电池电压、芯片温度和芯片唯一 ID。</li>
+<li><strong>恢复出厂设置</strong>　可恢复设备设置和时钟，并清除游戏成绩、进度及累计听歌时间。</li>
+</ul>
+<h3 id="重启">重启</h3>
+<p>选择「重启 → 确认重启」后，设备会先结束正在进行的本机播放，再重新启动。使用 SD 卡升级固件时也可以从这里重启。</p>
+<h2 id="快速开始">快速开始</h2>
+<p>支持 FAT32 格式、容量 32 GB 及以内的 TF 卡（microSD）。</p>
+<ol>
+<li>将仓库中的 <a href="https://github.com/ZeroOneLab/Pebby-Player/tree/main/docs/SD%E5%8D%A1%E6%A0%B9%E7%9B%AE%E5%BD%95%E6%96%87%E4%BB%B6/PEBBY_SYSTEM">PEBBY_SYSTEM 文件夹</a>复制到卡的根目录，以加载中文字库。</li>
+<li><p>将歌曲和 TXT 文件放入 SD 卡。配套歌词文件与歌曲放在同一目录。</p>
+<p>其他格式的音频请先转换为 MP3、WAV 或 FLAC。采样率或位深超出支持范围时，请先转换为播放器支持的规格。</p>
+</li>
+<li>插卡并开机，从「音乐 → 浏览音乐」选歌，或从「电子书 → 浏览书籍」打开 TXT 文件。</li>
+</ol>
+<h3 id="sd-卡升级">SD 卡升级</h3>
+<p>已安装 Bootloader 的设备可将新版 <code>UPDATE.BIN</code> 放到 SD 卡根目录，再从主菜单选择「重启 → 确认重启」或重新上电。OLED 会显示升级进度，等待升级完成并进入时钟首页即可。 <a href="https://github.com/ZeroOneLab/Pebby-Player/releases">固件发布页</a></p>
+<p>
+  <a data-image-link="" href="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%83%BD%E6%BC%94%E7%A4%BA/SD%E5%8D%A1%E5%8D%87%E7%BA%A7%E6%BC%94%E7%A4%BA.gif"><img src="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%83%BD%E6%BC%94%E7%A4%BA/SD%E5%8D%A1%E5%8D%87%E7%BA%A7%E6%BC%94%E7%A4%BA.gif" data-source-name="SD卡升级演示.gif" width="204" alt="确认重启后检查 SD 卡上的升级文件，擦除、写入并校验，显示升级成功后回到时钟首页"></a><br>
+  确认重启、升级成功并返回时钟首页
+</p>
+<p>需要覆盖同版本时，可按住中键开机进入强制升级。空白板可参照<a href="#%E5%A4%8D%E5%88%BB%E6%AD%A5%E9%AA%A4">复刻步骤</a>，先烧录 Bootloader，再用 SD 卡安装 App。</p>
+<h2 id="硬件设计">硬件设计</h2>
+<p>选屏、电池固定、外壳装配和首次烧录见文末。 <a href="#%E5%A4%8D%E5%88%BB%E6%AD%A5%E9%AA%A4">复刻步骤</a></p>
+<h3 id="电路与-pcb">电路与 PCB</h3>
+<p><strong>硬件版本 v1.0</strong> 配有 0.96 英寸 128×64 SSD1315 OLED、五个实体按键和通过 SDIO 连接的 SD 卡槽。USB Type-C 接口用于供电、充电和 USB 通信。</p>
+<ul>
+<li><strong>STM32F401RET6 主控</strong>　采用 32 位 Arm Cortex-M4 内核，带浮点单元（FPU）和 DSP 指令，本项目运行在 <strong>84 MHz</strong>。片上有 <strong>512 KiB Flash 和 96 KiB SRAM</strong>。Flash 分为 32 KiB Bootloader、32 KiB 参数区和 448 KiB App 分区。ST 给出的 84 MHz 基准成绩为 <strong>105 DMIPS / 285 CoreMark</strong>。 <a href="https://www.st.com/en/microcontrollers-microprocessors/stm32f401.html">STM32F401 性能规格</a> · <a href="https://github.com/ZeroOneLab/Pebby-Player/blob/main/bootloader/README.md">固件分区</a></li>
+<li><strong>ES8388 音频编解码器</strong>　通过 I²S 接收主控送出的 <strong>16-bit PCM</strong>，由片内立体声 DAC 和耳放驱动耳机口。手册中的 DAC 典型值为 <strong>信噪比 96 dB、动态范围 96 dB、THD+N（总谐波失真加噪声）−83 dB</strong>。 <a href="https://github.com/ZeroOneLab/Pebby-Player/blob/main/docs/%E6%95%B0%E6%8D%AE%E6%89%8B%E5%86%8C/C365736_ADC-DAC-%E4%B8%93%E7%94%A8%E5%9E%8B_ES8388_%E8%A7%84%E6%A0%BC%E4%B9%A6_WJ233377.PDF">ES8388 数据手册</a></li>
+<li><strong>3.5 mm 立体声输出</strong>　可直接连接常见的 <strong>32 Ω 有线耳机</strong>，也可通过 3.5 mm 音频线接入有源音箱的 AUX 输入。本机音乐和 USB 声卡共用这个耳机口。</li>
+</ul>
+<div class="markdown-alert markdown-alert-important">
+<p class="markdown-alert-title"><svg viewBox="0 0 16 16" version="1.1" width="16" height="16" aria-hidden="true"><path d="M0 1.75C0 .784.784 0 1.75 0h12.5C15.216 0 16 .784 16 1.75v9.5A1.75 1.75 0 0 1 14.25 13H8.06l-2.573 2.573A1.458 1.458 0 0 1 3 14.543V13H1.75A1.75 1.75 0 0 1 0 11.25Zm1.75-.25a.25.25 0 0 0-.25.25v9.5c0 .138.112.25.25.25h2a.75.75 0 0 1 .75.75v2.19l2.72-2.72a.749.749 0 0 1 .53-.22h6.5a.25.25 0 0 0 .25-.25v-9.5a.25.25 0 0 0-.25-.25Zm7 2.25v2.5a.75.75 0 0 1-1.5 0v-2.5a.75.75 0 0 1 1.5 0ZM9 9a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z"></path></svg>Important</p>
+<p class="pcb-thickness-warning">PCB 打样下单时，请将「成品板厚」设为 <strong>1.2 mm</strong>。原版外壳按此板厚设计，其他板厚无法直接装配。若使用其他板厚，需在外壳模型中调整螺丝孔支撑柱的高度。</p>
+</div>
+<p><a data-image-link="" href="../%E5%9B%BE%E7%89%87/%E4%B8%8B%E5%8D%95%E6%9D%BF%E5%8E%9A.png"><img src="../%E5%9B%BE%E7%89%87/%E4%B8%8B%E5%8D%95%E6%9D%BF%E5%8E%9A.png" data-source-name="下单板厚.png" alt="PCB 打样下单页面，红框标出已选中的 1.2 mm 成品板厚" width="760"></a></p>
+<p><a href="https://github.com/ZeroOneLab/Pebby-Player/blob/main/docs/PCB%E6%96%87%E4%BB%B6/Pebby-Player-HW-v1.0-EDA.epro2">嘉立创 EDA 专业版工程（.epro2）</a> · <a href="https://github.com/ZeroOneLab/Pebby-Player/blob/main/docs/PCB%E6%96%87%E4%BB%B6/Pebby-Player-HW-v1.0-BOM.xlsx">BOM 物料清单（Excel）</a> · <a href="https://github.com/ZeroOneLab/Pebby-Player/blob/main/docs/PCB%E6%96%87%E4%BB%B6/Pebby-Player-HW-v1.0-Schematic.pdf">原理图 PDF</a></p>
+<table>
+<thead>
+<tr>
+<th style="text-align: center;">PCB 正面</th>
+<th style="text-align: center;">PCB 背面</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: center;"><a data-image-link="" href="../%E5%9B%BE%E7%89%87/PCB%E6%AD%A3%E9%9D%A2.png"><img src="../%E5%9B%BE%E7%89%87/PCB%E6%AD%A3%E9%9D%A2.png" data-source-name="PCB正面.png" alt="Pebby-Player PCB 正面渲染图" width="240"></a></td>
+<td style="text-align: center;"><a data-image-link="" href="../%E5%9B%BE%E7%89%87/PCB%E8%83%8C%E9%9D%A2.png"><img src="../%E5%9B%BE%E7%89%87/PCB%E8%83%8C%E9%9D%A2.png" data-source-name="PCB背面.png" alt="Pebby-Player PCB 背面渲染图" width="240"></a></td>
+</tr>
+</tbody>
+</table>
+<h3 id="外壳与装配">外壳与装配</h3>
+<p>合壳后的整机尺寸约为 <strong>51 × 32.5 × 12 mm</strong>（长 × 宽 × 厚 手工测量）。</p>
+<p>
+  <a data-image-link="" href="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%83%BD%E6%BC%94%E7%A4%BA/%E5%AE%9E%E6%9C%BA%E5%A4%96%E8%A7%82%E5%B1%95%E7%A4%BA.gif"><img src="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%83%BD%E6%BC%94%E7%A4%BA/%E5%AE%9E%E6%9C%BA%E5%A4%96%E8%A7%82%E5%B1%95%E7%A4%BA.gif" data-source-name="实机外观展示.gif" width="204" alt="把 Pebby-Player 握在手掌里并旋转，依次展示正面、侧边接口和背面"></a><br>
+  单手握持，查看侧边接口与背面
+</p>
+<p>后壳、屏幕垫片、按键和前壳使用 <strong>SolidWorks 2022</strong> 设计，外壳使用 <strong>M2×10</strong> 螺丝组装。 <a href="https://github.com/ZeroOneLab/Pebby-Player/tree/main/docs/3D%E5%A4%96%E5%A3%B3%E6%A8%A1%E5%9E%8B">外壳模型（SolidWorks / STEP）</a></p>
+<p><img src="../%E5%9B%BE%E7%89%87/%E5%A4%96%E5%A3%B3%E5%88%86%E8%A7%A3.gif" data-source-name="外壳分解.gif" alt="SolidWorks 外壳分解动画，展示后壳、PCB、屏幕垫片、按键和前壳" /></p>
+<h3 id="电池与续航">电池与续航</h3>
+<p>电池容量为 <strong>260 mAh</strong>。以接耳机、熄屏播放测试音时实测的 <strong>35.5 mA</strong> 平均电流计算，按理论续航的 <strong>80%</strong> 折算，估算续航为 <strong>约 5.9 小时</strong>。 <a href="#%E6%95%B4%E6%9C%BA%E5%8A%9F%E8%80%97%E5%AE%9E%E6%B5%8B">整机功耗实测</a></p>
+<h2 id="整机性能">整机性能</h2>
+<h3 id="整机功耗实测">整机功耗实测</h3>
+<p>测试使用 <strong>v1.0 硬件</strong>，由 <strong>PowerMini</strong> 以设定电压 <strong>3.70 V</strong> 供电并测量整机输入电流。亮屏时的 OLED 亮度设为 <strong>100</strong>（范围 1–255）。</p>
+<p>播放测试使用 <strong>1 kHz、−1 dBFS</strong> 正弦波，音量设为 <strong>15</strong>（范围 0–33），接入 <strong>32 Ω 耳机</strong>。 <a href="https://github.com/ZeroOneLab/Pebby-Player/blob/main/docs/SD%E5%8D%A1%E6%A0%B9%E7%9B%AE%E5%BD%95%E6%96%87%E4%BB%B6/%E9%9F%B3%E9%A2%91%E6%B5%8B%E8%AF%95%E6%96%87%E4%BB%B6/%E8%BE%93%E5%87%BA%E5%8A%9F%E7%8E%87_1000Hz_-1dBFS.wav">输出功率_1000Hz_-1dBFS.wav</a></p>
+<table>
+<thead>
+<tr>
+<th>使用场景</th>
+<th style="text-align: right;">平均电流</th>
+<th style="text-align: right;">整机输入功耗</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>亮屏空闲</td>
+<td style="text-align: right;">29.6 mA</td>
+<td style="text-align: right;">109.6 mW</td>
+</tr>
+<tr>
+<td>休眠（按键唤醒）</td>
+<td style="text-align: right;">2.8 mA</td>
+<td style="text-align: right;">10.4 mW</td>
+</tr>
+<tr>
+<td>亮屏播放</td>
+<td style="text-align: right;">42.5 mA</td>
+<td style="text-align: right;">157.3 mW</td>
+</tr>
+<tr>
+<td>熄屏播放</td>
+<td style="text-align: right;">35.5 mA</td>
+<td style="text-align: right;">131.3 mW</td>
+</tr>
+</tbody>
+</table>
+<p>每项采集约 <strong>10 秒</strong>。功耗按 <strong>3.70 V × 仪器读出的平均电流</strong>折算。波形统一显示 <strong>0–100 mA</strong>，亮屏播放的实测峰值约 <strong>110 mA</strong>。</p>
+<table>
+  <tr>
+    <td align="center"><a data-image-link="" href="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%80%97%E6%B5%8B%E8%AF%95/%E7%A9%BA%E9%97%B2%E6%A8%A1%E5%BC%8F-%E4%BA%AE%E5%B1%8F.png"><img src="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%80%97%E6%B5%8B%E8%AF%95/%E7%A9%BA%E9%97%B2%E6%A8%A1%E5%BC%8F-%E4%BA%AE%E5%B1%8F.png" data-source-name="空闲模式-亮屏.png" width="360" alt="亮屏空闲电流波形，平均电流 29.6 mA"></a><br>亮屏空闲</td>
+    <td align="center"><a data-image-link="" href="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%80%97%E6%B5%8B%E8%AF%95/%E4%BC%91%E7%9C%A0%E6%A8%A1%E5%BC%8F.png"><img src="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%80%97%E6%B5%8B%E8%AF%95/%E4%BC%91%E7%9C%A0%E6%A8%A1%E5%BC%8F.png" data-source-name="休眠模式.png" width="360" alt="休眠电流波形，平均电流 2.8 mA，尖峰约每两秒出现一次"></a><br>休眠</td>
+  </tr>
+  <tr>
+    <td align="center"><a data-image-link="" href="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%80%97%E6%B5%8B%E8%AF%95/%E6%92%AD%E6%94%BE%E5%8A%9F%E8%80%97%E6%B5%8B%E8%AF%95-%E9%9F%B3%E9%87%8F15-%E4%BA%AE%E5%B1%8F100-10s.png"><img src="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%80%97%E6%B5%8B%E8%AF%95/%E6%92%AD%E6%94%BE%E5%8A%9F%E8%80%97%E6%B5%8B%E8%AF%95-%E9%9F%B3%E9%87%8F15-%E4%BA%AE%E5%B1%8F100-10s.png" data-source-name="播放功耗测试-音量15-亮屏100-10s.png" width="360" alt="亮屏播放测试音的电流波形，音量 15 档，平均电流 42.5 mA"></a><br>亮屏播放</td>
+    <td align="center"><a data-image-link="" href="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%80%97%E6%B5%8B%E8%AF%95/%E6%92%AD%E6%94%BE%E5%8A%9F%E8%80%97%E6%B5%8B%E8%AF%95-%E9%9F%B3%E9%87%8F15-%E7%86%84%E5%B1%8F-10s.png"><img src="../%E5%9B%BE%E7%89%87/%E5%8A%9F%E8%80%97%E6%B5%8B%E8%AF%95/%E6%92%AD%E6%94%BE%E5%8A%9F%E8%80%97%E6%B5%8B%E8%AF%95-%E9%9F%B3%E9%87%8F15-%E7%86%84%E5%B1%8F-10s.png" data-source-name="播放功耗测试-音量15-熄屏-10s.png" width="360" alt="熄屏播放测试音的电流波形，音量 15 档，平均电流 35.5 mA"></a><br>熄屏播放</td>
+  </tr>
+</table>
+<h3 id="耳机口实测">耳机口实测</h3>
+<p>耳机口测试接入一副标称阻抗 <strong>32 Ω</strong> 的耳机，万用表测得直流电阻约 <strong>34 Ω</strong>。以下读数来自示波器，采用 <strong>DC 耦合</strong>，探头及通道倍率均设为 <strong>×1</strong>。测试音频为 48 kHz、16-bit 双声道 PCM WAV，信号测试使用峰值为 <strong>−1 dBFS</strong> 的正弦波，底噪测试使用静音 WAV。 <a href="https://github.com/ZeroOneLab/Pebby-Player/tree/main/docs/SD%E5%8D%A1%E6%A0%B9%E7%9B%AE%E5%BD%95%E6%96%87%E4%BB%B6/%E9%9F%B3%E9%A2%91%E6%B5%8B%E8%AF%95%E6%96%87%E4%BB%B6">WAV 测试音频</a></p>
+<h4 id="输出电压与功率">输出电压与功率</h4>
+<p>播放 <strong>1 kHz</strong> 正弦波时，音量 <strong>32 档</strong>的波形无明显削顶，输出电压为 <strong>760 mV RMS</strong>。音量调至 <strong>33 档</strong>时出现削顶。以耳机的 <strong>32 Ω 标称阻抗</strong>作纯电阻近似，所测声道的输出功率约为 <strong>18 mW</strong>。</p>
+<h4 id="低频响应">低频响应</h4>
+<p>音量固定在 <strong>20 档</strong>，以 <strong>1 kHz</strong> 的输出电压为参考。<strong>80 Hz</strong> 的相对电平为 <strong>−3.1 dB</strong>，这副耳机负载下的 <strong>−3 dB 点约为 80 Hz</strong>。</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: right;">频率</th>
+<th style="text-align: right;">输出电压（mV RMS）</th>
+<th style="text-align: right;">相对电平（dB）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">1 kHz（参考）</td>
+<td style="text-align: right;">100</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td style="text-align: right;">20 Hz</td>
+<td style="text-align: right;">23.9</td>
+<td style="text-align: right;">−12.4</td>
+</tr>
+<tr>
+<td style="text-align: right;">40 Hz</td>
+<td style="text-align: right;">43.6</td>
+<td style="text-align: right;">−7.2</td>
+</tr>
+<tr>
+<td style="text-align: right;">80 Hz</td>
+<td style="text-align: right;">69.7</td>
+<td style="text-align: right;">−3.1</td>
+</tr>
+<tr>
+<td style="text-align: right;">100 Hz</td>
+<td style="text-align: right;">78.1</td>
+<td style="text-align: right;">−2.1</td>
+</tr>
+</tbody>
+</table>
+<p>v1.0 原理图标示每声道使用两颗 47 µF 电容并联耦合，并串入 10 Ω 电阻。按这些标称值和 32 Ω 纯电阻负载计算，理论 −3 dB 点约为 40 Hz。 <a href="https://github.com/ZeroOneLab/Pebby-Player/blob/main/docs/PCB%E6%96%87%E4%BB%B6/Pebby-Player-HW-v1.0-Schematic.pdf">v1.0 原理图</a></p>
+<h4 id="底噪与短接基线">底噪与短接基线</h4>
+<p>音量 <strong>20 档</strong>播放静音 WAV，示波器读数为 <strong>2.78 mV RMS</strong>。将探头尖端和接地弹簧接到同一 AGND，短接基线为 <strong>0.137 mV RMS</strong>。两次测量均使用 <strong>2 ms/div、10 mV/div</strong>。</p>
+<table>
+  <tr>
+    <td align="center"><a data-image-link="" href="../%E5%9B%BE%E7%89%87/%E8%80%B3%E6%9C%BA%E5%8F%A3-47%C2%B5Fx2%20MLCC-10%CE%A9/%E8%BE%93%E5%87%BA-1kHz-32%E6%A1%A3.png"><img src="../%E5%9B%BE%E7%89%87/%E8%80%B3%E6%9C%BA%E5%8F%A3-47%C2%B5Fx2%20MLCC-10%CE%A9/%E8%BE%93%E5%87%BA-1kHz-32%E6%A1%A3.png" data-source-name="输出-1kHz-32档.png" width="220" alt="1 kHz，音量 32 档，760 mV RMS"></a><br>1 kHz · 32 档</td>
+    <td align="center"><a data-image-link="" href="../%E5%9B%BE%E7%89%87/%E8%80%B3%E6%9C%BA%E5%8F%A3-47%C2%B5Fx2%20MLCC-10%CE%A9/%E9%A2%91%E5%93%8D%E5%8F%82%E8%80%83-1kHz-20%E6%A1%A3.png"><img src="../%E5%9B%BE%E7%89%87/%E8%80%B3%E6%9C%BA%E5%8F%A3-47%C2%B5Fx2%20MLCC-10%CE%A9/%E9%A2%91%E5%93%8D%E5%8F%82%E8%80%83-1kHz-20%E6%A1%A3.png" data-source-name="频响参考-1kHz-20档.png" width="220" alt="1 kHz，音量 20 档，100 mV RMS"></a><br>1 kHz · 20 档参考</td>
+    <td align="center"><a data-image-link="" href="../%E5%9B%BE%E7%89%87/%E8%80%B3%E6%9C%BA%E5%8F%A3-47%C2%B5Fx2%20MLCC-10%CE%A9/%E4%BD%8E%E9%A2%91-20Hz-20%E6%A1%A3.png"><img src="../%E5%9B%BE%E7%89%87/%E8%80%B3%E6%9C%BA%E5%8F%A3-47%C2%B5Fx2%20MLCC-10%CE%A9/%E4%BD%8E%E9%A2%91-20Hz-20%E6%A1%A3.png" data-source-name="低频-20Hz-20档.png" width="220" alt="20 Hz，音量 20 档，23.9 mV RMS"></a><br>20 Hz · 20 档</td>
+  </tr>
+  <tr>
+    <td align="center"><a data-image-link="" href="../%E5%9B%BE%E7%89%87/%E8%80%B3%E6%9C%BA%E5%8F%A3-47%C2%B5Fx2%20MLCC-10%CE%A9/%E4%BD%8E%E9%A2%91-40Hz-20%E6%A1%A3.png"><img src="../%E5%9B%BE%E7%89%87/%E8%80%B3%E6%9C%BA%E5%8F%A3-47%C2%B5Fx2%20MLCC-10%CE%A9/%E4%BD%8E%E9%A2%91-40Hz-20%E6%A1%A3.png" data-source-name="低频-40Hz-20档.png" width="220" alt="40 Hz，音量 20 档，43.6 mV RMS"></a><br>40 Hz · 20 档</td>
+    <td align="center"><a data-image-link="" href="../%E5%9B%BE%E7%89%87/%E8%80%B3%E6%9C%BA%E5%8F%A3-47%C2%B5Fx2%20MLCC-10%CE%A9/%E4%BD%8E%E9%A2%91-80Hz-20%E6%A1%A3.png"><img src="../%E5%9B%BE%E7%89%87/%E8%80%B3%E6%9C%BA%E5%8F%A3-47%C2%B5Fx2%20MLCC-10%CE%A9/%E4%BD%8E%E9%A2%91-80Hz-20%E6%A1%A3.png" data-source-name="低频-80Hz-20档.png" width="220" alt="80 Hz，音量 20 档，69.7 mV RMS"></a><br>80 Hz · 20 档</td>
+    <td align="center"><a data-image-link="" href="../%E5%9B%BE%E7%89%87/%E8%80%B3%E6%9C%BA%E5%8F%A3-47%C2%B5Fx2%20MLCC-10%CE%A9/%E4%BD%8E%E9%A2%91-100Hz-20%E6%A1%A3.png"><img src="../%E5%9B%BE%E7%89%87/%E8%80%B3%E6%9C%BA%E5%8F%A3-47%C2%B5Fx2%20MLCC-10%CE%A9/%E4%BD%8E%E9%A2%91-100Hz-20%E6%A1%A3.png" data-source-name="低频-100Hz-20档.png" width="220" alt="100 Hz，音量 20 档，78.1 mV RMS"></a><br>100 Hz · 20 档</td>
+  </tr>
+  <tr>
+    <td align="center"><a data-image-link="" href="../%E5%9B%BE%E7%89%87/%E8%80%B3%E6%9C%BA%E5%8F%A3-47%C2%B5Fx2%20MLCC-10%CE%A9/%E9%9D%99%E9%9F%B3%E8%BE%93%E5%87%BA-20%E6%A1%A3.png"><img src="../%E5%9B%BE%E7%89%87/%E8%80%B3%E6%9C%BA%E5%8F%A3-47%C2%B5Fx2%20MLCC-10%CE%A9/%E9%9D%99%E9%9F%B3%E8%BE%93%E5%87%BA-20%E6%A1%A3.png" data-source-name="静音输出-20档.png" width="220" alt="静音输出，音量 20 档，2.78 mV RMS"></a><br>静音输出 · 20 档</td>
+    <td align="center"><a data-image-link="" href="../%E5%9B%BE%E7%89%87/%E8%80%B3%E6%9C%BA%E5%8F%A3-47%C2%B5Fx2%20MLCC-10%CE%A9/%E6%8E%A2%E5%A4%B4%E7%9F%AD%E6%8E%A5%E5%9F%BA%E7%BA%BF.png"><img src="../%E5%9B%BE%E7%89%87/%E8%80%B3%E6%9C%BA%E5%8F%A3-47%C2%B5Fx2%20MLCC-10%CE%A9/%E6%8E%A2%E5%A4%B4%E7%9F%AD%E6%8E%A5%E5%9F%BA%E7%BA%BF.png" data-source-name="探头短接基线.png" width="220" alt="探头短接基线，137 µV RMS"></a><br>探头短接基线</td>
+  </tr>
+</table>
+<h2 id="固件构建与首次烧录">固件构建与首次烧录</h2>
+<p>本节适合修改固件或从源码构建。下面的步骤会编译 Bootloader 和 App，并将两者通过 SWD 烧入设备。使用发布版固件装机的流程见文末。 <a href="#%E5%A4%8D%E5%88%BB%E6%AD%A5%E9%AA%A4">复刻步骤</a></p>
+<p>固件基于 <strong>FreeRTOS</strong>，源码按应用、服务和驱动分层。界面刷新与音频解码由不同任务处理，事件通过队列分发，文件访问由互斥锁协调。</p>
+<p>使用 <strong>Keil µVision 5 + Arm Compiler 5（AC5）</strong>，安装 STM32F4 器件支持，并用 ST-Link 通过 SWD 烧录。</p>
+<ol>
+<li>分别打开 <a href="https://github.com/ZeroOneLab/Pebby-Player/blob/main/bootloader/MDK-ARM/bootloader.uvprojx">Bootloader 工程</a> 和 <a href="https://github.com/ZeroOneLab/Pebby-Player/blob/main/board/MDK-ARM/Project.uvprojx">App 工程</a>，执行 <strong>Rebuild</strong>。</li>
+<li>在两个工程的 Flash Download 设置中选择 <strong>Erase Sectors</strong>。</li>
+<li><strong>先烧录 Bootloader，再烧录 App</strong>，然后重启设备。</li>
+</ol>
+<p>制作 SD 卡升级包前，先更新 <code>application/app_config.h</code> 中的 <code>APP_FIRMWARE_VERSION</code> 并重新编译 App。打包脚本会读取该字段写入升级包头，再将 <code>build/app/output/Project.bin</code> 打包为 <code>tools/UPDATE.BIN</code>。 <a href="https://github.com/ZeroOneLab/Pebby-Player/blob/main/tools/package_sd_update.ps1">升级包打包脚本</a> · <a href="https://github.com/ZeroOneLab/Pebby-Player/blob/main/bootloader/README.md">Bootloader 文档</a></p>
+<h2 id="许可证">许可证</h2>
+<p>项目自有固件代码采用 <a href="https://github.com/ZeroOneLab/Pebby-Player/blob/main/LICENSE">MIT 许可证</a>。第三方组件和字体遵循各自的许可证。</p>
+<h2 id="复刻步骤">复刻步骤</h2>
+<p>本节适合从零组装一台并使用发布版固件。完成硬件装配后，先通过 ST-Link 烧录 Bootloader，再用 SD 卡安装 App。</p>
+<p>PCB 打样下单前，请先核对成品板厚。 <a href="#%E7%94%B5%E8%B7%AF%E4%B8%8E-pcb">板厚与外壳适配要求</a></p>
+<h3 id="选屏幕与安装垫片">选屏幕与安装垫片</h3>
+<p>请按 BOM 选择 <strong>0.96 寸 SSD1315 OLED</strong>，原设计用的面板型号为 <strong><code>X096-2864KSWPG01-H30</code></strong>，立创编号 <strong><code>C18723026</code></strong>。现有前壳开窗和垫片按这款屏的外形设计。换用 SSD1306 时，即使像素和显示区域相同，也要核对屏的外形长宽和排线，适配相应结构。也欢迎复刻的朋友贡献 SSD1306 版模型。 <a href="https://item.szlcsc.com/19915600.html">屏幕规格</a></p>
+<ol>
+<li>用少量纳米双面胶把屏幕垫片固定在 PCB 上，垫高屏幕，使它贴合前壳开窗。</li>
+<li>合上前壳试装，确认屏幕对齐。如果还有轻微滑动，可以稍微加厚垫片底部的胶层，再试装一次。</li>
+</ol>
+<h3 id="选电池与安装">选电池与安装</h3>
+<p>推荐 <strong>301640</strong> 电池，标称尺寸为 <strong>长 40 × 宽 16 × 厚 3 mm</strong>。样机使用 260 mAh 电池。长宽有 1–2 mm 偏差时可以先试装，以四个螺丝孔和合壳后的实际余量为准，厚度、引线和插头也要一起算进去。选购时按 PCB 丝印确认插头极性，并核对电池规格是否允许板上约 <strong>196 mA</strong> 的设定充电电流。 <a href="https://www.toppwr.com/uploadfile/file/20230304/640302a47b738.pdf">TP4057 数据手册</a></p>
+<p>在 PCB 背面贴一小段纳米双面胶，把电池固定在四个螺丝孔之间。合壳前检查四个螺丝孔都能正常穿入，外壳、螺丝和排针与电池之间有余量，引线也留出走线空间。</p>
+<table>
+  <tr>
+    <td align="center"><a data-image-link="" href="../%E5%9B%BE%E7%89%87/PCB%E6%AD%A3%E9%9D%A2-%E5%B1%8F%E5%B9%95%E4%B8%8E%E5%9E%AB%E7%89%87.jpg"><img src="../%E5%9B%BE%E7%89%87/PCB%E6%AD%A3%E9%9D%A2-%E5%B1%8F%E5%B9%95%E4%B8%8E%E5%9E%AB%E7%89%87.jpg" data-source-name="PCB正面-屏幕与垫片.jpg" width="204" alt="PCB 正面，翻起 OLED 后可见屏幕垫片和排线的位置"></a><br>屏幕垫片</td>
+    <td align="center"><a data-image-link="" href="../%E5%9B%BE%E7%89%87/PCB%E8%83%8C%E9%9D%A2-%E7%94%B5%E6%B1%A0%E5%AE%89%E8%A3%85.jpg"><img src="../%E5%9B%BE%E7%89%87/PCB%E8%83%8C%E9%9D%A2-%E7%94%B5%E6%B1%A0%E5%AE%89%E8%A3%85.jpg" data-source-name="PCB背面-电池安装.jpg" width="204" alt="PCB 背面，电池固定在四个螺丝孔之间"></a><br>电池安装</td>
+  </tr>
+</table>
+<h3 id="裸板供电与电源指示灯">裸板供电与电源指示灯</h3>
+<p>也可以做成裸板版，直接通过 USB Type-C 供电。使用一小条绝缘纳米双面胶把屏幕背面固定在 PCB 上，贴合前确认排线和焊点有余量。</p>
+<p>焊接验证时可以装上蓝色电源指示灯 U8 和串联电阻 R28。装好后想把常亮灯调暗，可以加大 R28。希望关掉这颗灯时，可省略 U8 或 R28。</p>
+<h3 id="烧录连接">烧录连接</h3>
+<p>板上使用 <strong>1.27 mm 间距的单排 6 针烧录接口</strong>。可以用 1.27 mm 转 2.54 mm 的转接线配一根 1.27 mm 的 1×6 排针，按 PCB 丝印接好 SWD 信号，再把排针稳稳抵住焊孔完成烧录。焊接排针会占用电池旁的空间，使用 301640 也建议先试装。</p>
+<p>如果 App 烧录后 ST-Link 连不上，可先按住板上的复位键，再点击连接或烧录，在软件尝试连接时松开复位键。</p>
+<h3 id="烧录-bootloader再用-sd-卡装-app">烧录 Bootloader，再用 SD 卡装 App</h3>
+<ol>
+<li>下载对应硬件版本的 Release 附件。解压 SWD 烧录包，通过 ST-Link 烧入其中的 <code>bootloader.hex</code>。</li>
+<li>准备一张 FAT32 格式、容量 32 GB 及以内的 TF 卡，把 Release 里的 <strong><code>UPDATE.BIN</code></strong> 和 SD 卡资源包里解压出的 <strong><code>PEBBY_SYSTEM</code> 文件夹</strong>放到卡的根目录。中文字库的完整路径应为 <code>PEBBY_SYSTEM/FONT/FONT12.BIN</code>。</li>
+<li>插卡并开机，等待 Bootloader 完成写入和校验。设备回到时钟首页后，就可以从菜单进入音乐播放。 <a href="https://github.com/ZeroOneLab/Pebby-Player/releases">GitHub 固件下载</a></li>
+</ol>
+<h4 id="用-stm32cubeprogrammer-直接烧录-hex">用 STM32CubeProgrammer 直接烧录 HEX</h4>
+<p>在 STM32CubeProgrammer 中选择 <strong>ST-LINK</strong> 和 <strong>SWD</strong>，连接后进入 <strong>Erasing &amp; Programming</strong>。选择对应的 HEX 文件，勾选烧录验证，再点击 <strong>Start Programming</strong>。烧录地址由 HEX 文件携带，按对应扇区处理即可。若用 SWD 烧入完整固件，先烧 <code>bootloader.hex</code>，再烧 <code>Project.hex</code>。 <a href="https://www.st.com/en/development-tools/stm32cubeprog.html">STM32CubeProgrammer</a></p>
+<h2 id="成品购买">成品购买</h2>
+<p>Pebby-Player 手工焊接成品，带外壳和电池，每台都已刷好固件并完成调试。</p>
+<ul>
+<li><a href="https://www.jlc-yx.com/products/detail/653095632723697665">在嘉立创优选购买 Pebby-Player</a></li>
+<li>也可加入 Pebby-Player QQ 交流群 <code>1063350748</code>，联系群主获取闲鱼商品链接，在闲鱼下单。</li>
+</ul>
+</template>
+<script>
+  const original = document.getElementById('original');
+  const preview = document.getElementById('preview');
+  const status = document.getElementById('status');
+  const template = document.getElementById('readme');
+  const fullCopy = document.getElementById('copy-styled');
+  const readmeUrl = 'https://github.com/ZeroOneLab/Pebby-Player/blob/main/README.md';
+  const platformDomains = ['oshwhub.com', 'lceda.cn', 'easyeda.com', 'jlc.com', 'jlcpcb.com'];
+  const expectedImages = [...template.content.querySelectorAll('img')].map(image => ({
+    name: image.dataset.sourceName,
+    alt: image.alt,
+  }));
+  let uploadedImages = null;
+  let pendingCopy = null;
+
+  function report(message, error = false) {
+    status.textContent = message;
+    status.toggleAttribute('data-error', error);
+  }
+
+  function hostedLink(value) {
+    if (!value) return null;
+    try {
+      const link = new URL(value, 'https://oshwhub.com/');
+      if (link.protocol !== 'https:' || link.username || link.password) return null;
+      if (!platformDomains.some(domain => link.hostname === domain || link.hostname.endsWith('.' + domain))) return null;
+      return link.href;
+    } catch {
+      return null;
+    }
+  }
+
+  function matchImages(html) {
+    const clipboard = document.createElement('template');
+    clipboard.innerHTML = html;
+    const pasted = [...clipboard.content.querySelectorAll('img')];
+    if (pasted.length !== expectedImages.length) {
+      throw new Error('从剪贴板读到 ' + pasted.length + ' 张图。请在嘉立创正文框内全选复制，应包含新版正文的全部 ' + expectedImages.length + ' 张图。');
+    }
+    const identified = expectedImages.map(expected => pasted.find(image => image.alt === expected.alt));
+    if (!identified.every(Boolean) && !clipboard.content.textContent.includes('Pebby-Player')) {
+      throw new Error('请复制 Pebby-Player 的完整工程描述。');
+    }
+    const inOrder = identified.every(Boolean) ? identified : pasted;
+    const sources = inOrder.map(image => hostedLink(image.getAttribute('src')) || hostedLink(image.getAttribute('data-mce-src')));
+    if (sources.some(source => !source)) {
+      throw new Error('部分图片还没有嘉立创托管地址。请等上传完成，或从已保存的工程描述重新复制。');
+    }
+    return sources;
+  }
+
+  function styleNodes(root, selector, styles) {
+    for (const node of root.querySelectorAll(selector)) Object.assign(node.style, styles);
+  }
+
+  function emphasizeHeading(heading, size, color) {
+    const text = document.createElement('span');
+    Object.assign(text.style, { fontSize: size, color, fontWeight: '700' });
+    text.append(...heading.childNodes);
+    heading.append(text);
+  }
+
+  function formatArticle(mode) {
+    const article = template.content.cloneNode(true);
+    styleNodes(article, 'p, li', { color: '#26384a', fontSize: '16px', lineHeight: '1.82' });
+    styleNodes(article, 'p', { margin: '0 0 15px' });
+    styleNodes(article, 'ul, ol', { margin: '0 0 20px', paddingLeft: '1.65em' });
+    styleNodes(article, 'li', { margin: '0 0 8px' });
+    styleNodes(article, 'li > ul, li > ol', { margin: '8px 0 3px' });
+    styleNodes(article, 'strong', { color: '#153b55', fontWeight: '700' });
+    styleNodes(article, '.pcb-thickness-warning, .pcb-thickness-warning strong', { color: '#b42318' });
+    styleNodes(article, 'a', { color: '#185d9d', textDecoration: 'underline' });
+    styleNodes(article, 'code', { backgroundColor: '#edf4f7', color: '#19566a', padding: '2px 5px', borderRadius: '3px', fontFamily: 'Consolas, monospace', fontSize: '0.92em' });
+    const headings = {
+      h1: ['34px', '#143b57', '0 0 20px'],
+      h2: ['23px', '#15455b', '34px 0 15px'],
+      h3: ['19px', '#287c99', '23px 0 9px'],
+      h4: ['16px', '#21506a', '18px 0 8px'],
+    };
+    for (const [tag, [size, color, margin]] of Object.entries(headings)) {
+      for (const heading of article.querySelectorAll(tag)) {
+        Object.assign(heading.style, { fontSize: size, lineHeight: '1.35', margin, color });
+        emphasizeHeading(heading, size, color);
+      }
+    }
+    styleNodes(article, 'h1', { borderBottom: '2px solid #c7dae4', paddingBottom: '12px' });
+    styleNodes(article, 'h2', { borderLeft: '4px solid #168591', backgroundColor: '#edf6f7', padding: '8px 12px' });
+
+    const navigation = article.querySelector('p > a[href^="#"]').parentElement;
+    Object.assign(navigation.style, {
+      margin: '0 0 16px', fontSize: '15px', lineHeight: '2',
+      padding: '8px 13px', backgroundColor: '#f1f6fb', border: '1px solid #d5e4ef',
+    });
+    for (const link of navigation.querySelectorAll('a')) link.style.fontWeight = '600';
+    for (const link of article.querySelectorAll('a[href^="#"]')) {
+      if (mode !== 'preview') link.setAttribute('href', readmeUrl + link.getAttribute('href'));
+    }
+
+    const details = article.querySelector('details');
+    const summary = details.querySelector('summary');
+    Object.assign(summary.style, { color: '#154f61', fontSize: '16px', fontWeight: '700', margin: '0 0 8px' });
+    const menu = details.querySelector('pre');
+    Object.assign(menu.style, {
+      color: '#244559', backgroundColor: '#f1f6f8', border: '1px solid #d8e5ea',
+      borderRadius: '5px', fontSize: '13px', lineHeight: '1.55',
+      maxHeight: '300px', overflow: 'auto', padding: '13px 16px', margin: '0 0 18px', whiteSpace: 'pre-wrap',
+    });
+    Object.assign(menu.querySelector('code').style, { backgroundColor: 'transparent', padding: '0', fontSize: 'inherit' });
+    if (mode !== 'preview') {
+      const label = document.createElement('p');
+      label.style.cssText = 'margin:0 0 8px;font-weight:700;color:#154f61';
+      label.textContent = '菜单树';
+      details.replaceWith(label, menu);
+    }
+
+    styleNodes(article, 'table', { borderCollapse: 'collapse', maxWidth: '100%', margin: '12px 0 22px' });
+    styleNodes(article, 'th, td', {
+      border: '1px solid #ccdde5', padding: '8px 10px', fontSize: '14px', lineHeight: '1.65', verticalAlign: 'top',
+    });
+    styleNodes(article, 'th', { backgroundColor: '#e9f3f6', color: '#15455b', fontWeight: '700' });
+    styleNodes(article, 'tbody tr:nth-child(even) td', { backgroundColor: '#f4f8fa' });
+    for (const table of article.querySelectorAll('table')) {
+      table.style.width = '100%';
+      if (!table.querySelector('img')) continue;
+      const rowWidths = Array.from(table.rows, row => Array.from(row.cells).reduce((width, cell) => {
+        const image = cell.querySelector('img');
+        return width + (Number(image?.getAttribute('width')) || 0) + 21;
+      }, 0));
+      table.style.maxWidth = Math.max(...rowWidths) + 'px';
+      table.style.tableLayout = 'fixed';
+      styleNodes(table, 'th, td', { textAlign: 'center', overflowWrap: 'anywhere' });
+      styleNodes(table, 'td[valign="bottom"]', { verticalAlign: 'bottom' });
+    }
+    const images = [...article.querySelectorAll('img')];
+    images.forEach((image, index) => {
+      const cell = image.closest('td');
+      const paragraph = image.closest('p');
+      if (paragraph) paragraph.style.margin = index === 0 ? '6px 0 20px' : '8px 0 22px';
+      Object.assign(image.style, { maxWidth: '100%', height: 'auto', verticalAlign: 'middle', borderRadius: cell ? '4px' : '7px' });
+      if (index === 0) image.setAttribute('width', '880');
+      const imageLink = image.closest('a[data-image-link]');
+      if (mode === 'uploaded') {
+        image.setAttribute('src', uploadedImages[index]);
+        if (imageLink) imageLink.setAttribute('href', uploadedImages[index]);
+      }
+      if (imageLink) imageLink.removeAttribute('data-image-link');
+      delete image.dataset.sourceName;
+      if (mode === 'markers') {
+        const marker = document.createElement('span');
+        marker.style.cssText = 'color:#175c69;font-size:14px;background-color:#edf6f7';
+        marker.textContent = '【插图 ' + expectedImages[index].name + '】';
+        (image.closest('a') || image).replaceWith(marker);
+      }
+    });
+    return article;
+  }
+
+  original.addEventListener('paste', event => {
+    event.preventDefault();
+    try {
+      uploadedImages = matchImages(event.clipboardData?.getData('text/html') || '');
+      fullCopy.disabled = false;
+      report('已读取全部 ' + uploadedImages.length + ' 张图片的托管地址，可以复制美化版。');
+    } catch (error) {
+      uploadedImages = null;
+      fullCopy.disabled = true;
+      report(error.message, true);
+    }
+  });
+
+  function copy(mode) {
+    const fragment = mode === 'links' ? preview.querySelector('#project-links').cloneNode(true) : formatArticle(mode);
+    const container = document.createElement('div');
+    container.append(fragment);
+    const html = container.innerHTML;
+    if (html.length > 154768 || html.includes('data:image/')) {
+      report('复制内容超出平台长度限制，请检查图片是否已上传。', true);
+      return;
+    }
+    const text = container.textContent;
+    pendingCopy = { html, text };
+    const button = document.activeElement;
+    const target = document.createElement('textarea');
+    target.value = text;
+    target.readOnly = true;
+    target.tabIndex = -1;
+    target.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0';
+    document.body.append(target);
+    target.select();
+    const copied = document.execCommand('copy') && pendingCopy === null;
+    pendingCopy = null;
+    target.remove();
+    button?.focus({ preventScroll: true });
+    if (copied) {
+      const messages = {
+        uploaded: `已复制美化正文和 ${expectedImages.length} 张图片。回到嘉立创，选中正文后按 Ctrl+V。`,
+        markers: `已复制美化正文和 ${expectedImages.length} 个插图位。`,
+        links: '已复制仓库与固件链接。回到嘉立创，在封面下方按 Ctrl+V。',
+      };
+      report(messages[mode]);
+    } else {
+      report('浏览器未写入剪贴板。请用 Edge 或 Chrome 直接打开此 HTML，再点击复制。', true);
+    }
+  }
+
+  document.addEventListener('copy', event => {
+    if (!pendingCopy || !event.clipboardData) return;
+    event.clipboardData.setData('text/html', '<!-- x-tinymce/html -->' + pendingCopy.html);
+    event.clipboardData.setData('text/plain', pendingCopy.text);
+    event.preventDefault();
+    pendingCopy = null;
+  });
+  fullCopy.addEventListener('click', () => copy('uploaded'));
+  document.getElementById('copy-markers').addEventListener('click', () => copy('markers'));
+  document.getElementById('copy-project-links').addEventListener('click', () => copy('links'));
+  preview.append(formatArticle('preview'));
+</script>
+</body>
+</html>
