@@ -237,16 +237,11 @@ void fb_text_draw(int16_t x, int16_t y, const char *text)
 #define LOG_TAG "wegui_fb"
 #include "log_svc.h"
 
-static uint8_t fb_fs_is_dir(const char *path)
-{
-    return (fs_svc_is_dir(path) == 1) ? 1u : 0u;
-}
-
-static uint8_t fb_fs_enter(char *path, uint16_t idx)
+static int fb_fs_enter(char *path, uint16_t idx)
 {
     char name[FB_NAME_LEN];
-    if (fs_svc_dir_get_name(path, idx, name, sizeof(name)) != ERR_OK) return 1;
-    return (fs_svc_path_join(path, FB_PATH_LEN, name) == ERR_OK) ? 0 : 1;
+    int rc = fs_svc_dir_get_name(path, idx, name, sizeof(name));
+    return rc == ERR_OK ? fs_svc_path_join(path, FB_PATH_LEN, name) : rc;
 }
 
 static uint8_t fb_fs_back(char *path)
@@ -274,6 +269,7 @@ static uint32_t s_file_total;
 static uint32_t s_current_idx; /**< 序号从 1 起，0 表示标题 */
 static uint32_t s_top_idx;
 static uint32_t s_dir_revision;
+static int s_dir_error;
 static uint8_t s_dir_cached;
 static uint8_t s_dir_slots;    /**< 位图中置位的可见槽位是目录 */
 static uint8_t s_depth;
@@ -297,15 +293,44 @@ static uint8_t fb_directory_current(void)
            revision == s_dir_revision;
 }
 
-static void fb_count_directory(void)
+static int fb_count_directory(void)
 {
     int count;
 
     /* 先记版本，扫描过程中发生的修改也会使缓存失效。 */
     s_dir_cached = fs_svc_get_revision(s_path, &s_dir_revision) == ERR_OK;
     count = fs_svc_dir_count(s_path);
+    s_dir_error = count < 0 ? count : ERR_OK;
     if (count < 0) s_dir_cached = 0u;
     s_file_total = count > UINT16_MAX ? UINT16_MAX : count > 0 ? (uint16_t)count : 0u;
+    return count;
+}
+
+static void fb_show_directory_error(int error)
+{
+    uint8_t chinese = wegui.setting.language == zh_CN;
+    char *text;
+
+    switch (error) {
+    case ERR_RANGE:
+        text = chinese ? "打开失败\n文件路径过长" : "Cannot open\nPath too long";
+        break;
+    case ERR_NOT_FOUND:
+    case ERR_FS_NOENT:
+    case ERR_EMPTY:
+        text = chinese ? "打开失败\n项目已不存在" : "Cannot open\nItem missing";
+        break;
+    case ERR_NOT_READY:
+        text = chinese ? "打开失败\n存储未就绪" : "Cannot open\nStorage not ready";
+        break;
+    case ERR_TIMEOUT:
+        text = chinese ? "目录读取失败\n读取超时" : "Folder read failed\nRead timed out";
+        break;
+    default:
+        text = chinese ? "打开文件夹失败\n目录读取异常" : "Cannot open folder\nFolder read error";
+        break;
+    }
+    wegui_push_message_tip(0, text, 2000u);
 }
 
 #if WEGUI_FONT_CHINESE_EN == 2
@@ -378,9 +403,13 @@ static void refresh_slots(void)
             leaf = fs_svc_path_name(name);
             memmove(name, leaf, strlen(leaf) + 1u);
         }
-    } else if (valid && fs_svc_dir_walk(s_path, fb_fill_names, &window) != ERR_OK) {
-        memset(s_name_buf, 0, sizeof(s_name_buf));
-        s_dir_cached = 0u;
+    } else {
+        if (valid) s_dir_error = fs_svc_dir_walk(s_path, fb_fill_names, &window);
+        if (s_dir_error != ERR_OK) {
+            memset(s_name_buf, 0, sizeof(s_name_buf));
+            s_dir_cached = 0u;
+            fb_show_directory_error(s_dir_error);
+        }
     }
     for (uint8_t i = 0; i < FB_SLOT_COUNT; i++) {
         if (i < valid) {
@@ -841,21 +870,26 @@ uint8_t fb_key_handler(uint8_t key, uint8_t allow_loop)
                 s_callback(path);
             return 1u;
         }
-        uint8_t is_dir;
-        if (s_dir_cached && !fb_directory_current()) {
+        int is_dir, rc;
+        if (s_dir_error != ERR_OK || (s_dir_cached && !fb_directory_current())) {
             /* 目录顺序可能已变，先让屏幕和光标反映新内容。 */
             fb_suspend();
             fb_resume();
             return 1u;
         }
+        if (!s_current_idx) return 0u;
         if (cursor && cursor <= FB_SLOT_COUNT && s_name_buf[cursor - 1u][0] &&
             s_dir_cached) {
-            if (fs_svc_path_join(s_path, sizeof(s_path), s_name_buf[cursor - 1u]) != ERR_OK)
-                return 0u;
+            rc = fs_svc_path_join(s_path, sizeof(s_path), s_name_buf[cursor - 1u]);
             is_dir = (s_dir_slots & (1u << (cursor - 1u))) != 0u;
         } else {
-            if (fb_fs_enter(s_path, s_current_idx) != 0) return 0u;
-            is_dir = fb_fs_is_dir(s_path);
+            rc = fb_fs_enter(s_path, s_current_idx);
+            is_dir = rc == ERR_OK ? fs_svc_is_dir(s_path) : 0;
+        }
+        if (rc != ERR_OK || is_dir < 0) {
+            if (rc == ERR_OK) fb_fs_back(s_path);
+            fb_show_directory_error(rc != ERR_OK ? rc : is_dir);
+            return 0u;
         }
 
         /* 普通文件交给已注册的选中回调。 */
@@ -871,19 +905,18 @@ uint8_t fb_key_handler(uint8_t key, uint8_t allow_loop)
         }
 
         /* 进入子目录前检查深度和条目数。 */
-        fb_count_directory();
-
         if (s_depth >= FB_MAX_DEPTH) {
             wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
                                    "目录层数过深" : "Folder depth limit", 2000);
             fb_fs_back(s_path);
-            fb_count_directory();
             return 0u;
         }
 
-        if (s_file_total == 0) {
-            wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
-                                   "文件夹为空" : "Folder is empty", 2000);
+        rc = fb_count_directory();
+        if (rc <= 0) {
+            if (rc < 0) fb_show_directory_error(rc);
+            else wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
+                                        "文件夹为空" : "Folder is empty", 2000);
             fb_fs_back(s_path);
             fb_count_directory();
             return 0u;

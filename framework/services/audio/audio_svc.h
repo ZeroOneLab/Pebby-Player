@@ -20,12 +20,20 @@ typedef enum {
     AUDIO_EVT_STARTED   = 1,  /**< 解码循环已启动                */
     AUDIO_EVT_COMPLETED = 2,  /**< 播放正常结束                   */
     AUDIO_EVT_STOPPED   = 3,  /**< 停止请求释放完成，value 为输出收尾结果 */
-    AUDIO_EVT_ERROR     = 6,  /**< 解码错误，value=错误码          */
+    AUDIO_EVT_ERROR     = 6,  /**< 播放错误，value=错误码          */
     AUDIO_EVT_SEEKED    = 7,  /**< 定位完成，value=结果；非终止事件 */
 } audio_event_t;
 
 /** @brief 播放事件回调；终止事件在资源释放后通知，可提交下一次播放。 */
 typedef void (*audio_event_cb_t)(audio_event_t event, int value);
+
+typedef enum {
+    AUDIO_FAILURE_NONE = 0,
+    AUDIO_FAILURE_OPEN,
+    AUDIO_FAILURE_HEADER,
+    AUDIO_FAILURE_DECODE,
+    AUDIO_FAILURE_OUTPUT,
+} audio_failure_stage_t;
 
 typedef enum {
     AUDIO_STATE_IDLE = 0,       /**< 资源已释放，可提交新播放 */
@@ -160,6 +168,9 @@ int audio_svc_get_info(audio_meta_t *info);
  * @note    新请求被接受时清零；NONE 表示没有详情，不替代 AUDIO_EVT_ERROR 错误码。
  */
 int audio_svc_get_rejection(audio_reject_info_t *detail);
+
+/** @brief 读取最近一次播放失败的阶段；接收新请求时清零。 */
+audio_failure_stage_t audio_svc_get_failure_stage(void);
 
 /**
  * @brief   获取当前音量

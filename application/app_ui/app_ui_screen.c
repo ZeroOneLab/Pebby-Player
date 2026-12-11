@@ -4,6 +4,9 @@
  */
 
 #include "app_ui_screen.h"
+#include <stdarg.h>
+#include <stdio.h>
+
 #include "app_ui_clock.h"
 #include "time_svc.h"
 
@@ -18,6 +21,7 @@
 #include "app_power.h"
 #endif
 #if APP_SD0_DEV_EN
+#include "app_ui_storage.h"
 #include "fs_vol_svc.h"
 #endif
 #if APP_PLAYER_EN
@@ -77,6 +81,19 @@ static char *s_event_text; /**< 常量文本或 UI 错误缓冲；原消息退�
 static uint32_t s_event_poll_ms;
 static uint8_t s_event_poll_started;
 static uint8_t s_manual_guard;
+
+char *app_ui_screen_message_text(const char *format, ...)
+{
+    static char text[64];
+    va_list args;
+
+    /* 复用缓冲时，新弹窗不继承旧事件的按键行为。 */
+    if (s_event_text == text) s_event_text = NULL;
+    va_start(args, format);
+    vsnprintf(text, sizeof(text), format, args);
+    va_end(args);
+    return text;
+}
 static uint8_t s_guard_released;
 static uint8_t s_guard_holding;
 static uint32_t s_guard_hold_start;
@@ -90,6 +107,7 @@ static uint8_t s_low_enabled, s_low_count, s_low_latched;
 #endif
 #if APP_SD0_DEV_EN
 static uint8_t s_sd_known, s_sd_present, s_sd_candidate, s_sd_ready, s_sd_mount_pending;
+static uint8_t s_sd_playback_interrupted;
 static uint32_t s_sd_candidate_ms;
 #endif
 #if APP_PLAYER_EN
@@ -298,7 +316,7 @@ void app_ui_screen_init(void)
     s_low_enabled = g_app_screen_wake_low;
 #endif
 #if APP_SD0_DEV_EN
-    s_sd_known = s_sd_mount_pending = 0u;
+    s_sd_known = s_sd_mount_pending = s_sd_playback_interrupted = 0u;
 #endif
 #if APP_PLAYER_EN
     s_failure_sequence = 0u;
@@ -513,6 +531,7 @@ static uint8_t screen_sd_events(uint32_t now_ms)
     if (present != s_sd_candidate) {
         s_sd_candidate = present;
         s_sd_candidate_ms = now_ms;
+        if (present) s_sd_playback_interrupted = 0u;
     }
     if (present != s_sd_present) {
         if (now_ms - s_sd_candidate_ms < SCREEN_SD_DEBOUNCE_MS) return 0u;
@@ -539,20 +558,15 @@ static uint8_t screen_player_events(void)
         s_event_pending &= (uint8_t)~SCREEN_EVENT_PLAYER;
         return 0u;
     }
-#if APP_SD0_DEV_EN
-    /* 拔卡引起的播放中断由 SD 提示承接，避免同一次动作出现两条通知。 */
-    if (s_sd_known && !s_sd_candidate &&
-        (failure.error == ERR_NOT_READY || failure.error == ERR_IO)) {
-        uint8_t changed = s_failure_sequence != failure.sequence;
-
-        s_failure_sequence = failure.sequence;
-        s_event_pending &= (uint8_t)~SCREEN_EVENT_PLAYER;
-        return changed && g_app_screen_wake_player && !g_app_screen_wake_sd;
-    }
-#endif
     if (failure.sequence == s_failure_sequence) return 0u;
     s_failure_sequence = failure.sequence;
     s_event_pending |= SCREEN_EVENT_PLAYER;
+#if APP_SD0_DEV_EN
+    if (failure.card_removed) {
+        s_sd_playback_interrupted = 1u;
+        return g_app_screen_wake_player || g_app_screen_wake_sd;
+    }
+#endif
     return g_app_screen_wake_player;
 }
 #endif
@@ -579,6 +593,11 @@ void app_ui_screen_events_poll(uint32_t now_ms)
         wake |= screen_player_events();
 #endif
     }
+#if APP_SD0_DEV_EN
+    /* 播放中断提示已包含拔卡原因。 */
+    if (s_sd_playback_interrupted && !s_sd_candidate)
+        s_event_pending &= (uint8_t)~SCREEN_EVENT_SD;
+#endif
     if (wake) screen_event_wake(now_ms);
     if (s_state != SCREEN_ACTIVE || (s_prev_any && !s_manual_guard) ||
         wegui.tip.state != FREE || !wegui.menu)
@@ -597,7 +616,7 @@ void app_ui_screen_events_poll(uint32_t now_ms)
         app_player_failure_t failure;
 
         if (app_player_get_failure(&failure) != ERR_OK) return;
-        text = app_player_ui_error_text(failure.error, &failure.rejection);
+        text = app_player_ui_error_text(&failure);
         event = SCREEN_EVENT_PLAYER;
     }
 #endif
@@ -610,10 +629,23 @@ void app_ui_screen_events_poll(uint32_t now_ms)
 #if APP_SD0_DEV_EN
     if (!text && (s_event_pending & SCREEN_EVENT_SD) &&
         s_sd_candidate == s_sd_present && !s_sd_mount_pending) {
-        text = s_sd_present ? (s_sd_ready ? (chinese ? "SD卡已就绪" : "SD ready") :
-               (chinese ? "SD卡已插入\n本地未就绪" : "SD inserted\nLocal not ready")) :
-               (chinese ? "SD卡已移除" : "SD removed");
-        event = SCREEN_EVENT_SD;
+        uint8_t wait_for_player = 0u;
+#if APP_PLAYER_EN
+        if (!s_sd_present) {
+            app_player_failure_t failure;
+            int rc = app_player_get_failure(&failure);
+
+            wait_for_player = app_player_is_busy() || rc == ERR_BUSY ||
+                              (rc == ERR_OK && failure.card_removed &&
+                               failure.sequence != s_failure_sequence);
+        }
+#endif
+        if (!wait_for_player) {
+            text = s_sd_present ? (s_sd_ready ? (chinese ? "SD卡已就绪" : "SD ready") :
+                   app_storage_sd_unavailable_text(1u)) :
+                   (chinese ? "SD卡已移除" : "SD removed");
+            event = SCREEN_EVENT_SD;
+        }
     }
 #endif
     if (!text && (s_event_pending & SCREEN_EVENT_EXTERNAL)) {

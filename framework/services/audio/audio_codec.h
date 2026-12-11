@@ -65,6 +65,8 @@ typedef enum {
     AUDIO_REJECT_CHANNELS,
     AUDIO_REJECT_BLOCK,
     AUDIO_REJECT_TOTAL_SAMPLES,
+    AUDIO_REJECT_WAV_ENCODING,
+    AUDIO_REJECT_WAV_BITS,
 } audio_reject_reason_t;
 
 typedef struct {

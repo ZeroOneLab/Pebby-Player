@@ -12,6 +12,7 @@
 #include "app_ui.h"
 #include "app_ui_menu.h"
 #include "app_ui_screen.h"
+#include "app_ui_storage.h"
 #include "fs_svc.h"
 #include "os_svc.h"
 #include "lcd_driver.h"
@@ -136,6 +137,51 @@ static void ebook_put_u32(uint8_t *p, uint32_t value)
 static void ebook_tip(char *zh, char *en)
 {
     wegui_push_message_tip(0, wegui.setting.language == zh_CN ? zh : en, 2000u);
+}
+
+typedef enum {
+    BOOK_IO_READ,
+    BOOK_IO_WRITE,
+    BOOK_IO_READ_WRITE,
+} ebook_io_t;
+
+static char *ebook_error_reason(int rc, ebook_io_t io, char *fallback, size_t size)
+{
+    uint8_t chinese = wegui.setting.language == zh_CN;
+
+    switch (rc) {
+    case ERR_FRAME: return chinese ? "请切换文本编码" : "Change encoding";
+    case ERR_NOT_FOUND:
+    case ERR_FS_NOENT: return chinese ? "文件不存在" : "File not found";
+    case ERR_NOT_READY: return app_storage_sd_unavailable_text(0u);
+    case ERR_NO_MEM: return chinese ? "内存不足" : "Out of memory";
+    case ERR_FS_FULL: return chinese ? "SD卡空间不足" : "SD card full";
+    case ERR_CRC:
+    case ERR_FS_CORRUPT: return chinese ? "数据损坏" : "Data damaged";
+    case ERR_RANGE: return chinese ? "超出长度限制" : "Length limit";
+    case ERR_PERM:
+        return io == BOOK_IO_WRITE ? (chinese ? "SD卡无法写入" : "Cannot write to SD") :
+                                     (chinese ? "文件无法访问" : "File access denied");
+    case ERR_TIMEOUT: return chinese ? "SD卡访问超时" : "SD access timed out";
+    case ERR_BUSY: return chinese ? "存储忙" : "Storage busy";
+    case ERR_IO:
+        if (io == BOOK_IO_READ) return chinese ? "SD卡读取异常" : "SD read error";
+        if (io == BOOK_IO_WRITE) return chinese ? "SD卡写入异常" : "SD write error";
+        return chinese ? "SD卡读写异常" : "SD I/O error";
+    default:
+        snprintf(fallback, size, chinese ? "错误码 %d" : "Error %d", rc);
+        return fallback;
+    }
+}
+
+static void ebook_error_tip(char *zh, char *en, int rc, ebook_io_t io)
+{
+    char fallback[24];
+    uint8_t chinese = wegui.setting.language == zh_CN;
+    char *text = app_ui_screen_message_text("%s\n%s", chinese ? zh : en,
+                                           ebook_error_reason(rc, io, fallback, sizeof(fallback)));
+
+    wegui_push_message_tip(0, text, 2000u);
 }
 
 static void ebook_seek(uint32_t offset)
@@ -350,7 +396,7 @@ static int ebook_save_progress(void)
     char path[64];
     uint8_t slot = s_book.have_saved ? (uint8_t)(1u - s_book.save_slot) : 0u;
     int rc;
-    if (s_book.error) return ERR_NOT_READY;
+    if (s_book.error) return s_book.error;
     if (!s_book.have_saved && !s_book.progress_flags && s_book.encoding_request == BOOK_AUTO)
         return ERR_OK;
     if (s_book.have_saved && s_book.saved_offset == s_book.bookmark &&
@@ -413,7 +459,7 @@ static void ebook_fail(int rc)
     ebook_index_end();
     s_book.error = rc;
     if (wegui.menu != &m_ebook_read)
-        ebook_tip("文件读取失败", "Cannot read file");
+        ebook_error_tip("正文读取失败", "Text read failed", rc, BOOK_IO_READ);
     s_book.building = 0u;
     s_book.dirty = 1u;
     LOG_W("reading stopped: %d", rc);
@@ -952,7 +998,7 @@ static void ebook_index_step(void)
         LOG_W("index build failed: %d", rc);
         s_book.index_ready = 0u;
         ebook_index_end();
-        ebook_tip("索引建立失败", "Index failed");
+        ebook_error_tip("索引建立失败", "Index build failed", rc, BOOK_IO_READ_WRITE);
     }
 }
 
@@ -993,7 +1039,7 @@ static void ebook_navigate(uint8_t purpose)
         rc = ebook_index_start(purpose);
         if (rc != ERR_OK) {
             LOG_W("index unavailable: %d", rc);
-            ebook_tip("索引不可用", "Index unavailable");
+            ebook_error_tip("索引建立失败", "Index build failed", rc, BOOK_IO_READ_WRITE);
         }
         return;
     }
@@ -1010,7 +1056,11 @@ static void ebook_navigate(uint8_t purpose)
         if (target >= s_book.size && target > s_book.data_start) target = s_book.size - 1u;
     }
     rc = ebook_index_anchor(target, purpose == BOOK_GO_PREVIOUS, &anchor);
-    if (rc != ERR_OK) { ebook_tip("索引损坏，请重试", "Index damaged"); return; }
+    if (rc != ERR_OK) {
+        s_book.index_ready = 0u;
+        ebook_error_tip("索引读取失败", "Index read failed", rc, BOOK_IO_READ);
+        return;
+    }
     s_book.history_count = 0u;
     s_book.scan_target = purpose == BOOK_GO_PREVIOUS ? target : target + 1u;
     ebook_start_page(anchor);
@@ -1030,10 +1080,17 @@ static void ebook_file_selected(const char *path)
         ebook_tip("请选择TXT文件", "Select a TXT file");
         return;
     }
-    if (strlen(path) >= sizeof(s_book.path)) return;
+    if (strlen(path) >= sizeof(s_book.path)) {
+        ebook_tip("打开失败\n文件路径过长", "Cannot open\nPath too long");
+        return;
+    }
     if (s_book.browser_recent) {
         uint32_t size;
-        if (fs_svc_stat(path, &size) != ERR_OK) { ebook_tip("文件不存在", "File not found"); return; }
+        int rc = fs_svc_stat(path, &size);
+        if (rc != ERR_OK) {
+            ebook_error_tip("书籍打开失败", "Cannot open book", rc, BOOK_IO_READ);
+            return;
+        }
     }
     memset(s_book.path, 0, sizeof(s_book.path));
     strcpy(s_book.path, path);
@@ -1063,7 +1120,7 @@ void app_ebook_ui_browser_loop(void)
     if (fs_svc_get_generation(APP_SD0_DRIVE, &generation) != ERR_OK) {
         s_book.resume_browser = 0u;
         (void)wegui_mlist_Back_menu();
-        ebook_tip("SD卡未就绪", "SD not ready");
+        wegui_push_message_tip(0, app_storage_sd_unavailable_text(1u), 2000u);
         return;
     }
     if (s_book.browser_started && generation != s_book.generation) {
@@ -1080,7 +1137,7 @@ void app_ebook_ui_browser_loop(void)
         }
         if (rc != ERR_OK) {
             (void)wegui_mlist_Back_menu();
-            ebook_tip("最近阅读不可用", "Recent list failed");
+            ebook_error_tip("最近阅读不可用", "Recent list failed", rc, BOOK_IO_READ);
             return;
         }
         fb_set_callback(ebook_file_selected);
@@ -1160,9 +1217,10 @@ static uint8_t ebook_poll_media(void)
     uint32_t now = os_svc_get_tick_ms(), generation;
     if (s_book.error && s_book.error != ERR_FRAME) return 0u;
     if (now - s_book.media_tick >= 250u) {
+        int rc = fs_svc_get_generation(s_book.path, &generation);
         s_book.media_tick = now;
-        if (fs_svc_get_generation(s_book.path, &generation) != ERR_OK ||
-            generation != s_book.generation) { ebook_fail(ERR_NOT_READY); return 0u; }
+        if (rc == ERR_OK && generation != s_book.generation) rc = ERR_NOT_READY;
+        if (rc != ERR_OK) { ebook_fail(rc); return 0u; }
     }
     return 1u;
 }
@@ -1215,7 +1273,7 @@ void app_ebook_ui_loop(void)
         s_book.recent_pending = 0u;
         if (rc != ERR_OK) {
             LOG_W("recent list save failed: %d", rc);
-            ebook_tip("最近阅读未保存", "Recent not saved");
+            ebook_error_tip("最近阅读未保存", "Recent not saved", rc, BOOK_IO_WRITE);
         }
         return;
     }
@@ -1226,7 +1284,7 @@ void app_ebook_ui_loop(void)
         rc = ebook_save_progress();
         if (rc != ERR_OK) {
             LOG_W("progress save failed: %d", rc);
-            ebook_tip("进度保存失败", "Progress not saved");
+            ebook_error_tip("进度保存失败", "Progress not saved", rc, BOOK_IO_WRITE);
         }
     }
 }
@@ -1243,7 +1301,7 @@ void app_ebook_ui_quit(void)
     rc = ebook_save_progress();
     if (rc != ERR_OK && !s_book.error) {
         LOG_W("progress save failed: %d", rc);
-        ebook_tip("进度保存失败", "Progress not saved");
+        ebook_error_tip("进度保存失败", "Progress not saved", rc, BOOK_IO_WRITE);
     }
     s_book.building = 0u;
 #if WEGUI_FONT_CHINESE_EN == 2
@@ -1262,8 +1320,7 @@ static uint32_t ebook_percent(uint32_t position)
 static uint8_t ebook_can_read(void)
 {
     if (ebook_poll_media() && !s_book.error) return 1u;
-    if (s_book.error == ERR_FRAME) ebook_tip("请先检查编码", "Check encoding");
-    else ebook_tip("文件读取失败", "Cannot read file");
+    ebook_error_tip("正文读取失败", "Text read failed", s_book.error, BOOK_IO_READ);
     return 0u;
 }
 
@@ -1309,7 +1366,7 @@ void app_ebook_ui_encoding_apply(void)
     if (!cursor || cursor > BOOK_ENCODING_COUNT) return;
     if (!ebook_poll_media()) {
         app_ebook_ui_encoding_begin();
-        ebook_tip("文件读取失败", "Cannot read file");
+        ebook_error_tip("正文读取失败", "Text read failed", s_book.error, BOOK_IO_READ);
         return;
     }
     selected = (uint8_t)(cursor - 1u);
@@ -1329,7 +1386,7 @@ void app_ebook_ui_encoding_apply(void)
     wegui_wait_key_release();
     if (rc != ERR_OK) {
         LOG_W("encoding save failed: %d", rc);
-        ebook_tip("编码保存失败", "Encoding not saved");
+        ebook_error_tip("编码保存失败", "Encoding not saved", rc, BOOK_IO_WRITE);
     }
 }
 
@@ -1342,7 +1399,7 @@ static void ebook_chapter_open(uint32_t index)
     rc = ebook_index_get(1u, index - 1u, &position, &page);
     if (rc != ERR_OK) {
         s_book.index_ready = 0u;
-        ebook_tip("目录读取失败", "Cannot read TOC");
+        ebook_error_tip("目录读取失败", "Cannot read TOC", rc, BOOK_IO_READ);
         return;
     }
     s_book.scan_target = 0u;
@@ -1363,9 +1420,10 @@ void app_ebook_ui_chapters_begin(void)
 {
     static const fb_text_list_source_t chapters = { ebook_chapter_label, ebook_chapter_open };
 
-    if (fb_text_list_begin(&chapters, s_book.chapter_count) != ERR_OK) {
+    int rc = fb_text_list_begin(&chapters, s_book.chapter_count);
+    if (rc != ERR_OK) {
         (void)wegui_mlist_Back_menu();
-        ebook_tip("目录读取失败", "Cannot read TOC");
+        ebook_error_tip("目录读取失败", "Cannot read TOC", rc, BOOK_IO_READ);
     }
 }
 
@@ -1392,7 +1450,7 @@ static void ebook_save_current(void)
         ebook_tip("进度已保存", "Progress saved");
     } else {
         LOG_W("progress save failed: %d", rc);
-        ebook_tip("进度保存失败", "Progress not saved");
+        ebook_error_tip("进度保存失败", "Progress not saved", rc, BOOK_IO_WRITE);
     }
 }
 
@@ -1407,9 +1465,9 @@ uint8_t app_ebook_ui_refresh(uint8_t frames, uint16_t time_count)
     lcd_clear_gram();
     lcd_set_driver_mode(write_1);
     if (s_book.error) {
-        char *zh = s_book.error == ERR_FRAME ? "请切换文本编码" : "文件读取失败";
-        lcd_draw_utf8_string(0, 0, wegui.setting.language == zh_CN ? zh :
-                              (s_book.error == ERR_FRAME ? "Change encoding" : "Cannot read file"));
+        char fallback[24];
+        lcd_draw_utf8_string(0, 0, wegui.setting.language == zh_CN ? "正文读取失败" : "Text read failed");
+        lcd_draw_utf8_string(0, 13, ebook_error_reason(s_book.error, BOOK_IO_READ, fallback, sizeof(fallback)));
         lcd_draw_utf8_string(0, 26, wegui.setting.language == zh_CN ? "长按中键回书籍菜单" : "Hold OK: book menu");
     } else if (s_book.building) {
         lcd_draw_utf8_string(0, 13, wegui.setting.language == zh_CN ? "正在读取" : "Loading...");

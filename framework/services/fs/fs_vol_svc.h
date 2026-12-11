@@ -141,6 +141,18 @@ int fs_vol_svc_get_state(const char *drive, uint8_t *present, uint8_t *ready);
 int fs_vol_svc_get_state_ex(const char *drive, uint8_t *present, uint8_t *ready,
                            uint8_t *mount_pending);
 
+typedef enum {
+    FS_VOL_ABSENT = 0,
+    FS_VOL_DETECTING,
+    FS_VOL_MOUNTED,
+    FS_VOL_SUSPENDED,
+    FS_VOL_INIT_FAILED,
+    FS_VOL_MOUNT_FAILED,
+} fs_vol_mount_state_t;
+
+/** @brief 查询当前挂载阶段，失败状态同时给出最后一次错误码。 */
+int fs_vol_svc_get_mount_state(const char *drive, fs_vol_mount_state_t *state, int *error);
+
 /** @brief 非阻塞独占卷和文件系统，调用者须成对释放，期间不能访问文件。 */
 int fs_vol_svc_hold_idle(void);
 void fs_vol_svc_release_idle(void);

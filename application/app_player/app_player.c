@@ -32,6 +32,7 @@ typedef struct {
     uint8_t fd;                /**< 文件描述符 */
     uint8_t opened;            /**< 文件已打开 */
     volatile uint8_t removed;  /**< 介质移除请求 */
+    uint8_t card_removed;      /**< 已确认物理拔卡，受快照锁保护 */
 } player_source_t;
 
 static char s_pending_path[PLAYER_PATH_LEN];     /**< 旧会话释放后切换的歌曲 */
@@ -591,11 +592,12 @@ static void player_publish_meta(void)
 }
 
 /* 结束整个序列后才释放请求槽，停止优先于切歌 */
-static void player_finish(audio_event_t event, int rc, int stop_error)
+static void player_finish(audio_event_t event, int rc, int stop_error, audio_failure_stage_t stage)
 {
     audio_reject_info_t rejection = {AUDIO_REJECT_NONE, 0u};
 
-    if (rc == ERR_NOT_SUPPORT) audio_svc_get_rejection(&rejection);
+    if (rc == ERR_NOT_SUPPORT && stage != AUDIO_FAILURE_NONE)
+        audio_svc_get_rejection(&rejection);
     os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
     if (s_source.removed) rc = ERR_NOT_READY;
     else if (s_cancel) rc = ERR_OK;
@@ -603,10 +605,13 @@ static void player_finish(audio_event_t event, int rc, int stop_error)
         s_stop_result = stop_error != ERR_OK ? stop_error : rc;
         s_stop_state = PLAYER_STOP_READY;
     }
-    if (rc != ERR_OK) LOG_E("play failed: %d, file=%s", rc, s_source.path);
+    if (rc != ERR_OK)
+        LOG_E("play failed: %d, stage=%u, file=%s", rc, (unsigned)stage, s_source.path);
     s_listening.save_pending = 1u;
     s_snapshot.seeking = 0u;
     s_snapshot.error = rc;
+    s_snapshot.error_stage = stage;
+    s_snapshot.card_removed = s_source.card_removed;
     s_snapshot.meta.rejection = rc == ERR_NOT_SUPPORT ? rejection :
                                (audio_reject_info_t){AUDIO_REJECT_NONE, 0u};
     s_snapshot.state = rc != ERR_OK ? APP_PLAYER_ERROR :
@@ -615,6 +620,8 @@ static void player_finish(audio_event_t event, int rc, int stop_error)
         if (++s_failure.sequence == 0u) s_failure.sequence = 1u;
         s_failure.error = rc;
         s_failure.rejection = s_snapshot.meta.rejection;
+        s_failure.stage = stage;
+        s_failure.card_removed = s_source.card_removed;
     }
     s_direction = 0;
     s_pending_path[0] = '\0';
@@ -696,6 +703,9 @@ static void player_audio_event(audio_event_t event, int value)
     app_player_mode_t mode;
     app_player_scope_t scope;
     app_player_scan_ops_t scan_ops;
+    audio_failure_stage_t stage = AUDIO_FAILURE_NONE;
+    app_player_media_t media;
+    uint8_t card_removed = 0u;
     uint8_t timer_expired, replace_track, skip_failed, playlist, history_request, history_back = 0u;
 
     if (event == AUDIO_EVT_META) {
@@ -727,8 +737,19 @@ static void player_audio_event(audio_event_t event, int value)
         os_svc_mutex_unlock(s_snapshot_mutex);
         return;
     }
+    if (event == AUDIO_EVT_ERROR) {
+        stage = audio_svc_get_failure_stage();
+        if (stage != AUDIO_FAILURE_OUTPUT &&
+            (value == ERR_IO || value == ERR_NOT_READY || value == ERR_NOT_FOUND ||
+             value == ERR_FS_NOENT) && app_player_get_media(&media) == ERR_OK)
+            card_removed = media == APP_PLAYER_MEDIA_ABSENT;
+    }
     audio_svc_get_position(&position);
     os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    if (card_removed) {
+        s_source.removed = 1u;
+        s_source.card_removed = 1u;
+    }
     player_listening_sync();
     s_listening.tracking = 0u;
     s_snapshot.position_ms = position;
@@ -740,7 +761,8 @@ static void player_audio_event(audio_event_t event, int value)
     if (timer_expired && !s_cancel && !s_source.removed &&
         (event == AUDIO_EVT_COMPLETED || event == AUDIO_EVT_STOPPED))
         s_timed_stop = 1u;
-    skip_failed = event == AUDIO_EVT_ERROR && s_auto_advance && player_track_error(value);
+    skip_failed = event == AUDIO_EVT_ERROR && stage != AUDIO_FAILURE_OUTPUT &&
+                  s_auto_advance && player_track_error(value);
     history_request = mode == APP_PLAYER_MODE_RANDOM &&
                       (direction < 0 || (skip_failed && s_history_back));
     replace_track = s_pending_path[0] != '\0';
@@ -814,7 +836,8 @@ static void player_audio_event(audio_event_t event, int value)
         }
         if (rc == ERR_EMPTY && !skip_failed && (playlist != APP_PLAYLIST_NONE ||
             (!direction && mode == APP_PLAYER_MODE_SEQUENCE))) {
-            player_finish(event, ERR_OK, event == AUDIO_EVT_STOPPED ? value : ERR_OK);
+            player_finish(event, ERR_OK, event == AUDIO_EVT_STOPPED ? value : ERR_OK,
+                          AUDIO_FAILURE_NONE);
             return;
         }
         if (rc == ERR_OK) {
@@ -828,12 +851,16 @@ static void player_audio_event(audio_event_t event, int value)
             s_auto_advance = history_back || skip_failed ||
                 (event == AUDIO_EVT_COMPLETED && !direction && !replace_track);
             os_svc_mutex_unlock(s_snapshot_mutex);
+            if (skip_failed)
+                LOG_W("skip track: %d, stage=%u, file=%s", value, (unsigned)stage, s_source.path);
+            stage = AUDIO_FAILURE_NONE;
             rc = player_start(path);
         }
         if (rc == ERR_OK) return;
         if (skip_failed && rc == ERR_EMPTY) rc = value;
+        else stage = AUDIO_FAILURE_NONE;
     }
-    player_finish(event, rc, event == AUDIO_EVT_STOPPED ? value : ERR_OK);
+    player_finish(event, rc, event == AUDIO_EVT_STOPPED ? value : ERR_OK, stage);
 }
 
 /* 卷移除通知请求停止，不在事件分发任务中访问 UI 或文件 */
@@ -841,17 +868,11 @@ static void player_volume_removed(event_type_t type, const void *data,
                                   uint32_t size, void *user_data)
 {
     size_t len = strlen(s_drive) + 1u;
-    uint8_t busy;
-
     UNUSED(type);
     UNUSED(user_data);
     if (!data || size < len || memcmp(data, s_drive, len) != 0) return;
-    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
-    player_history_clear();
-    busy = s_busy;
-    if (busy) s_source.removed = 1u;
-    os_svc_mutex_unlock(s_snapshot_mutex);
-    if (busy) app_player_stop();
+    /* USB 读卡器只在本地播放会话释放后接管介质。 */
+    app_player_media_lost(APP_PLAYER_MEDIA_ABSENT);
 }
 
 /* 装配产品依赖并订阅存储生命周期 */
@@ -891,6 +912,20 @@ int app_player_get_media(app_player_media_t *media)
     *media = !present ? APP_PLAYER_MEDIA_ABSENT :
              ready ? APP_PLAYER_MEDIA_READY : APP_PLAYER_MEDIA_PENDING;
     return ERR_OK;
+}
+
+void app_player_media_lost(app_player_media_t media)
+{
+    if (!s_initialized || media == APP_PLAYER_MEDIA_READY) return;
+    os_svc_mutex_lock(s_snapshot_mutex, OS_WAIT_FOREVER);
+    if (s_busy) {
+        s_source.removed = 1u;
+        if (media == APP_PLAYER_MEDIA_ABSENT) s_source.card_removed = 1u;
+        if (!s_cancel) player_stop_locked();
+    } else {
+        player_history_clear();
+    }
+    os_svc_mutex_unlock(s_snapshot_mutex);
 }
 
 #if APP_USB_AUDIO_EN
@@ -979,11 +1014,12 @@ static int player_play(const char *path, uint8_t playlist, uint32_t generation)
     s_cancel = 0u;
     s_direction = 0;
     s_source.removed = 0u;
+    s_source.card_removed = 0u;
     s_auto_advance = 0u;
     s_skip_first[0] = '\0';
     os_svc_mutex_unlock(s_snapshot_mutex);
     rc = player_start(path);
-    if (rc != ERR_OK) player_finish(AUDIO_EVT_ERROR, rc, ERR_OK);
+    if (rc != ERR_OK) player_finish(AUDIO_EVT_ERROR, rc, ERR_OK, AUDIO_FAILURE_NONE);
     return rc;
 }
 

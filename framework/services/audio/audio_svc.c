@@ -37,6 +37,7 @@ static const audio_codec_ops_t *const s_registry[AUDIO_FORMAT_COUNT] = {
 static audio_play_config_t s_cfg;                  /**< 已提交的配置 */
 static audio_meta_t s_info;                        /**< 已发布的元数据 */
 static audio_reject_info_t s_rejection;             /**< 当前请求的格式拒绝详情，结束后保留 */
+static audio_failure_stage_t s_failure_stage;
 static volatile audio_state_t s_state;             /**< 播放生命周期 */
 static volatile uint32_t s_pos_ms;                 /**< 播放位置 */
 static volatile uint8_t s_volume;                  /**< 逻辑音量 */
@@ -129,7 +130,7 @@ static int reject_playback(audio_reject_reason_t reason, uint32_t value)
 static int prepare_playback(const audio_play_config_t *cfg,
                             const audio_codec_ops_t **codec, void **ctx,
                             uint32_t *last_sample_rate,
-                            uint8_t *restore_volume)
+                            uint8_t *restore_volume, audio_failure_stage_t *stage)
 {
     audio_meta_t info = {0};
     audio_dev_config_t acfg;
@@ -137,10 +138,12 @@ static int prepare_playback(const audio_play_config_t *cfg,
 
     if (s_state == AUDIO_STATE_STOPPING) return ERR_AGAIN;
     if (cfg->prepare) {
+        *stage = AUDIO_FAILURE_OPEN;
         rc = cfg->prepare(cfg->user_data);
         if (rc != ERR_OK) return rc;
     }
     if (s_state == AUDIO_STATE_STOPPING) return ERR_AGAIN;
+    *stage = AUDIO_FAILURE_HEADER;
     *codec = resolve_codec(cfg);
     if (!*codec) return ERR_NOT_SUPPORT;
     if ((*codec)->pcm_buffers < 1u || (*codec)->pcm_buffers > 2u) return ERR_NOT_SUPPORT;
@@ -172,6 +175,7 @@ static int prepare_playback(const audio_play_config_t *cfg,
     if (!*ctx) return ERR_NO_MEM;
     if (s_state == AUDIO_STATE_STOPPING) return ERR_AGAIN;
 
+    *stage = AUDIO_FAILURE_OUTPUT;
     acfg.sample_rate = info.sample_rate;
     /* codec 接口约定输出 16 位双声道，源位深只用于元数据。 */
     acfg.bits = 16u;
@@ -213,7 +217,7 @@ static int prepare_playback(const audio_play_config_t *cfg,
 /* 定位与解码串行执行；待 DMA 完成后才允许复用 PCM 和重置 codec */
 static int apply_seek(const audio_play_config_t *cfg,
                       const audio_codec_ops_t *codec, void *ctx, uint64_t *played,
-                      audio_eq_t *eq)
+                      audio_eq_t *eq, audio_failure_stage_t *stage)
 {
     uint32_t target, actual = 0;
     int rc, result;
@@ -230,7 +234,10 @@ static int apply_seek(const audio_play_config_t *cfg,
     if (s_state == AUDIO_STATE_STOPPING) return ERR_AGAIN;
     result = codec->seek(ctx, cfg->read, cfg->seek, cfg->user_data, target, &actual);
     if (s_state == AUDIO_STATE_STOPPING) return ERR_AGAIN;
-    if (result != ERR_OK && result != ERR_NOT_SUPPORT) return result;
+    if (result != ERR_OK && result != ERR_NOT_SUPPORT) {
+        *stage = AUDIO_FAILURE_DECODE;
+        return result;
+    }
     rc = audio_dev_enable(cfg->dev, 1u);
     if (rc != ERR_OK) return rc;
 
@@ -248,7 +255,7 @@ static int apply_seek(const audio_play_config_t *cfg,
 
 /* 逐帧解码与输出，串行处理音量和硬件操作 */
 static int play_frames(const audio_play_config_t *cfg,
-                       const audio_codec_ops_t *codec, void *ctx)
+                       const audio_codec_ops_t *codec, void *ctx, audio_failure_stage_t *stage)
 {
     audio_eq_t eq = {0};
     uint8_t applied_volume = UINT8_MAX;
@@ -259,6 +266,7 @@ static int play_frames(const audio_play_config_t *cfg,
     int rc;
 
     while (s_state == AUDIO_STATE_PLAYING || s_state == AUDIO_STATE_PAUSED) {
+        *stage = AUDIO_FAILURE_OUTPUT;
         audio_svc_apply_output_effects(cfg->dev, 0u);
         if (applied_volume != s_volume) {
             applied_volume = s_volume;
@@ -266,7 +274,7 @@ static int play_frames(const audio_play_config_t *cfg,
             if (rc != ERR_OK) return rc;
         }
         if (s_seek_pending) {
-            rc = apply_seek(cfg, codec, ctx, &played_samples, &eq);
+            rc = apply_seek(cfg, codec, ctx, &played_samples, &eq, stage);
             if (rc != ERR_OK) return rc;
             /* seek 会重新打开输出；暂停中需要再次关断。 */
             if (s_state == AUDIO_STATE_PAUSED) {
@@ -294,7 +302,10 @@ static int play_frames(const audio_play_config_t *cfg,
         /* 内部准备不改写 PCM，可利用两块输出仍在排队的时间。 */
         if (codec->prepare_frame) {
             rc = codec->prepare_frame(ctx);
-            if (rc != ERR_OK) return rc;
+            if (rc != ERR_OK) {
+                *stage = AUDIO_FAILURE_DECODE;
+                return rc;
+            }
         }
         if (s_state == AUDIO_STATE_STOPPING) return ERR_AGAIN;
         rc = audio_dev_wait_writable(cfg->dev, codec->pcm_buffers, AUDIO_DRAIN_TIMEOUT_MS);
@@ -302,7 +313,10 @@ static int play_frames(const audio_play_config_t *cfg,
         if (s_state == AUDIO_STATE_STOPPING) return ERR_AGAIN;
         rc = codec->decode_frame(ctx, cfg->read, cfg->user_data, &pcm, &bytes, &samples);
         if (s_state == AUDIO_STATE_STOPPING) return ERR_AGAIN;
-        if (rc < 0) return rc;
+        if (rc < 0) {
+            *stage = AUDIO_FAILURE_DECODE;
+            return rc;
+        }
         if (rc == 0) return audio_dev_drain(cfg->dev, AUDIO_DRAIN_TIMEOUT_MS);
         audio_eq_process(&eq, s_info.sample_rate, pcm, bytes);
         if (s_state == AUDIO_STATE_STOPPING) return ERR_AGAIN;
@@ -338,8 +352,9 @@ static void decode_task(void *arg)
         codec = NULL;
         ctx = NULL;
         uint8_t restore_volume = 0u;
-        rc = prepare_playback(&cfg, &codec, &ctx, &last_sample_rate, &restore_volume);
-        if (rc == ERR_OK) rc = play_frames(&cfg, codec, ctx);
+        audio_failure_stage_t stage = AUDIO_FAILURE_NONE;
+        rc = prepare_playback(&cfg, &codec, &ctx, &last_sample_rate, &restore_volume, &stage);
+        if (rc == ERR_OK) rc = play_frames(&cfg, codec, ctx, &stage);
         audio_spectrum_reset();
         end_rc = audio_dev_enable(cfg.dev, 0u);
         if (restore_volume) {
@@ -355,9 +370,13 @@ static void decode_task(void *arg)
             event = AUDIO_EVT_STOPPED;
             rc = end_rc;
         } else {
-            if (rc == ERR_OK) rc = end_rc;
+            if (rc == ERR_OK) {
+                rc = end_rc;
+                stage = AUDIO_FAILURE_OUTPUT;
+            }
             event = rc == ERR_OK ? AUDIO_EVT_COMPLETED : AUDIO_EVT_ERROR;
         }
+        s_failure_stage = event == AUDIO_EVT_ERROR ? stage : AUDIO_FAILURE_NONE;
         s_seek_pending = 0u;
         s_seeking = 0u;
         s_info_ready = 0u;
@@ -438,6 +457,7 @@ int audio_svc_play(const audio_play_config_t *cfg)
     s_pos_ms = 0u;
     s_rejection.reason = AUDIO_REJECT_NONE;
     s_rejection.value = 0u;
+    s_failure_stage = AUDIO_FAILURE_NONE;
     s_state = AUDIO_STATE_PREPARING;
     audio_spectrum_reset();
     os_svc_exit_critical();
@@ -547,6 +567,16 @@ int audio_svc_get_rejection(audio_reject_info_t *detail)
     *detail = s_rejection;
     os_svc_exit_critical();
     return ERR_OK;
+}
+
+audio_failure_stage_t audio_svc_get_failure_stage(void)
+{
+    audio_failure_stage_t stage;
+
+    os_svc_enter_critical();
+    stage = s_failure_stage;
+    os_svc_exit_critical();
+    return stage;
 }
 
 /* 返回逻辑音量 */

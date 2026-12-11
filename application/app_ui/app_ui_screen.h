@@ -10,6 +10,9 @@
 
 #include <stdint.h>
 
+/** @brief 格式化当前弹窗文本；仅 UI 任务调用，下次格式化前有效。 */
+char *app_ui_screen_message_text(const char *format, ...);
+
 extern uint8_t g_app_screen_wake_low;       /**< 固定 20% 低电提醒开关 */
 extern uint8_t g_app_screen_wake_external;  /**< 外部供电接入亮屏 */
 extern uint8_t g_app_screen_wake_player;    /**< 最终播放失败亮屏 */

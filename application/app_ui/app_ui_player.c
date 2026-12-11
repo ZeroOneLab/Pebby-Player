@@ -26,9 +26,7 @@
 #include "app_ui_system.h"
 #include "audio_spectrum.h"
 #include "os_svc.h"
-#if APP_USB_MSC_EN || APP_USB_AUDIO_EN
 #include "app_ui_storage.h"
-#endif
 
 #include "time_svc.h"
 #include "lcd_driver.h"
@@ -389,7 +387,7 @@ static uint32_t s_lyric_track_id;
 static uint32_t s_lyric_position;      /**< 上次接收的播放位置，含用户偏移，单位 ms */
 static uint32_t s_lyric_position_tick; /**< 该位置首次出现的 UI 时刻 */
 static uint32_t s_lyric_display_elapsed; /**< 上次绘制的句内时间，单位 ms */
-static int s_lyric_status = ERR_NOT_READY;
+static int s_lyric_status = ERR_AGAIN;
 static uint8_t s_lyric_suspended;
 static player_lyric_sync_t s_lyric_sync_state;
 /* 缺词结果仅在元数据齐全且文件系统版本一致时复用。 */
@@ -874,63 +872,102 @@ static char *player_startup_error_text(void)
     }
 }
 
-/* 动态提示在 UI 任务的静态缓冲中保留，直到下一次错误提示。 */
-char *app_player_ui_error_text(int rc, const audio_reject_info_t *rejection)
+static const char *player_error_reason(const app_player_failure_t *failure, char *reason, size_t size)
 {
-    static char text[64];
+    int rc = failure->error;
+    audio_failure_stage_t stage = failure->stage;
+    const audio_reject_info_t *rejection = &failure->rejection;
     const char *format = NULL;
     uint8_t chinese = wegui.setting.language == zh_CN;
 
-    if (rc == ERR_NOT_SUPPORT && rejection) {
+    if (rc == ERR_NOT_SUPPORT) {
         switch (rejection->reason) {
         case AUDIO_REJECT_BITS:
-            format = chinese ? "不支持位深\n%lubit" : "Unsupported depth\n%lu-bit";
+            format = chinese ? "不支持%lu位音频" : "%lu-bit unsupported";
             break;
         case AUDIO_REJECT_RATE:
-            format = chinese ? "不支持采样率\n%luHz" : "Unsupported rate\n%lu Hz";
+            format = chinese ? "不支持%luHz" : "%lu Hz unsupported";
             break;
         case AUDIO_REJECT_CHANNELS:
-            format = chinese ? "不支持声道\n%lu" : "Unsupported audio\n%lu channels";
+            format = chinese ? "不支持%lu声道" : "%lu ch unsupported";
             break;
         case AUDIO_REJECT_BLOCK:
-            format = chinese ? "不支持块长\n%lu" : "Unsupported block\n%lu samples";
+            format = chinese ? "不支持块长%lu" : "Bad block size %lu";
             break;
         case AUDIO_REJECT_TOTAL_SAMPLES:
             return chinese ? "缺少采样总数" : "No sample count";
+        case AUDIO_REJECT_WAV_ENCODING:
+            return chinese ? "WAV仅支持PCM" : "WAV requires PCM";
+        case AUDIO_REJECT_WAV_BITS:
+            return chinese ? "WAV仅支持16位" : "WAV requires 16-bit";
         default:
             break;
         }
         if (format) {
-            snprintf(text, sizeof(text), format, (unsigned long)rejection->value);
-            return text;
+            snprintf(reason, size, format, (unsigned long)rejection->value);
+            return reason;
         }
     }
+    if (rc == ERR_NO_MEM) return chinese ? "内存不足" : "Out of memory";
+    if (rc == ERR_ACK) return chinese ? "音频芯片无响应" : "Audio chip no reply";
+    if (stage == AUDIO_FAILURE_OUTPUT)
+        return rc == ERR_TIMEOUT ? (chinese ? "音频输出超时" : "Audio out timed out") :
+                                   (chinese ? "音频输出异常" : "Audio output error");
     switch (rc) {
     case ERR_NOT_SUPPORT: return chinese ? "暂不支持此格式" : "Unsupported format";
     case ERR_BUSY: return chinese ? "播放器忙" : "Player busy";
-    case ERR_ACK: return chinese ? "音频芯片无响应" : "Audio chip\nnot responding";
+    case ERR_LOCKED:
 #if APP_USB_AUDIO_EN
-    case ERR_LOCKED: return chinese ? "请先关声卡" : "Turn off USB audio";
+        if (stage == AUDIO_FAILURE_NONE) return chinese ? "请先关声卡" : "Turn off USB audio";
 #endif
-    case ERR_RANGE: return chinese ? "文件路径过长" : "Path too long";
+        return chinese ? "文件占用中" : "File in use";
+    case ERR_RANGE:
+        if (stage == AUDIO_FAILURE_NONE) return chinese ? "文件路径过长" : "Path too long";
+        break;
     case ERR_NOT_READY: {
         app_player_media_t media;
-        char *startup_error = player_startup_error_text();
 
-        if (startup_error) return startup_error;
-        if (app_player_get_media(&media) == ERR_OK) {
-            if (media == APP_PLAYER_MEDIA_ABSENT)
-                return chinese ? "请插入SD卡" : "Insert SD card";
-            if (media == APP_PLAYER_MEDIA_PENDING)
-                return chinese ? "SD卡未就绪" : "SD not ready";
-        }
+        if (app_player_startup_status() == APP_PLAYER_STARTUP_AUDIO_FAILED)
+            return chinese ? "音频芯片初始化失败" : "Audio chip failed";
+        if (app_player_get_media(&media) == ERR_OK && media != APP_PLAYER_MEDIA_READY)
+            return app_storage_sd_unavailable_text(0u);
         return chinese ? "播放未就绪" : "Playback not ready";
     }
-    case ERR_NO_MEM: return chinese ? "内存不足" : "Out of memory";
     case ERR_NOT_FOUND:
     case ERR_FS_NOENT: return chinese ? "文件不存在" : "File not found";
-    default: return chinese ? "播放失败" : "Playback failed";
+    case ERR_PERM: return chinese ? "文件无法访问" : "File access denied";
+    case ERR_FS_CORRUPT: return chinese ? "存储数据损坏" : "Data damaged";
+    case ERR_IO:
+        return stage == AUDIO_FAILURE_OPEN ? (chinese ? "文件打开失败" : "Cannot open file") :
+                                             (chinese ? "文件读取失败" : "Cannot read file");
+    case ERR_TIMEOUT: return chinese ? "文件访问超时" : "File access timeout";
+    case ERR_FRAME:
+    case ERR_CRC:
+        return stage == AUDIO_FAILURE_HEADER ? (chinese ? "音频文件格式异常" : "Invalid audio file") :
+                                              (chinese ? "解码异常" : "Decoding error");
+    default: break;
     }
+    snprintf(reason, size, chinese ? "错误码 %d" : "Error %d", rc);
+    return reason;
+}
+
+/* 提示内容由 UI 任务保留到弹窗关闭。 */
+char *app_player_ui_error_text(const app_player_failure_t *failure)
+{
+    char reason[48];
+    uint8_t chinese = wegui.setting.language == zh_CN;
+
+    if (failure->card_removed)
+        return chinese ? "播放中断\nSD卡已拔出" : "Playback stopped\nSD card removed";
+    return app_ui_screen_message_text(chinese ? "播放失败\n%s" : "Playback failed\n%s",
+                                      player_error_reason(failure, reason, sizeof(reason)));
+}
+
+static char *player_request_error_text(int rc)
+{
+    app_player_failure_t failure = {0};
+    failure.error = rc;
+    return app_player_ui_error_text(&failure);
 }
 
 /* 浏览回调只提交请求，页面切换延后到 UI 循环 */
@@ -951,7 +988,7 @@ static void player_file_selected(const char *path)
     if (rc != ERR_OK) {
         /* 已进入最终失败的请求交给全局提醒，避免页面与后台各弹一次。 */
         if (app_player_get_failure(&failure) != ERR_OK || failure.sequence == previous_failure)
-            wegui_push_message_tip(0, app_player_ui_error_text(rc, NULL), PLAYER_UI_TIP_MS);
+            wegui_push_message_tip(0, player_request_error_text(rc), PLAYER_UI_TIP_MS);
         return;
     }
     if (favorites) s_favorite_cursor = fb_get_index();
@@ -966,9 +1003,16 @@ void app_player_ui_now_playing(void)
 
         if (!text) {
             app_player_get_snapshot(&s_view);
-            text = s_view.state == APP_PLAYER_ERROR ?
-                app_player_ui_error_text(s_view.error, &s_view.meta.rejection) :
-                (wegui.setting.language == zh_CN ? "暂无播放" : "No playback");
+            if (s_view.state == APP_PLAYER_ERROR) {
+                app_player_failure_t failure = {0};
+                failure.error = s_view.error;
+                failure.rejection = s_view.meta.rejection;
+                failure.stage = s_view.error_stage;
+                failure.card_removed = s_view.card_removed;
+                text = app_player_ui_error_text(&failure);
+            } else {
+                text = wegui.setting.language == zh_CN ? "暂无播放" : "No playback";
+            }
         }
         wegui_push_message_tip(0, text, PLAYER_UI_TIP_MS);
         return;
@@ -991,7 +1035,7 @@ static void player_shell_play(const char *path)
     if (rc == ERR_OK) {
         if (wegui.menu != &m_music_play) app_player_ui_now_playing();
     } else if (app_player_get_failure(&failure) != ERR_OK || failure.sequence == previous_failure) {
-        char *text = app_player_ui_error_text(rc, NULL);
+        char *text = player_request_error_text(rc);
         LOG_E("audio_play: %s (%d)", text, rc);
         wegui_push_message_tip(0, text, PLAYER_UI_TIP_MS);
     }
@@ -1285,7 +1329,7 @@ static void player_playlist_remove_selected(const char *path)
 static void player_playlist_add_selected(const char *path)
 {
     if (!app_player_path_playable(path)) {
-        wegui_push_message_tip(0, app_player_ui_error_text(ERR_NOT_SUPPORT, NULL), PLAYER_UI_TIP_MS);
+        wegui_push_message_tip(0, player_request_error_text(ERR_NOT_SUPPORT), PLAYER_UI_TIP_MS);
         return;
     }
     player_playlist_tip(player_playlist_write_track(APP_PLAYLIST_ADD, path));
@@ -1367,10 +1411,8 @@ void app_player_ui_browser_loop(void)
     if (!text) {
         rc = app_player_get_media(&media);
         if (rc == ERR_BUSY) return;
-        if (rc != ERR_OK || media == APP_PLAYER_MEDIA_PENDING)
-            text = wegui.setting.language == zh_CN ? "SD卡未就绪" : "SD not ready";
-        else if (media == APP_PLAYER_MEDIA_ABSENT)
-            text = wegui.setting.language == zh_CN ? "请插入SD卡" : "Insert SD card";
+        if (rc != ERR_OK || media != APP_PLAYER_MEDIA_READY)
+            text = app_storage_sd_unavailable_text(1u);
     }
     if (text) {
         s_error_notice = ERR_OK;
@@ -1461,7 +1503,7 @@ void app_player_ui_browser_loop(void)
             s_reveal_track = 0u;
             rc = fb_reveal_file(APP_SD0_DRIVE, s_browser_action_path);
             if (rc != ERR_OK)
-                wegui_push_message_tip(0, app_player_ui_error_text(rc, NULL), PLAYER_UI_TIP_MS);
+                wegui_push_message_tip(0, player_request_error_text(rc), PLAYER_UI_TIP_MS);
         }
         if (s_browser_kind == PLAYER_BROWSER_FAVORITES) {
             uint16_t count;
@@ -1479,7 +1521,7 @@ void app_player_ui_browser_loop(void)
     if (s_error_notice) {
         char *error = s_browser_kind == PLAYER_BROWSER_FAVORITES ? player_favorite_error(s_error_notice) :
                       s_browser_kind == PLAYER_BROWSER_TRACKS ? player_playlist_error(s_error_notice) :
-                      app_player_ui_error_text(s_error_notice, &s_view.meta.rejection);
+                      player_request_error_text(s_error_notice);
         wegui_push_message_tip(0, error, PLAYER_UI_TIP_MS);
         s_error_notice = ERR_OK;
     }
@@ -1614,7 +1656,7 @@ static void player_lyric_sync(void)
     s_lyric_display_elapsed = 0u;
     memset(&s_lyric_timing, 0, sizeof(s_lyric_timing));
     s_lyric_line[0] = '\0';
-    s_lyric_status = ERR_NOT_READY;
+    s_lyric_status = ERR_AGAIN;
     if (!s_view.track_id || !(s_view.display_flags & APP_PLAYER_DISPLAY_LYRIC)) {
         app_lyric_close();
         return;
@@ -1658,15 +1700,13 @@ static void player_lyric_update(void)
         PLAYER_PERF_RECORD(PLAYER_PERF_LYRIC);
     }
     if (rc != ERR_OK && rc != ERR_AGAIN) {
-        if (rc == ERR_IO || rc == ERR_FRAME) {
-            s_lyric_status = rc;
-            app_lyric_close();
-            s_lyric_line[0] = '\0';
+        s_lyric_status = rc;
+        app_lyric_close();
+        s_lyric_line[0] = '\0';
 #if WEGUI_FONT_CHINESE_EN == 2
-            s_font_dirty = 1u;
+        s_font_dirty = 1u;
 #endif
-            LOG_W("lyric read failed: %d", rc);
-        }
+        LOG_W("lyric read failed: %d", rc);
         return;
     }
     if (rc == ERR_AGAIN) {
@@ -1753,7 +1793,7 @@ void app_player_ui_play_begin(void)
         s_lyric_sync_state = PLAYER_LYRIC_SYNCED;
         s_lyric_track_id = 0u;
         s_lyric_line[0] = '\0';
-        s_lyric_status = ERR_NOT_READY;
+        s_lyric_status = ERR_AGAIN;
     }
     player_update_rows();
     if (s_favorite_track_id != s_view.track_id) s_favorite_selected = 0u;
@@ -1810,7 +1850,7 @@ static void player_update_seek_preview(void)
         s_seek.waiting = 0u;
         if (s_view.seek_error == ERR_NOT_SUPPORT)
             wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
-                                   "定位失败\n请重试" : "Seek failed\nTry again", PLAYER_UI_TIP_MS);
+                                   "定位失败\n此曲不支持定位" : "Seek failed\nTrack not seekable", PLAYER_UI_TIP_MS);
     }
 }
 
@@ -1839,10 +1879,8 @@ void app_player_ui_play_loop(void)
     uint8_t lyric_meta_ready = s_view.meta.title[0] && s_view.meta.artist[0];
     int rc = app_player_get_media(&media);
 
-    if (rc == ERR_OK && media != APP_PLAYER_MEDIA_READY) {
-        s_error_notice = ERR_NOT_READY;
-        app_player_stop();
-    }
+    if (rc == ERR_OK && media != APP_PLAYER_MEDIA_READY)
+        app_player_media_lost(media);
     app_player_get_snapshot(&s_view);
     if (s_view.track_id != track_id) s_center_pending = 0u;
     if (s_play_actions_open && app_ui_screen_is_obscured()) {
@@ -1871,7 +1909,7 @@ void app_player_ui_play_loop(void)
         s_title_scroll_start = os_svc_get_tick_ms();
     if (s_view.track_id != s_lyric_track_id ||
         ((display_flags ^ s_view.display_flags) & APP_PLAYER_DISPLAY_LYRIC) ||
-        (s_lyric_status == ERR_NOT_FOUND && !lyric_meta_ready &&
+        ((s_lyric_status == ERR_NOT_FOUND || s_lyric_status == ERR_RANGE) && !lyric_meta_ready &&
          s_view.meta.title[0] && s_view.meta.artist[0])) {
         player_lyric_sync();
     } else if (s_lyric_suspended) {
@@ -1891,12 +1929,14 @@ void app_player_ui_play_loop(void)
         s_view.state == APP_PLAYER_IDLE) {
         menu_t *destination = m_music_play.fatherMenu;
 
+        /* 卷离线时直接返回音乐菜单，最终失败由全局提醒显示。 */
+        if (s_view.state == APP_PLAYER_ERROR &&
+            (s_view.card_removed || (s_view.error == ERR_NOT_READY && rc == ERR_OK &&
+                                     media != APP_PLAYER_MEDIA_READY)) &&
+            (destination == &m_music_browse || destination == &m_music_favorites ||
+             destination == &m_music_playlist_tracks))
+            destination = &m_music;
         wegui_enter_menu(destination);
-        if (destination != &m_music_browse && destination != &m_music_favorites &&
-            destination != &m_music_playlist_tracks && s_error_notice) {
-            wegui_push_message_tip(0, app_player_ui_error_text(s_error_notice, &s_view.meta.rejection), PLAYER_UI_TIP_MS);
-            s_error_notice = ERR_OK;
-        }
     }
 }
 
@@ -1914,7 +1954,7 @@ void app_player_ui_play_quit(void)
         s_lyric_suspended = 1u;
     } else if (!s_lyric_lookup_cached) {
         app_lyric_close();
-        s_lyric_status = ERR_NOT_READY;
+        s_lyric_status = ERR_AGAIN;
         s_lyric_line[0] = '\0';
         s_lyric_track_id = 0u;
     }
@@ -2021,9 +2061,17 @@ static const char *player_lyric_text(void)
 {
     if (s_lyric_status == ERR_OK) return s_lyric_line;
     uint8_t chinese = wegui.setting.language == zh_CN;
-    if (s_lyric_status == ERR_FRAME) return chinese ? "歌词格式错误" : "Invalid lyrics";
-    if (s_lyric_status == ERR_IO) return chinese ? "歌词读取失败" : "Lyric read failed";
-    return chinese ? "未找到歌词" : "No lyrics";
+    switch (s_lyric_status) {
+    case ERR_NOT_FOUND:
+    case ERR_FS_NOENT: return chinese ? "未找到歌词" : "No lyrics";
+    case ERR_FRAME: return chinese ? "歌词格式错误" : "Invalid lyrics";
+    case ERR_RANGE: return chinese ? "歌词路径过长" : "Lyric path too long";
+    case ERR_PERM: return chinese ? "歌词无法访问" : "Lyric access denied";
+    case ERR_TIMEOUT: return chinese ? "歌词读取超时" : "Lyric read timeout";
+    case ERR_AGAIN: return "";
+    case ERR_NOT_READY: return chinese ? "歌词暂不可读" : "Lyrics unavailable";
+    default: return chinese ? "歌词读取失败" : "Lyric read failed";
+    }
 }
 
 #if WEGUI_FONT_CHINESE_EN == 2

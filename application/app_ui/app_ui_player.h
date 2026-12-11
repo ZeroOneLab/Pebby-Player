@@ -8,12 +8,11 @@
 
 /**
  * @brief   获取当前语言的播放错误提示
- * @param   [in] rc: 错误码
- * @param   [in] rejection: 可为空的格式详情
+ * @param   [in] failure: 当前会话的失败详情
  * @retval  非 NULL  只读提示文本，下次调用前有效
  * @note    仅 UI 任务调用；返回指针可能引用共享缓冲，不得修改或释放。
  */
-char *app_player_ui_error_text(int rc, const audio_reject_info_t *rejection);
+char *app_player_ui_error_text(const app_player_failure_t *failure);
 
 /* 菜单控件数据源，只在 UI 任务访问；模式数组按 app_player_mode_t 索引。 */
 extern uint8_t g_app_player_mode_selected[APP_PLAYER_MODE_COUNT];

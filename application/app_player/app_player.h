@@ -3,8 +3,7 @@
 
 #include <stdint.h>
 
-#include "audio_dev.h"
-#include "audio_codec.h"
+#include "audio_svc.h"
 
 #define APP_PLAYER_NAME_LEN  128u  /**< 播放文件名缓冲大小 */
 #define APP_PLAYER_LYRIC_OFFSET_MAX_MS 2000 /**< 用户歌词偏移上限（ms） */
@@ -64,12 +63,16 @@ typedef struct {
     uint8_t favorites;                     /**< 非零表示后续选曲限定收藏列表 */
     int16_t lyric_offset_ms;               /**< 用户歌词偏移（ms，正=提前） */
     int error;                            /**< 播放错误码 */
+    audio_failure_stage_t error_stage;     /**< 播放失败阶段 */
+    uint8_t card_removed;                 /**< 播放期间检测到拔卡 */
 } app_player_snapshot_t;
 
 typedef struct {
     uint32_t sequence;             /**< 最终失败序号，区分重复的同一错误码 */
     int error;                     /**< 最终播放错误 */
     audio_reject_info_t rejection; /**< 格式拒绝详情 */
+    audio_failure_stage_t stage;   /**< 播放失败阶段 */
+    uint8_t card_removed;          /**< 播放期间检测到拔卡 */
 } app_player_failure_t;
 
 /**
@@ -120,6 +123,9 @@ int app_player_get_stereo_strength(uint8_t *strength, uint8_t *pending, int *res
  * @retval  ERR_OK 成功；ERR_PARAM 输出参数为空；ERR_BUSY 卷状态正在变化
  */
 int app_player_get_media(app_player_media_t *media);
+
+/** @brief 停止使用已不可访问的介质，并记录是否检测到拔卡。 */
+void app_player_media_lost(app_player_media_t media);
 
 /**
  * @brief   播放指定文件；同曲不重播，其他曲目在旧会话释放后切换

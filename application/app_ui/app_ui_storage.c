@@ -9,6 +9,7 @@
 #include "app_usb.h"
 #include "app_settings_usb.h"
 #include "app_ui_menu.h"
+#include "app_ui_screen.h"
 #if APP_UI_EN && APP_PLAYER_EN
 #include "app_ui_player.h"
 #endif
@@ -44,6 +45,7 @@ char g_app_storage_sd_free[16]    = "--";
 char g_app_storage_flash_size[16] = "--";
 
 static uint32_t s_tick_ms;     /**< 上次刷新时刻 */
+static int s_sd_capacity_result = ERR_NOT_READY;
 #if APP_FLASH0_DEV_EN
 static uint8_t  s_flash_ready; /**< 闪存信息已填充标志 */
 #endif
@@ -180,46 +182,93 @@ static void fmt_size_kb(uint32_t kb, char *buf, uint32_t size)
     }
 }
 
-/* 刷新 SD 状态/容量（只读查询：在位检测 + 卷挂载状态，容量仅在已挂载时读取） */
+static char *storage_sd_reason(fs_vol_mount_state_t state, int error)
+{
+    uint8_t chinese = wegui.setting.language == zh_CN;
+    switch (state) {
+    case FS_VOL_ABSENT: return chinese ? "请插入SD卡" : "Insert SD card";
+    case FS_VOL_DETECTING: return chinese ? "正在识别SD卡" : "Detecting SD card";
+    case FS_VOL_SUSPENDED: return chinese ? "请安全弹出SD卡" : "Safely eject SD";
+    case FS_VOL_INIT_FAILED:
+        return error == ERR_TIMEOUT ? (chinese ? "SD卡初始化超时" : "SD init timed out") :
+                                     (chinese ? "SD卡初始化失败" : "SD init failed");
+    case FS_VOL_MOUNT_FAILED:
+        if (error == ERR_FS_CORRUPT)
+            return chinese ? "文件系统无法识别" : "Unknown filesystem";
+        return error == ERR_TIMEOUT ? (chinese ? "SD卡挂载超时" : "SD mount timed out") :
+                                     (chinese ? "SD卡挂载失败" : "SD mount failed");
+    default: return chinese ? "SD卡状态已变化" : "SD card changed";
+    }
+}
+
+char *app_storage_sd_unavailable_text(uint8_t with_heading)
+{
+    fs_vol_mount_state_t state;
+    int error;
+    uint8_t chinese = wegui.setting.language == zh_CN;
+    int rc = fs_vol_svc_get_mount_state(APP_SD0_DRIVE, &state, &error);
+
+    if (rc == ERR_OK) {
+        char *reason = storage_sd_reason(state, error);
+        if (!with_heading || (state != FS_VOL_INIT_FAILED && state != FS_VOL_MOUNT_FAILED))
+            return reason;
+        return app_ui_screen_message_text(chinese ? "SD卡无法使用\n%s" : "SD unavailable\n%s", reason);
+    }
+    if (rc == ERR_BUSY) {
+        sd_dev_t *sd = sd_dev_registry_get(APP_SD0_DEV_NAME);
+        if (sd) return storage_sd_reason(sd_dev_is_available(sd) == ERR_OK ?
+                                        FS_VOL_DETECTING : FS_VOL_ABSENT, ERR_OK);
+    }
+    return chinese ? "SD卡未就绪" : "SD not ready";
+}
+
+/* 容量仅在已挂载时读取。 */
 static void storage_refresh_sd(void)
 {
-    sd_dev_t *sd;
-    fs_vol_t *vol;
-    uint8_t   mounted = 0;
-    uint32_t  total_kb = 0;
-    uint32_t  free_kb  = 0;
+    fs_vol_mount_state_t state;
+    int error;
+    int rc = fs_vol_svc_get_mount_state(APP_SD0_DRIVE, &state, &error);
+    const char *status;
+    uint32_t total_kb, free_kb;
     uint8_t chinese = wegui.setting.language == zh_CN;
+
+    s_sd_capacity_result = ERR_NOT_READY;
+    snprintf(g_app_storage_sd_total, sizeof(g_app_storage_sd_total), "--");
+    snprintf(g_app_storage_sd_free, sizeof(g_app_storage_sd_free), "--");
 #if APP_USB_MSC_EN
     if (g_app_storage_usb_on) {
         const char *text = usb_msc_svc_is_ejected() ?
             (chinese ? "已弹出" : "Ejected") : (chinese ? "读卡器" : "USB mode");
         snprintf(g_app_storage_sd_stat, sizeof(g_app_storage_sd_stat), "%s", text);
-        snprintf(g_app_storage_sd_total, sizeof(g_app_storage_sd_total), "--");
-        snprintf(g_app_storage_sd_free, sizeof(g_app_storage_sd_free), "--");
+        s_sd_capacity_result = ERR_LOCKED;
         return;
     }
 #endif
 
-    sd = sd_dev_registry_get(APP_SD0_DEV_NAME);
-
-    if (sd == NULL) {
+    if (rc != ERR_OK) {
         snprintf(g_app_storage_sd_stat, sizeof(g_app_storage_sd_stat), "%s", chinese ? "未就绪" : "Not ready");
-    } else if (sd_dev_is_available(sd) != ERR_OK) {
-        snprintf(g_app_storage_sd_stat, sizeof(g_app_storage_sd_stat), "%s", chinese ? "未插入" : "No card");
-    } else if (fs_vol_svc_status(APP_SD0_DRIVE) != ERR_OK) {
-        snprintf(g_app_storage_sd_stat, sizeof(g_app_storage_sd_stat), "%s", chinese ? "已插入" : "Inserted");
-    } else {
-        snprintf(g_app_storage_sd_stat, sizeof(g_app_storage_sd_stat), "%s", chinese ? "已挂载" : "Mounted");
-        mounted = 1;
+        return;
     }
+    switch (state) {
+    case FS_VOL_ABSENT: status = chinese ? "未插入" : "No card"; break;
+    case FS_VOL_DETECTING: status = chinese ? "识别中" : "Detecting"; break;
+    case FS_VOL_MOUNTED: status = chinese ? "已挂载" : "Mounted"; break;
+    case FS_VOL_SUSPENDED: status = chinese ? "读卡器" : "USB mode"; break;
+    case FS_VOL_INIT_FAILED: status = chinese ? "初始化失败" : "Init failed"; break;
+    default: status = error == ERR_FS_CORRUPT ? (chinese ? "格式不识别" : "Unknown format") :
+                                               (chinese ? "挂载失败" : "Mount failed"); break;
+    }
+    snprintf(g_app_storage_sd_stat, sizeof(g_app_storage_sd_stat), "%s", status);
+    if (state != FS_VOL_MOUNTED) return;
 
-    vol = mounted ? fs_svc_vol_find(APP_SD0_DRIVE) : NULL;
-    if ((vol != NULL) && (fs_svc_disk_free(vol, &total_kb, &free_kb) == ERR_OK)) {
+    fs_vol_t *vol = fs_svc_vol_find(APP_SD0_DRIVE);
+    s_sd_capacity_result = vol ? fs_svc_disk_free(vol, &total_kb, &free_kb) : ERR_NOT_READY;
+    if (s_sd_capacity_result == ERR_OK) {
         fmt_size_kb(total_kb, g_app_storage_sd_total, sizeof(g_app_storage_sd_total));
         fmt_size_kb(free_kb, g_app_storage_sd_free, sizeof(g_app_storage_sd_free));
     } else {
-        snprintf(g_app_storage_sd_total, sizeof(g_app_storage_sd_total), "--");
-        snprintf(g_app_storage_sd_free, sizeof(g_app_storage_sd_free), "--");
+        snprintf(g_app_storage_sd_total, sizeof(g_app_storage_sd_total), "%s", chinese ? "读取失败" : "Read failed");
+        snprintf(g_app_storage_sd_free, sizeof(g_app_storage_sd_free), "%s", g_app_storage_sd_total);
     }
 }
 
@@ -285,11 +334,7 @@ void app_storage_browse_loop(void)
             }
             return;
         }
-        uint8_t present, ready;
-        if (fs_vol_svc_get_state(APP_SD0_DRIVE, &present, &ready) == ERR_OK && !present)
-            tip = chinese ? "请插入SD卡" : "Insert SD card";
-        else
-            tip = chinese ? "SD卡未就绪" : "SD not ready";
+        tip = app_storage_sd_unavailable_text(1u);
     }
 
     (void)wegui_mlist_Back_menu();
@@ -347,11 +392,24 @@ void app_storage_loop(void)
 /* 一个弹窗同时显示总容量与剩余容量；缓冲在提示关闭前保持有效。 */
 void app_storage_show_capacity(void)
 {
-    static char capacity[64];
+    uint8_t chinese = wegui.setting.language == zh_CN;
+    char *capacity;
+    const char *reason;
 
     app_storage_begin();
-    snprintf(capacity, sizeof(capacity), wegui.setting.language == zh_CN ?
-             "总容量:%s\n剩余容量:%s" : "Total:%s\nFree:%s",
-             g_app_storage_sd_total, g_app_storage_sd_free);
+    if (s_sd_capacity_result == ERR_OK) {
+        capacity = app_ui_screen_message_text(chinese ? "总容量:%s\n剩余容量:%s" : "Total:%s\nFree:%s",
+                                              g_app_storage_sd_total, g_app_storage_sd_free);
+    } else {
+        switch (s_sd_capacity_result) {
+        case ERR_IO: reason = chinese ? "SD卡读取异常" : "SD read error"; break;
+        case ERR_TIMEOUT: reason = chinese ? "SD卡读取超时" : "SD read timed out"; break;
+        case ERR_NOT_READY: reason = app_storage_sd_unavailable_text(0u); break;
+        case ERR_LOCKED: reason = chinese ? "读卡器已开启" : "Card reader active"; break;
+        case ERR_FS_CORRUPT: reason = chinese ? "文件系统异常" : "Filesystem error"; break;
+        default: reason = chinese ? "无法查询文件系统" : "Filesystem error"; break;
+        }
+        capacity = app_ui_screen_message_text(chinese ? "容量读取失败\n%s" : "Capacity failed\n%s", reason);
+    }
     wegui_push_message_tip(0, capacity, 3000u);
 }

@@ -45,6 +45,8 @@ typedef struct {
     uint8_t            mount_attempts; /**< 当前热插拔挂载轮次已尝试次数 */
     uint8_t            suspended; /**< 1=已暂停（介质交给 USB 等外部使用者） */
     uint8_t            media_pending; /**< 初次检测或所有权切换后待通知介质状态 */
+    uint8_t            init_failed; /**< 最近一次尝试在设备初始化阶段失败 */
+    int                mount_error; /**< 最近一次挂载尝试的结果 */
 } fs_vol_entry_t;
 
 static fs_vol_entry_t s_vols[FS_VOL_MAX];
@@ -104,11 +106,13 @@ static void vol_try_mount(fs_vol_entry_t *e)
     }
 
     rc = e->vdev->init();
+    e->init_failed = rc != ERR_OK;
     if (rc == ERR_OK) {
         stage = "mount";
         rc = fs_svc_mount_ex(drive, &e->vol);
         if (rc != ERR_OK) e->vdev->deinit();
     }
+    e->mount_error = rc;
     if (rc != ERR_OK) {
         const char *reason = rc == ERR_FS_CORRUPT ? "no valid filesystem" : err_code_name(rc);
 
@@ -289,6 +293,8 @@ int fs_vol_svc_register(const fs_vol_dev_t *vdev)
         e->mount_attempts = 0u;
         e->suspended = 0;
         e->media_pending = 1u;
+        e->init_failed = 0u;
+        e->mount_error = ERR_OK;
     }
 
     if (s_mutex) os_svc_mutex_unlock_recursive(s_mutex);
@@ -397,8 +403,8 @@ int fs_vol_svc_status(const char *drive)
 }
 
 /* 从同一次快照读取物理在位、可访问状态和是否仍会自动挂载。 */
-int fs_vol_svc_get_state_ex(const char *drive, uint8_t *present, uint8_t *ready,
-                           uint8_t *mount_pending)
+static int vol_get_state(const char *drive, uint8_t *present, uint8_t *ready,
+                         uint8_t *mount_pending, fs_vol_mount_state_t *state, int *error)
 {
     fs_vol_entry_t *e;
     int rc = ERR_NOT_FOUND;
@@ -412,14 +418,41 @@ int fs_vol_svc_get_state_ex(const char *drive, uint8_t *present, uint8_t *ready,
         return ERR_BUSY;
     e = vol_find(drive);
     if (e) {
+        uint8_t pending = 0u;
         *present = (e->vdev->is_available() == ERR_OK) ? 1u : 0u;
         *ready = (*present && e->vol && !e->suspended) ? 1u : 0u;
-        if (mount_pending && *present && !e->vol && !e->suspended)
-            *mount_pending = !e->vdev->hotplug || !e->present || !e->mount_attempts || e->retry;
+        if (*present && !e->vol && !e->suspended)
+            pending = !e->vdev->hotplug || !e->present || !e->mount_attempts || e->retry;
+        if (mount_pending) *mount_pending = pending;
+        if (state) {
+            *error = ERR_OK;
+            if (!*present) *state = FS_VOL_ABSENT;
+            else if (*ready) *state = FS_VOL_MOUNTED;
+            else if (e->suspended) *state = FS_VOL_SUSPENDED;
+            else if (pending) *state = FS_VOL_DETECTING;
+            else {
+                *state = e->init_failed ? FS_VOL_INIT_FAILED : FS_VOL_MOUNT_FAILED;
+                *error = e->mount_error;
+            }
+        }
         rc = ERR_OK;
     }
     os_svc_mutex_unlock_recursive(s_mutex);
     return rc;
+}
+
+int fs_vol_svc_get_state_ex(const char *drive, uint8_t *present, uint8_t *ready,
+                           uint8_t *mount_pending)
+{
+    return vol_get_state(drive, present, ready, mount_pending, NULL, NULL);
+}
+
+int fs_vol_svc_get_mount_state(const char *drive, fs_vol_mount_state_t *state, int *error)
+{
+    uint8_t present, ready;
+
+    if (!state || !error) return ERR_PARAM;
+    return vol_get_state(drive, &present, &ready, NULL, state, error);
 }
 
 int fs_vol_svc_get_state(const char *drive, uint8_t *present, uint8_t *ready)

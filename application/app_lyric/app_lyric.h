@@ -25,6 +25,7 @@ typedef struct {
  * @retval  ERR_OK 已预读首句
  * @retval  ERR_AGAIN 已打开，调用 app_lyric_update 继续查找首句
  * @retval  ERR_NOT_FOUND 没有匹配的歌词文件
+ * @retval  ERR_RANGE 未找到歌词，且有候选路径超长
  * @retval  ERR_FRAME 没有有效歌词
  * @retval  ERR_IO 读取失败
  * @retval  其他 ERR_* 参数或文件操作失败
@@ -68,7 +69,7 @@ int app_lyric_resume(void);
  * @retval  ERR_AGAIN 本轮解析预算用尽，保留进度供下次调用
  * @retval  ERR_NOT_READY 歌词流未打开
  * @retval  ERR_FRAME 文件中没有有效歌词
- * @retval  ERR_IO 读取或定位失败
+ * @retval  其他 ERR_* 歌词读取或定位失败
  * @note    position_ms 可先叠加用户偏移，文件 offset 由模块内部处理。
  *          正常前进每次只读取必要的后续行；回退到当前句之前时从文件头重扫。
  *          带时间戳的空行同样参与换句，其文本为空。
@@ -97,7 +98,7 @@ const char *app_lyric_next(void);
  * @retval  ERR_OK 查询成功
  * @retval  ERR_PARAM 输出参数为空
  * @retval  ERR_NOT_READY 文件未打开或尚未到第一句
- * @retval  ERR_IO 歌词读取失败
+ * @retval  其他 ERR_* 歌词读取失败
  * @note    文件 offset 由模块内部叠加；须先以相同位置调用 update。
  */
 int app_lyric_get_timing(uint32_t position_ms, app_lyric_timing_t *timing);

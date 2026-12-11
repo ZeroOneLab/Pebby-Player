@@ -24,9 +24,9 @@ typedef struct {
     uint8_t open;
     uint8_t eof;
     uint8_t first_line;
-    uint8_t io_error;
     uint8_t suspended;
     uint8_t revision_valid;
+    int read_error;
     char path[LYRIC_PATH_BYTES];
     uint32_t file_offset; /**< 文件游标，含缓冲区内尚未解析的字节 */
     uint32_t revision;
@@ -73,7 +73,7 @@ static int lyric_getc(uint32_t *budget)
     if (s_lyric.read_pos >= s_lyric.read_len) {
         rc = fs_svc_read(s_lyric.fd, s_lyric.read_buf, sizeof(s_lyric.read_buf), &got);
         if (rc != ERR_OK) {
-            s_lyric.io_error = 1u;
+            s_lyric.read_error = rc;
             s_lyric.eof = 1u;
             return LYRIC_END_OF_STREAM;
         }
@@ -238,7 +238,7 @@ static void lyric_reset_stream(void)
     s_lyric.line_len = 0u;
     s_lyric.file_offset = 0u;
     s_lyric.eof = 0u;
-    s_lyric.io_error = 0u;
+    s_lyric.read_error = ERR_OK;
     s_lyric.first_line = 1u;
     s_lyric.offset_ms = 0;
     s_lyric.has_next = 0u;
@@ -247,15 +247,19 @@ static void lyric_reset_stream(void)
     s_lyric.next[0] = '\0';
 }
 
-/* 同名优先，其次追加网页工具使用的“-歌词”；过长的候选直接跳过。 */
+/* 同名优先，其次追加网页工具使用的“-歌词”。 */
 static int lyric_try_name(uint32_t stem_len)
 {
     static const char *const suffixes[] = { ".lrc", ".LRC", "-歌词.lrc", "-歌词.LRC" };
     uint32_t i;
     int rc;
+    int missing = ERR_NOT_FOUND;
 
     for (i = 0u; i < sizeof(suffixes) / sizeof(suffixes[0]); i++) {
-        if (stem_len + strlen(suffixes[i]) >= sizeof(s_lyric.path)) continue;
+        if (stem_len + strlen(suffixes[i]) >= sizeof(s_lyric.path)) {
+            missing = ERR_RANGE;
+            continue;
+        }
         strcpy(s_lyric.path + stem_len, suffixes[i]);
         rc = fs_svc_open(s_lyric.path, FS_MODE_READ, &s_lyric.fd);
         if (rc == ERR_OK) {
@@ -264,7 +268,7 @@ static int lyric_try_name(uint32_t stem_len)
         }
         if (rc != ERR_FS_NOENT && rc != ERR_NOT_FOUND) return rc;
     }
-    return ERR_NOT_FOUND;
+    return missing;
 }
 
 /* 只替换歌名与歌手之间的分隔符，保留两者内部的空格和连字符。 */
@@ -275,6 +279,7 @@ static int lyric_try_pair(uint32_t prefix_len, const char *title, uint32_t title
     uint32_t i, separator_len, stem_len;
     char *name = s_lyric.path + prefix_len;
     int rc;
+    int missing = ERR_NOT_FOUND;
 
     while (title_len && *title == ' ') { title++; title_len--; }
     while (title_len && title[title_len - 1u] == ' ') title_len--;
@@ -289,14 +294,18 @@ static int lyric_try_pair(uint32_t prefix_len, const char *title, uint32_t title
     for (i = 0u; i < sizeof(separators) / sizeof(separators[0]); i++) {
         separator_len = (uint32_t)strlen(separators[i]);
         stem_len = prefix_len + title_len + separator_len + artist_len;
-        if (stem_len + sizeof(".lrc") > sizeof(s_lyric.path)) continue;
+        if (stem_len + sizeof(".lrc") > sizeof(s_lyric.path)) {
+            missing = ERR_RANGE;
+            continue;
+        }
         memcpy(name, title, title_len);
         memcpy(name + title_len, separators[i], separator_len);
         memcpy(name + title_len + separator_len, artist, artist_len);
         rc = lyric_try_name(stem_len);
-        if (rc != ERR_NOT_FOUND) return rc;
+        if (rc == ERR_RANGE) missing = ERR_RANGE;
+        else if (rc != ERR_NOT_FOUND) return rc;
     }
-    return ERR_NOT_FOUND;
+    return missing;
 }
 
 /* 替换现有歌词流，并在首轮预算内预读首句。 */
@@ -321,20 +330,22 @@ int app_lyric_open(const char *audio_path, const char *title, const char *artist
     if (stem_len + sizeof(".lrc") > sizeof(s_lyric.path)) return ERR_RANGE;
 
     rc = lyric_try_name(stem_len);
-    if (rc == ERR_NOT_FOUND) {
+    if (rc == ERR_NOT_FOUND || rc == ERR_RANGE) {
         /* 文件名先按最后一个连字符拆分，没有连字符时按最后一个空格。 */
         for (p = name; p < end; p++) if (*p == '-') split = p;
         if (!split) {
             for (p = name; p < end; p++) if (*p == ' ') split = p;
         }
         if (split) {
-            rc = lyric_try_pair(prefix_len, name, (uint32_t)(split - name),
-                                split + 1, (uint32_t)(end - split - 1));
+            int result = lyric_try_pair(prefix_len, name, (uint32_t)(split - name),
+                                       split + 1, (uint32_t)(end - split - 1));
+            if (result != ERR_NOT_FOUND) rc = result;
         }
     }
-    if (rc == ERR_NOT_FOUND && title && artist) {
-        rc = lyric_try_pair(prefix_len, title, (uint32_t)strlen(title),
-                            artist, (uint32_t)strlen(artist));
+    if ((rc == ERR_NOT_FOUND || rc == ERR_RANGE) && title && artist) {
+        int result = lyric_try_pair(prefix_len, title, (uint32_t)strlen(title),
+                                   artist, (uint32_t)strlen(artist));
+        if (result != ERR_NOT_FOUND) rc = result;
     }
     if (rc != ERR_OK) {
         s_lyric.path[0] = '\0';
@@ -344,8 +355,8 @@ int app_lyric_open(const char *audio_path, const char *title, const char *artist
     lyric_reset_stream();
     rc = lyric_read_next(&budget);
     if (rc == ERR_AGAIN) return rc;
-    if (rc == 0) {
-        rc = s_lyric.io_error ? ERR_IO : ERR_FRAME;
+    if (rc == 0 || s_lyric.read_error != ERR_OK) {
+        rc = s_lyric.read_error != ERR_OK ? s_lyric.read_error : ERR_FRAME;
         app_lyric_close();
         return rc;
     }
@@ -392,7 +403,8 @@ int app_lyric_resume(void)
 
     if (!s_lyric.suspended) return ERR_NOT_READY;
     rc = fs_svc_get_revision(s_lyric.path, &revision);
-    if (rc != ERR_OK || revision != s_lyric.revision) return ERR_NOT_READY;
+    if (rc != ERR_OK) return rc;
+    if (revision != s_lyric.revision) return ERR_NOT_READY;
     rc = fs_svc_open(s_lyric.path, FS_MODE_READ, &s_lyric.fd);
     if (rc != ERR_OK) return rc;
     s_lyric.open = 1u;
@@ -414,7 +426,8 @@ int app_lyric_update(uint32_t position_ms, uint8_t *changed)
     effective = (int64_t)position_ms + s_lyric.offset_ms;
     if (effective < 0) effective = 0;
     if (s_lyric.has_current && effective < (int64_t)s_lyric.current_time) {
-        if (fs_svc_seek(s_lyric.fd, 0u) != ERR_OK) return ERR_IO;
+        int rc = fs_svc_seek(s_lyric.fd, 0u);
+        if (rc != ERR_OK) return rc;
         lyric_reset_stream();
         did_change = 1u;
     }
@@ -431,7 +444,7 @@ int app_lyric_update(uint32_t position_ms, uint8_t *changed)
         s_lyric.has_next = 0u;
     }
     if (changed) *changed = did_change;
-    if (s_lyric.io_error) return ERR_IO;
+    if (s_lyric.read_error != ERR_OK) return s_lyric.read_error;
     if (s_lyric.eof && !s_lyric.has_current && !s_lyric.has_next) return ERR_FRAME;
     return ERR_OK;
 }
@@ -455,7 +468,7 @@ int app_lyric_get_timing(uint32_t position_ms, app_lyric_timing_t *timing)
 
     if (!timing) return ERR_PARAM;
     if (!s_lyric.open) return ERR_NOT_READY;
-    if (s_lyric.io_error) return ERR_IO;
+    if (s_lyric.read_error != ERR_OK) return s_lyric.read_error;
     if (!s_lyric.has_current) return ERR_NOT_READY;
     elapsed = (int64_t)position_ms + s_lyric.offset_ms - (int64_t)s_lyric.current_time;
     if (elapsed < 0) elapsed = 0;

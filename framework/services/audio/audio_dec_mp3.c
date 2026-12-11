@@ -556,9 +556,15 @@ int mp3_decode_frame(void *ctx_, audio_read_fn_t read, void *ud,
     }
 }
 
+static uint32_t mp3_frame_bytes(const MP3FrameInfo *info, const uint8_t *header)
+{
+    return (uint32_t)(info->version == MPEG1 ? 144u : 72u) * info->bitrate / info->samprate +
+           ((header[2] >> 1) & 1u);
+}
+
 /* Xing/Info 的可选字段按 flags 顺序排列；缺少有效 TOC 的 VBR 不定位 */
 static int mp3_seek_parse_xing(mp3_ctx_t *ctx, const uint8_t *buf,
-                              uint32_t len, uint32_t off)
+                              uint32_t len, uint32_t off, uint32_t frame_bytes)
 {
     uint32_t flags, bytes, i;
     uint8_t variable = memcmp(buf + off, "Xing", 4) == 0;
@@ -574,8 +580,13 @@ static int mp3_seek_parse_xing(mp3_ctx_t *ctx, const uint8_t *buf,
     if (flags & 2u) {
         if (len - off < 4u) return ERR_NOT_SUPPORT;
         bytes = mp3_be32(buf + off);
-        if (!bytes || bytes > ctx->audio_bytes) return ERR_NOT_SUPPORT;
-        ctx->audio_bytes = bytes;
+        if (!bytes) return ERR_NOT_SUPPORT;
+        if (bytes > ctx->audio_bytes) {
+            /* 末帧不完整时索引仍可用于前面的音频，偏移量受实际长度限制。 */
+            if (bytes - ctx->audio_bytes > frame_bytes) return ERR_NOT_SUPPORT;
+        } else {
+            ctx->audio_bytes = bytes;
+        }
         off += 4u;
     }
     if (flags & 4u) {
@@ -604,8 +615,7 @@ static void mp3_seek_check_bitrate(mp3_ctx_t *ctx, uint8_t *buf,
             bitrate = (uint32_t)fi.bitrate;
         }
         first = 0u;
-        frame = (uint32_t)(fi.version == MPEG1 ? 144u : 72u) * fi.bitrate / fi.samprate;
-        frame += (buf[off + 2u] >> 1) & 1u;
+        frame = mp3_frame_bytes(&fi, buf + off);
         if (frame < 6u) break;
         off += frame;
     }
@@ -648,7 +658,7 @@ static int mp3_seek_build_index(mp3_ctx_t *ctx, audio_read_fn_t read,
     mp3_seek_check_bitrate(ctx, buf, got, off);
     xing = mp3_xing_offset(buf, got, off, fi.version, fi.nChans);
     if (xing < got)
-        return mp3_seek_parse_xing(ctx, buf, got, xing);
+        return mp3_seek_parse_xing(ctx, buf, got, xing, mp3_frame_bytes(&fi, buf + off));
     if (off + 40u <= got && memcmp(buf + off + 36u, "VBRI", 4) == 0)
         return ERR_NOT_SUPPORT;
     return ctx->variable_bitrate ? ERR_NOT_SUPPORT : ERR_OK;

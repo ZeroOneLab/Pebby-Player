@@ -162,9 +162,12 @@ int wav_extract_info(audio_read_fn_t read, audio_seek_fn_t seek,
         info->rejection.value = fmt.channels;
         return ERR_NOT_SUPPORT;
     }
-    if (fmt.format != 1u) return ERR_NOT_SUPPORT;       /* 仅 PCM */
+    if (fmt.format != 1u) {
+        info->rejection.reason = AUDIO_REJECT_WAV_ENCODING;
+        return ERR_NOT_SUPPORT;
+    }
     if (fmt.bits != 16u) {
-        info->rejection.reason = AUDIO_REJECT_BITS;
+        info->rejection.reason = AUDIO_REJECT_WAV_BITS;
         info->rejection.value = fmt.bits;
         return ERR_NOT_SUPPORT;
     }

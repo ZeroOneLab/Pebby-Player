@@ -82,6 +82,9 @@ void app_storage_loop(void);
  */
 void app_storage_begin(void);
 
+/** @brief 本地不能访问 SD 卡时可显示的原因；独立提示可加失败标题。 */
+char *app_storage_sd_unavailable_text(uint8_t with_heading);
+
 #if WEGUI_FB_EN
 /* SD 卡只读浏览，共用文件浏览器的目录窗口。 */
 void app_storage_browse_loop(void);
