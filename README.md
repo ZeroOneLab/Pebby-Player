@@ -379,7 +379,14 @@ Pebby-Player 是一台用实体按键操作的便携音乐播放器。把 MP3、
 
 ## 快速开始
 
-支持 FAT32 格式、容量 32 GB 及以内的 TF 卡（microSD）。
+播放器支持 FAT32 和 exFAT 格式的 TF 卡（microSD）。日常读卡看 App 版本，开机从卡上升级看 Bootloader 版本。两者可以分别更新。
+
+| 用途 | 仅支持 FAT32 的正式版本 | 同时支持 FAT32 和 exFAT 的正式版本 |
+| --- | --- | --- |
+| 播放歌曲、读取电子书和中文字库 | App v1.5.0 之前 | App v1.5.0 及以后 |
+| 开机读取 `UPDATE.BIN` 升级 App | Bootloader v1.1 之前 | Bootloader v1.1 及以后 |
+
+例如，App 已升级到 v1.5.0，Bootloader 仍低于 v1.1，使用 128 GB exFAT 卡可以正常听歌，但从 SD 卡升级仍需 FAT32 卡。两者都支持 exFAT 后，原有 32 GB FAT32 卡和 128 GB exFAT 卡均可直接使用。建议采用 MBR 单分区，播放器读取的单个文件需小于 4 GiB。
 
 1. 将仓库中的 [PEBBY_SYSTEM 文件夹](https://github.com/ZeroOneLab/Pebby-Player/tree/main/docs/SD%E5%8D%A1%E6%A0%B9%E7%9B%AE%E5%BD%95%E6%96%87%E4%BB%B6/PEBBY_SYSTEM)复制到卡的根目录，以加载中文字库。
 2. 将歌曲和 TXT 文件放入 SD 卡。配套歌词文件与歌曲放在同一目录。
@@ -390,6 +397,8 @@ Pebby-Player 是一台用实体按键操作的便携音乐播放器。把 MP3、
 
 ### SD 卡升级
 
+**首次为旧设备启用 exFAT 升级**时，请取出 SD 卡，用 ST-Link 选择 **Erase Sectors**，先烧录 Bootloader v1.1 或更高版本的 `bootloader.hex`，再烧录配套的 `Project.hex`。SD 卡升级只写入 App，无法更新 Bootloader 本身。
+
 已安装 Bootloader 的设备可将新版 `UPDATE.BIN` 放到 SD 卡根目录，再从主菜单选择「重启 → 确认重启」或重新上电。OLED 会显示升级进度，等待升级完成并进入时钟首页即可。 [固件发布页](https://github.com/ZeroOneLab/Pebby-Player/releases)
 
 <p>
@@ -397,7 +406,9 @@ Pebby-Player 是一台用实体按键操作的便携音乐播放器。把 MP3、
   确认重启、升级成功并返回时钟首页
 </p>
 
-需要覆盖同版本时，可按住中键开机进入强制升级。空白板可参照[复刻步骤](#复刻步骤)，先烧录 Bootloader，再用 SD 卡安装 App。
+Bootloader v1.1 起，**ST-Link 直烧后的第一次开机也会比较版本**。当前 App 有效且版本已知时，只自动安装更高版本，同版和旧版都会跳过。旧直烧 App 若缺少版本信息，会照常启动并跳过自动升级。需要覆盖同版或降级时，请确认卡中是目标固件，再按住中键开机强制升级。升级期间请保持供电，勿拔卡。
+
+空白板或 App 无效时，Bootloader 会等待可用的升级包。安装步骤见[复刻步骤](#复刻步骤)。
 
 ## 硬件设计
 
@@ -516,13 +527,15 @@ v1.0 原理图标示每声道使用两颗 47 µF 电容并联耦合，并串入 
 
 固件基于 **FreeRTOS**，源码按应用、服务和驱动分层。界面刷新与音频解码由不同任务处理，事件通过队列分发，文件访问由互斥锁协调。
 
-使用 **Keil µVision 5 + Arm Compiler 5（AC5）**，安装 STM32F4 器件支持，并用 ST-Link 通过 SWD 烧录。
+使用 **Keil µVision 5 + Arm Compiler 5（AC5）**，安装 STM32F4 器件支持，并用 ST-Link 通过 SWD 烧录。两个工程均指定 **5.06 update 7（build 960）**。如果提示编译器缺失，请在 `Options for Target → Target → ARM Compiler` 中检查 AC5。使用 AC6 构建会触发源码中的编译器检查。
 
 1. 分别打开 [Bootloader 工程](https://github.com/ZeroOneLab/Pebby-Player/blob/main/bootloader/MDK-ARM/bootloader.uvprojx) 和 [App 工程](https://github.com/ZeroOneLab/Pebby-Player/blob/main/board/MDK-ARM/Project.uvprojx)，执行 **Rebuild**。
 2. 在两个工程的 Flash Download 设置中选择 **Erase Sectors**。
 3. **先烧录 Bootloader，再烧录 App**，然后重启设备。
 
-制作 SD 卡升级包前，先更新 `application/app_config.h` 中的 `APP_FIRMWARE_VERSION` 并重新编译 App。打包脚本会读取该字段写入升级包头，再将 `build/app/output/Project.bin` 打包为 `tools/UPDATE.BIN`。 [升级包打包脚本](https://github.com/ZeroOneLab/Pebby-Player/blob/main/tools/package_sd_update.ps1) · [Bootloader 文档](https://github.com/ZeroOneLab/Pebby-Player/blob/main/bootloader/README.md)
+发布 App 时，在 [app_config.h](application/app_config.h) 更新 `APP_FIRMWARE_VERSION` 并重新编译。Bootloader 的版本由 [bootloader.h](bootloader/Core/Inc/bootloader.h) 中的 `BOOT_FIRMWARE_VERSION` 单独维护。AC5 在链接时把直烧版本标记放入 App 镜像，无需额外配置 Keil 的编译前后命令。
+
+运行[打包脚本](tools/package_sd_update.ps1)会核对 `PBV1` 的位置和版本、显示 App 剩余 Flash，并将 `build/app/output/Project.bin` 打包为 `tools/UPDATE.BIN`。检查失败时脚本不会覆盖已有的升级包，请确认打包成功再拷卡。旧固件打包和工程核对步骤见 [Bootloader 文档](bootloader/README.md)。
 
 ## 许可证
 
@@ -569,7 +582,7 @@ PCB 打样下单前，请先核对成品板厚。 [板厚与外壳适配要求](
 ### 烧录 Bootloader，再用 SD 卡装 App
 
 1. 下载对应硬件版本的 Release 附件。解压 SWD 烧录包，通过 ST-Link 烧入其中的 `bootloader.hex`。
-2. 准备一张 FAT32 格式、容量 32 GB 及以内的 TF 卡，把 Release 里的 **`UPDATE.BIN`** 和 SD 卡资源包里解压出的 **`PEBBY_SYSTEM` 文件夹**放到卡的根目录。中文字库的完整路径应为 `PEBBY_SYSTEM/FONT/FONT12.BIN`。
+2. 准备一张 FAT32 或 exFAT 格式的 TF 卡（Bootloader v1.1 之前请用 FAT32），把 Release 里的 **`UPDATE.BIN`** 和 SD 卡资源包里解压出的 **`PEBBY_SYSTEM` 文件夹**放到卡的根目录。中文字库的完整路径应为 `PEBBY_SYSTEM/FONT/FONT12.BIN`。
 3. 插卡并开机，等待 Bootloader 完成写入和校验。设备回到时钟首页后，就可以从菜单进入音乐播放。 [GitHub 固件下载](https://github.com/ZeroOneLab/Pebby-Player/releases)
 
 #### 用 STM32CubeProgrammer 直接烧录 HEX

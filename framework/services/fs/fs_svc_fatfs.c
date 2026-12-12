@@ -162,6 +162,18 @@ static BYTE mode_to_fatfs(uint8_t mode)
     return fmode;
 }
 
+/* exFAT 的文件长度为 64 位。所有持久和临时句柄都要在交给 32 位接口前检查。 */
+static int open_file(FIL *file, const char *path, BYTE mode)
+{
+    FRESULT fr = f_open(file, path, mode);
+    if (fr != FR_OK) return fr_to_err(fr);
+    if (f_size(file) > UINT32_MAX) {
+        f_close(file);
+        return ERR_RANGE;
+    }
+    return ERR_OK;
+}
+
 /* ================================================================
  *  卷生命周期
  * ================================================================ */
@@ -339,8 +351,7 @@ int fs_svc_open(const char *path, uint8_t mode, uint8_t *fd_out)
 {
     fs_vol_t *vol;
     int fd_idx;
-    BYTE fmode;
-    FRESULT fr;
+    int rc;
 
     if (!path || !fd_out) {
         return ERR_PARAM;
@@ -361,15 +372,14 @@ int fs_svc_open(const char *path, uint8_t mode, uint8_t *fd_out)
         return ERR_FULL;
     }
 
-    fmode = mode_to_fatfs(mode);
-    fr = f_open(&s_fds[fd_idx].fil, path, fmode);
-    if (fr != FR_OK) {
+    rc = open_file(&s_fds[fd_idx].fil, path, mode_to_fatfs(mode));
+    if (rc != ERR_OK) {
         s_fds[fd_idx].used = 0;
-        if (fr != FR_NO_FILE) {
-            LOG_E("fs_svc_open: %s failed (%d)", path, (int)fr);
+        if (rc != ERR_NOT_FOUND) {
+            LOG_E("fs_svc_open: %s failed (%d)", path, rc);
         }
         os_svc_mutex_unlock(s_file_mutex);
-        return fr_to_err(fr);
+        return rc;
     }
 
     if (mode & (FS_MODE_CREATE | FS_MODE_APPEND)) ++s_revision;
@@ -446,8 +456,8 @@ int fs_svc_read_spans(const char *path, uint32_t revision,
     if (!vol || !vol->mounted || revision != s_revision) {
         rc = ERR_NOT_READY;
     } else {
-        fr = f_open(file, path, FA_READ);
-        if (fr == FR_OK) {
+        rc = open_file(file, path, FA_READ);
+        if (rc == ERR_OK) {
             if (size) *size = (uint32_t)f_size(file);
             for (i = 0; i < count; i++) {
                 if (spans[i].offset + spans[i].size > f_size(file)) {
@@ -462,8 +472,8 @@ int fs_svc_read_spans(const char *path, uint32_t revision,
             }
             close_fr = f_close(file);
             if (fr == FR_OK) fr = close_fr;
+            rc = fr_to_err(fr);
         }
-        rc = fr_to_err(fr);
     }
     os_svc_mutex_unlock(s_file_mutex);
     os_svc_free(file);
@@ -527,8 +537,8 @@ static int fs_access_at(const char *path, uint32_t generation, uint32_t offset,
     if (!vol || !vol->mounted || vol->generation != generation) {
         rc = ERR_NOT_READY;
     } else {
-        fr = f_open(file, path, writing ? (FA_WRITE | FA_OPEN_ALWAYS) : FA_READ);
-        if (fr == FR_OK) {
+        rc = open_file(file, path, writing ? (FA_WRITE | FA_OPEN_ALWAYS) : FA_READ);
+        if (rc == ERR_OK) {
             if (writing) ++s_revision;
             if (offset > f_size(file)) {
                 fr = writing ? FR_INVALID_PARAMETER : FR_OK;
@@ -544,8 +554,8 @@ static int fs_access_at(const char *path, uint32_t generation, uint32_t offset,
             }
             close_fr = f_close(file);
             if (fr == FR_OK) fr = close_fr;
+            rc = fr_to_err(fr);
         }
-        rc = fr_to_err(fr);
         if (rc == ERR_OK && writing && done != size) rc = ERR_FS_FULL;
         if (rc == ERR_OK && actual) *actual = done;
     }
@@ -587,6 +597,11 @@ int fs_svc_write(uint8_t fd, const void *buf, uint32_t size, uint32_t *bw)
         return ERR_PARAM;
     }
 
+    if (f_tell(fil) > UINT32_MAX - size) {
+        if (bw) *bw = 0u;
+        os_svc_mutex_unlock(s_file_mutex);
+        return ERR_RANGE;
+    }
     fr = f_write(fil, buf, (UINT)size, &actual);
     if (actual) ++s_revision;
     if (bw) {
@@ -786,11 +801,12 @@ int fs_svc_stat_stamp(const char *path, uint32_t *size_out, uint32_t *stamp_out)
     if (os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
     vol = vol_from_path(path);
     fr = vol && vol->mounted ? f_stat(path, &info) : FR_NOT_READY;
+    os_svc_mutex_unlock(s_file_mutex);
     if (fr == FR_OK) {
+        if (info.fsize > UINT32_MAX) return ERR_RANGE;
         *size_out = (uint32_t)info.fsize;
         if (stamp_out) *stamp_out = (uint32_t)info.fdate << 16 | info.ftime;
     }
-    os_svc_mutex_unlock(s_file_mutex);
     return fr_to_err(fr);
 }
 

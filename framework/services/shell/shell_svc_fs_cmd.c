@@ -56,13 +56,13 @@ static int cmd_ls(int argc, char *argv[])
 
         int is_dir = fs_svc_is_dir(name);
         uint32_t fsize = 0;
-        if (!is_dir) {
-            fs_svc_stat(name, &fsize);
-        }
+        int size_rc = is_dir ? ERR_OK : fs_svc_stat(name, &fsize);
 
         /* 格式化大小：固定列宽（类型 + 数字 + 单位），文件名放最后无需对齐 */
         char size_str[12];
-        if (fsize < 1024) {
+        if (size_rc == ERR_RANGE) {
+            snprintf(size_str, sizeof(size_str), ">=4 GiB");
+        } else if (fsize < 1024) {
             snprintf(size_str, sizeof(size_str), "%5lu B", (unsigned long)fsize);
         } else if (fsize < 1024 * 1024) {
             snprintf(size_str, sizeof(size_str), "%5lu KB", (unsigned long)(fsize / 1024));

@@ -474,6 +474,7 @@ static void tetris_box(int x0, int y0, int x1, int y1)
 static uint8_t tetris_glyph(int x, int y, uint16_t code, uint8_t draw)
 {
     const uint8_t *bits = NULL;
+    uint8_t scratch[LCD_GLYPH_12X12_BYTES];
     uint8_t width, height, spacing;
 
     if (code >= 32u && code < 127u) {
@@ -487,7 +488,7 @@ static uint8_t tetris_glyph(int x, int y, uint16_t code, uint8_t draw)
         width = lcd_driver.fonts_UTF8->width;
         height = lcd_driver.fonts_UTF8->high;
         spacing = lcd_driver.fonts_UTF8->scape;
-        bits = lcd_get_builtin_glyph(code);
+        bits = lcd_get_builtin_glyph(code, scratch);
     }
     if (draw && bits) {
         for (uint8_t row = 0u; row < height; row++) {

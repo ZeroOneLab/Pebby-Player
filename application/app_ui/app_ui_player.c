@@ -922,6 +922,7 @@ static const char *player_error_reason(const app_player_failure_t *failure, char
 #endif
         return chinese ? "文件占用中" : "File in use";
     case ERR_RANGE:
+        if (stage == AUDIO_FAILURE_OPEN) return chinese ? "文件过大" : "File too large";
         if (stage == AUDIO_FAILURE_NONE) return chinese ? "文件路径过长" : "Path too long";
         break;
     case ERR_NOT_READY: {

@@ -1,12 +1,18 @@
 # Generate UPDATE.BIN = 16-byte header + input .bin
 # Default input: App binary at the output path configured in Keil
 # Default output: UPDATE.BIN in the directory containing this script
+# LegacyVersion is only for an explicitly selected, untagged pre-1.5.0 App.
 param(
     [string]$InputPath,
-    [string]$OutputPath
+    [string]$OutputPath,
+    [string]$LegacyVersion
 )
 
 $ErrorActionPreference = 'Stop'
+$legacy = $PSBoundParameters.ContainsKey('LegacyVersion')
+if ($legacy -and [string]::IsNullOrWhiteSpace($InputPath)) {
+    throw 'LegacyVersion requires an explicit InputPath to an untagged legacy App.'
+}
 $root = $PSScriptRoot
 while ($root) {
     $appConfig = Join-Path $root 'application\app_config.h'
@@ -33,15 +39,24 @@ if (-not $OutputPath) {
     $OutputPath = Join-Path $PSScriptRoot 'UPDATE.BIN'
 }
 
-$text = Get-Content -LiteralPath $appConfig -Raw -Encoding UTF8
-$m = [regex]::Match($text, '#define\s+APP_FIRMWARE_VERSION\s+"(\d+)\.(\d+)\.(\d+)"')
-if (-not $m.Success) { throw 'APP_FIRMWARE_VERSION not found in app_config.h' }
-
-$major = [int]$m.Groups[1].Value
-$minor = [int]$m.Groups[2].Value
-$patch = [int]$m.Groups[3].Value
+if ($legacy) {
+    $versionText = $LegacyVersion
+} else {
+    $text = Get-Content -LiteralPath $appConfig -Raw -Encoding UTF8
+    $m = [regex]::Match($text, '(?m)^\s*#define\s+APP_FIRMWARE_VERSION\s+"([^"]+)"')
+    if (-not $m.Success) { throw 'APP_FIRMWARE_VERSION not found in app_config.h' }
+    $versionText = $m.Groups[1].Value
+}
+if ($versionText -notmatch '\A[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\z') {
+    throw 'Expected a version in major.minor.patch format.'
+}
+$major, $minor, $patch = [int[]]($versionText -split '\.')
 if ($major -gt 255 -or $minor -gt 255 -or $patch -gt 255) {
     throw 'version component must be 0..255'
+}
+$version = [uint32](($major -shl 16) -bor ($minor -shl 8) -bor $patch)
+if ($legacy -and $version -ge 0x010500) {
+    throw 'LegacyVersion must be earlier than 1.5.0. New images require PBV1.'
 }
 
 if (-not (Test-Path -LiteralPath $InputPath -PathType Leaf)) {
@@ -72,6 +87,37 @@ if ($stack -lt $ramStart -or $stack -gt ($ramStart + $ramSize) -or ($stack -band
     throw 'input vector table does not match the App linker region; do not package Boot or an image linked at another address'
 }
 
+# The Bootloader, App and packager share the PBV1 layout. Read only literal
+# decimal/hex constants, never evaluate expressions from the C header.
+$imageHeader = Get-Content -LiteralPath (Join-Path $root 'board\app_image.h') -Raw -Encoding UTF8
+function Read-AppImageConstant([string]$Name) {
+    $pattern = '(?m)^[ \t]*#define[ \t]+' + $Name + '[ \t]+(0x[0-9a-fA-F]+|[0-9]+)[uU]?[ \t]*(?:/\*.*\*/)?[ \t]*\r?$'
+    $match = [regex]::Match($imageHeader, $pattern)
+    if (-not $match.Success) { throw "Missing or invalid $Name in board/app_image.h" }
+    return [uint32]$match.Groups[1].Value
+}
+$tagOffset = Read-AppImageConstant 'APP_IMAGE_VERSION_OFFSET'
+$tagMagic = Read-AppImageConstant 'APP_IMAGE_VERSION_MAGIC'
+$textBytes = Read-AppImageConstant 'APP_IMAGE_VERSION_TEXT_BYTES'
+if ($legacy) {
+    # Reject even a misplaced marker. Legacy mode must not bypass a bad link.
+    $magicText = [Text.Encoding]::ASCII.GetString([BitConverter]::GetBytes($tagMagic))
+    if ([Text.Encoding]::ASCII.GetString($payload).Contains($magicText)) {
+        throw 'PBV1 found. LegacyVersion is only for untagged legacy images.'
+    }
+    Write-Warning "Untagged legacy App. Using explicitly supplied version $versionText."
+} else {
+    if ($payload.Length -lt ($tagOffset + 4 + $textBytes) -or
+        [BitConverter]::ToUInt32($payload, $tagOffset) -ne $tagMagic) {
+        throw ('Missing or misplaced PBV1 at 0x{0:X8}. Check AC5 and the App map, then rebuild.' -f ($appStart + $tagOffset))
+    }
+    $tag = [Text.Encoding]::ASCII.GetString($payload, $tagOffset + 4, $textBytes)
+    $expected = $versionText.PadRight($textBytes, [char]0)
+    if (-not [string]::Equals($tag, $expected, [StringComparison]::Ordinal)) {
+        throw 'App image version differs from APP_FIRMWARE_VERSION. Rebuild the App before packaging.'
+    }
+}
+
 # CRC32 (IEEE 802.3, same as zlib.crc32)
 $table = New-Object 'uint32[]' 256
 for ($i = 0; $i -lt 256; $i++) {
@@ -89,7 +135,6 @@ foreach ($b in $payload) {
 }
 $crc = [uint32]($crc -bxor [uint32]::MaxValue)
 
-$version = [uint32](($major -shl 16) -bor ($minor -shl 8) -bor $patch)
 $header = New-Object byte[] 16
 [Array]::Copy([BitConverter]::GetBytes([uint32]0x57464250), 0, $header, 0, 4)
 [Array]::Copy([BitConverter]::GetBytes($version),           0, $header, 4, 4)
@@ -117,5 +162,6 @@ try {
 Write-Host ("input   : {0}" -f $inputFull)
 Write-Host ("version : {0}.{1}.{2} (0x{3:X6})" -f $major, $minor, $patch, $version)
 Write-Host ("app     : {0} bytes" -f $payload.Length)
+Write-Host ("free    : {0} bytes ({1:F2} KiB) in App flash" -f ($maxSize - $payload.Length), (($maxSize - $payload.Length) / 1KB))
 Write-Host ("crc32   : 0x{0:X8}" -f $crc)
 Write-Host ("output  : {0} ({1} bytes)" -f $outputFull, $out.Length)

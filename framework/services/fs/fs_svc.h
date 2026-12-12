@@ -6,6 +6,7 @@
  *   - 将 FATFS 的 FRESULT 翻译为项目统一 err_code_t
  *   - 文件描述符使用 uint8_t（支持最多 256 个打开文件，实际上限由内部表决定）
  *   - 对外 API 不暴露任何 FATFS 类型
+ *   - 文件大小和偏移按 uint32_t 字节计。打开、查询或写入超出此范围的文件返回 ERR_RANGE。
  *
  * 使用示例：
  *   #include "fs_svc.h"

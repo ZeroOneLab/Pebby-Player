@@ -27,6 +27,7 @@
 #ifndef LOG_SVC_H
 #define LOG_SVC_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 /* ================================================================
@@ -163,25 +164,30 @@ void elog_hexdump(const char *name, uint8_t width, const void *buf, uint16_t siz
 
 /* ---- 项目日志宏 ---- */
 
+/* E/W/I/D 默认只显示级别、标签和时间。省去调用点信息后，
+ * 运行时修改格式也不会显示文件、函数、行号。断言和详细日志保留原信息。 */
+#define LOG_SVC_BRIEF(level, tag, ...) \
+    elog_output((level), (tag), NULL, NULL, 0L, __VA_ARGS__)
+
 /** @brief 断言日志（条件为假时打印并挂起） */
 #define LOG_A(...) \
     elog_output(LOG_LVL_ASSERT, LOG_TAG, __FILE__, __FUNCTION__, __LINE__, __VA_ARGS__)
 
 /** @brief 错误日志 */
 #define LOG_E(...) \
-    elog_output(LOG_LVL_ERROR, LOG_TAG, __FILE__, __FUNCTION__, __LINE__, __VA_ARGS__)
+    LOG_SVC_BRIEF(LOG_LVL_ERROR, LOG_TAG, __VA_ARGS__)
 
 /** @brief 警告日志 */
 #define LOG_W(...) \
-    elog_output(LOG_LVL_WARN, LOG_TAG, __FILE__, __FUNCTION__, __LINE__, __VA_ARGS__)
+    LOG_SVC_BRIEF(LOG_LVL_WARN, LOG_TAG, __VA_ARGS__)
 
 /** @brief 信息日志 */
 #define LOG_I(...) \
-    elog_output(LOG_LVL_INFO, LOG_TAG, __FILE__, __FUNCTION__, __LINE__, __VA_ARGS__)
+    LOG_SVC_BRIEF(LOG_LVL_INFO, LOG_TAG, __VA_ARGS__)
 
 /** @brief 调试日志 */
 #define LOG_D(...) \
-    elog_output(LOG_LVL_DEBUG, LOG_TAG, __FILE__, __FUNCTION__, __LINE__, __VA_ARGS__)
+    LOG_SVC_BRIEF(LOG_LVL_DEBUG, LOG_TAG, __VA_ARGS__)
 
 /** @brief 详细日志 */
 #define LOG_V(...) \
@@ -202,19 +208,19 @@ void elog_hexdump(const char *name, uint8_t width, const void *buf, uint16_t siz
 
 /** @brief 错误日志（显式 TAG） */
 #define LOG_TAG_E(tag, ...) \
-    elog_output(LOG_LVL_ERROR, tag, __FILE__, __FUNCTION__, __LINE__, __VA_ARGS__)
+    LOG_SVC_BRIEF(LOG_LVL_ERROR, tag, __VA_ARGS__)
 
 /** @brief 警告日志（显式 TAG） */
 #define LOG_TAG_W(tag, ...) \
-    elog_output(LOG_LVL_WARN, tag, __FILE__, __FUNCTION__, __LINE__, __VA_ARGS__)
+    LOG_SVC_BRIEF(LOG_LVL_WARN, tag, __VA_ARGS__)
 
 /** @brief 信息日志（显式 TAG） */
 #define LOG_TAG_I(tag, ...) \
-    elog_output(LOG_LVL_INFO, tag, __FILE__, __FUNCTION__, __LINE__, __VA_ARGS__)
+    LOG_SVC_BRIEF(LOG_LVL_INFO, tag, __VA_ARGS__)
 
 /** @brief 调试日志（显式 TAG） */
 #define LOG_TAG_D(tag, ...) \
-    elog_output(LOG_LVL_DEBUG, tag, __FILE__, __FUNCTION__, __LINE__, __VA_ARGS__)
+    LOG_SVC_BRIEF(LOG_LVL_DEBUG, tag, __VA_ARGS__)
 
 /** @brief 详细日志（显式 TAG） */
 #define LOG_TAG_V(tag, ...) \

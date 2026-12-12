@@ -7,6 +7,7 @@
 
 #include <string.h>
 
+#include "app_image.h"
 #include "boot_board.h"
 #include "boot_flash.h"
 #include "boot_oled.h"
@@ -62,6 +63,32 @@ int boot_app_vector_valid(void)
     return 1;
 }
 
+/* 无 trailer 的直烧 App。只解析固定位置的 PBV1 和三个十进制字节。 */
+static int boot_read_image_version(uint32_t *version)
+{
+    const app_image_version_t *tag = (const app_image_version_t *)(uintptr_t)
+        (BOOT_APP_START + APP_IMAGE_VERSION_OFFSET);
+    const char *p = tag->text;
+    uint32_t packed = 0;
+
+    if (tag->magic != APP_IMAGE_VERSION_MAGIC ||
+        tag->text[sizeof(tag->text) - 1u] != '\0') return 0;
+
+    for (unsigned i = 0; i < 3u; ++i) {
+        const char *start = p;
+        uint32_t part = 0;
+        while (*p >= '0' && *p <= '9') {
+            if (p - start >= 3) return 0;
+            part = part * 10u + (uint32_t)(*p++ - '0');
+        }
+        if (p == start || part > 255u || *p != (i == 2u ? '\0' : '.')) return 0;
+        ++p;
+        packed = (packed << 8) | part;
+    }
+    *version = packed;
+    return 1;
+}
+
 int boot_fw_probe_app(boot_app_info_t *info)
 {
     fw_meta_t meta_local;
@@ -77,8 +104,11 @@ int boot_fw_probe_app(boot_app_info_t *info)
 
     info->valid = 1u;
 
-    /* 没有 trailer = 首次从 ST-Link 烧录的旧 App，允许启动并按 0.0.0 处理 */
-    if (meta->magic != FW_MAGIC) return 0;
+    /* 旧直烧镜像没有标记时仍可启动，只允许手动强制升级。 */
+    if (meta->magic != FW_MAGIC) {
+        info->version_known = (uint8_t)boot_read_image_version(&info->version);
+        return 0;
+    }
 
     /* trailer 存在但内容/CRC 不对 = App 已损坏，不能启动 */
     if (meta->size == 0u || meta->size > BOOT_APP_IROM_SIZE) {
@@ -92,8 +122,9 @@ int boot_fw_probe_app(boot_app_info_t *info)
         return 0;
     }
 
-    info->meta_valid = 1u;
-    info->version    = meta->version;
+    info->meta_valid    = 1u;
+    info->version_known = 1u;
+    info->version       = meta->version;
     return 0;
 }
 
@@ -198,7 +229,8 @@ int boot_fw_check_update(const boot_app_info_t *current, int force,
         int open_rc = boot_fw_open_update(&fp, &meta);
         if (open_rc == 0) {
             (void)f_close(&fp);
-            if (force || !current || !current->valid || meta.version > current->version)
+            if (force || !current || !current->valid ||
+                (current->version_known && meta.version > current->version))
                 status = BOOT_UPDATE_READY;
         } else if (open_rc == 1) {
             status = BOOT_UPDATE_NO_FILE;
@@ -254,27 +286,26 @@ int boot_fw_perform_update(const boot_app_info_t *current, const fw_meta_t *file
 
     if (boot_fw_mount() != BOOT_UPDATE_NONE) return -1;
     if (boot_fw_open_update(&fp, &meta) != 0) return -2;
+    /* 扫描完成后介质可能已更换，不能用另一份包绕过版本判断。 */
+    if (memcmp(&meta, file_meta, sizeof(meta)) != 0) {
+        (void)f_close(&fp);
+        return -2;
+    }
 
     boot_oled_versions(current ? current->version : 0u, meta.version);
     boot_oled_stage("CHECKING FILE");
-    /* 先完整校验文件 CRC，再擦 App；文件坏不破坏旧 App */
-    if (boot_fw_verify_file_crc(&fp, &meta) != 0) {
+    /* 在擦除前校验整包并回到正文，写入时沿用同一文件句柄。 */
+    if (boot_fw_verify_file_crc(&fp, &meta) != 0 ||
+        f_lseek(&fp, FW_META_SIZE) != FR_OK || f_tell(&fp) != FW_META_SIZE) {
         (void)f_close(&fp);
         boot_oled_msg("UPDATE FAILED", "BAD FILE");
         return -2;
     }
-    (void)f_close(&fp);
-
     boot_oled_stage("ERASING");
-    boot_puts("[BOOT] erase app...\r\n");
+    boot_puts("[BOOT] v" BOOT_FIRMWARE_VERSION " erase app...\r\n");
     if (boot_flash_erase_app() != 0) {
+        (void)f_close(&fp);
         boot_oled_msg("UPDATE FAILED", "ERASE");
-        return -3;
-    }
-
-    /* 重新打开；boot_fw_open_update 已读过 16B 头，文件指针就在 payload 起点 */
-    if (boot_fw_open_update(&fp, &meta) != 0) {
-        boot_oled_msg("UPDATE FAILED", "READ");
         return -3;
     }
 

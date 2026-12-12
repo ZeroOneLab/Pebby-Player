@@ -9,6 +9,7 @@
 #include <stddef.h>
 
 #include "app_config.h"
+#include "app_image.h"
 #include "common.h"
 #include "error_code.h"
 #include "os_svc.h"
@@ -63,6 +64,15 @@
 #if APP_I2C_EN
 #include "swi2c.h"
 #endif
+
+/* 由链接器直接放入 AXF、HEX 和 BIN，直烧不依赖 SD 升级流程写入的 trailer。 */
+typedef char app_version_must_fit[
+    sizeof(APP_FIRMWARE_VERSION) <= APP_IMAGE_VERSION_TEXT_BYTES ? 1 : -1];
+
+const app_image_version_t g_app_image_version
+    __attribute__((used, at(APP_FLASH_APP_BASE + APP_IMAGE_VERSION_OFFSET))) = {
+        APP_IMAGE_VERSION_MAGIC, APP_FIRMWARE_VERSION
+    };
 
 /* 设备实例与产品绑定 */
 #if APP_KEY_EN

@@ -11,7 +11,10 @@
 #include "boot_board.h"
 #include "fw_meta.h"
 
-/* 升级文件：根目录固定 8.3 名称，不依赖 LFN */
+/* Bootloader 独立版本，不参与 SD 卡 App 升级包的版本比较。 */
+#define BOOT_FIRMWARE_VERSION   "1.1"
+
+/* 升级文件：FAT32 和 exFAT 共用根目录固定文件名 */
 #define BOOT_UPDATE_PATH        "0:/UPDATE.BIN"
 
 /* 升级模式等待 / 强制模式无文件超时 */

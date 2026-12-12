@@ -15,7 +15,8 @@
 /  and optional writing functions as well. */
 
 
-#define FF_FS_MINIMIZE	3
+/* 校验完整文件后用 f_lseek 回到正文。保留只读目录接口，未用代码由链接器移除。 */
+#define FF_FS_MINIMIZE	1
 /* This option defines minimization level to remove some basic API functions.
 /
 /   0: Basic functions are fully enabled.
@@ -113,8 +114,9 @@
 */
 
 
-#define FF_USE_LFN		0
-#define FF_MAX_LFN		0
+/* exFAT 需要 LFN。Boot 单线程，工作区放在 BSS，不占用启动栈。 */
+#define FF_USE_LFN		1
+#define FF_MAX_LFN		255
 /* The FF_USE_LFN switches the support for LFN (long file name).
 /
 /   0: Disable LFN. FF_MAX_LFN has no effect.
@@ -153,7 +155,7 @@
 /  on character encoding. When LFN is not enabled, these options have no effect. */
 
 
-#define FF_FS_RPATH		2
+#define FF_FS_RPATH		0
 /* This option configures support for relative path feature.
 /
 /   0: Disable relative path and remove related API functions.
@@ -243,7 +245,7 @@
 /  buffer in the filesystem object (FATFS) is used for the file data transfer. */
 
 
-#define FF_FS_EXFAT		0
+#define FF_FS_EXFAT		1
 /* This option switches support for exFAT filesystem. (0:Disable or 1:Enable)
 /  To enable exFAT, also LFN needs to be enabled. (FF_USE_LFN >= 1)
 /  Note that enabling exFAT discards ANSI C (C89) compatibility. */

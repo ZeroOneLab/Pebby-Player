@@ -1,1 +1,7 @@
-需要将《PEBBY_SYSTEM》文件夹放在SD卡根目录
+请将整个 PEBBY_SYSTEM 文件夹复制到 SD 卡根目录。
+中文字库的完整路径应为 PEBBY_SYSTEM/FONT/FONT12.BIN。
+已有字库可继续使用。片内字模的压缩不影响 SD 卡上的 FONT12.BIN。
+
+按正式发行版本划分，App v1.5.0 起可读取 FAT32 和 exFAT 卡，此前只支持 FAT32。
+Bootloader v1.1 起可从 FAT32 和 exFAT 卡升级 App，此前升级仍需 FAT32 卡。
+仅在升级 App 时将 UPDATE.BIN 放到卡根目录。升级期间请保持供电，勿拔卡。

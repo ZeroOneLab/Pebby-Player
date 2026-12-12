@@ -127,7 +127,7 @@ static void fb_font_collect(const char *text, uint16_t width)
         }
         x += 12u + lcd_driver.fonts_UTF8->scape;
         if (unicode >= 0xD800u && unicode <= 0xDFFFu) continue;
-        if (!lcd_get_builtin_glyph(unicode) && !fb_font_requested(unicode))
+        if (!lcd_has_builtin_glyph(unicode) && !fb_font_requested(unicode))
             s_requested[s_requested_count++] = unicode;
     }
 }

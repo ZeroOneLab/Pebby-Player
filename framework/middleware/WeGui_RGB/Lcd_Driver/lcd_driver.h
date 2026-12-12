@@ -337,11 +337,13 @@ void lcd_draw_ascii(int16_t x,int16_t y,char chr);
 ----------------------------------------------------------------*/
 void lcd_draw_unicode(int16_t x,int16_t y,unicode_t unicode_id);
 
-/*
- * 返回片内 UTF8 字体中该码点的点阵，未收录时返回 NULL。
- * 仅用于“外置字库缺字时回退片内字库”的判断；绘制仍走 lcd_draw_unicode()。
- */
-const uint8_t *lcd_get_builtin_glyph(uint16_t codepoint);
+/* 只查片内索引，不读取 SD 卡或解包点阵。 */
+uint8_t lcd_has_builtin_glyph(uint16_t codepoint);
+
+/* 返回按 8 行一页排列的点阵，未收录时返回 NULL。压缩的 12×12 字形
+ * 使用调用者的 scratch，其他字形直接返回片内指针。 */
+#define LCD_GLYPH_12X12_BYTES 24u
+const uint8_t *lcd_get_builtin_glyph(uint16_t codepoint, uint8_t scratch[LCD_GLYPH_12X12_BYTES]);
 
 /* Decode one BMP codepoint; out-of-BMP/malformed becomes U+FFFD.
  * A valid four-byte sequence is consumed once; malformed input consumes one byte. */

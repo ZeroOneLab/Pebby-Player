@@ -2011,7 +2011,7 @@ void lcd_draw_int32(int16_t x,int16_t y,int32_t num)
 
 
 
-const uint8_t *lcd_get_builtin_glyph(uint16_t codepoint)
+static const uint8_t *lcd_find_builtin_glyph(uint16_t codepoint)
 {
     static const uint8_t *index_base;
     static uint16_t index_count;
@@ -2038,6 +2038,29 @@ const uint8_t *lcd_get_builtin_glyph(uint16_t codepoint)
         else hi = mid;
     }
     return NULL;
+}
+
+uint8_t lcd_has_builtin_glyph(uint16_t codepoint)
+{
+    return lcd_find_builtin_glyph(codepoint) != NULL;
+}
+
+const uint8_t *lcd_get_builtin_glyph(uint16_t codepoint, uint8_t scratch[LCD_GLYPH_12X12_BYTES])
+{
+    const uint8_t *glyph = lcd_find_builtin_glyph(codepoint);
+    const fonts_utf8_t *font = lcd_driver.fonts_UTF8;
+
+    if (!glyph || font->width != 12u || font->high != 12u ||
+        font->store_par.IN_MCU_INDEX_par.byte_size != 18u) return glyph;
+
+    /* 第一页原样保留，第二页每列只有 4 位，偶数列在低半字节。 */
+    memcpy(scratch, glyph, 12u);
+    for (uint8_t i = 0; i < 6u; i++) {
+        uint8_t pair = glyph[12u + i];
+        scratch[12u + 2u * i] = pair & 0x0Fu;
+        scratch[13u + 2u * i] = pair >> 4;
+    }
+    return scratch;
 }
 
 uint16_t lcd_utf8_decode(const char **text)
@@ -2099,7 +2122,8 @@ void lcd_draw_unicode(int16_t x,int16_t y,unicode_t unicode_id)
 	{
 		case UTF8_IN_MCU_INDEX:
 		{
-			glyph = lcd_get_builtin_glyph(codepoint);
+			uint8_t scratch[LCD_GLYPH_12X12_BYTES];
+			glyph = lcd_get_builtin_glyph(codepoint, scratch);
 			if(glyph)
 			{
 				lcd_draw_bitmap(x,y,lcd_driver.fonts_UTF8->width,lcd_driver.fonts_UTF8->high,glyph);
