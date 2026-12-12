@@ -13,7 +13,7 @@ Pebby-Player 是一台用实体按键操作的便携音乐播放器。把 MP3、
 - **[固件发布（GitHub Releases）](https://github.com/ZeroOneLab/Pebby-Player/releases)**　下载发布版固件及配套文件，包括 `UPDATE.BIN`、SWD 烧录包和 SD 卡资源包。
 - **[B 站演示视频](https://www.bilibili.com/video/BV1cukozQEAB/)**　展示 Pebby-Player 的整机外观和主要功能的实际操作。
 - **[立创开源工程](https://oshwhub.com/wang_2869902214/project_gnmvcrwa)**　查看硬件工程、原理图和物料清单。
-- **[SD 卡资源包与中文字库（百度网盘）](https://pan.baidu.com/s/14Jd7RoKGBvY8IloU4HgeAQ?pwd=1234)**　提取码 `1234`。解压后把 `PEBBY_SYSTEM` 文件夹复制到 SD 卡根目录。
+- **[SD 卡根目录资源包（直接下载 ZIP）](https://github.com/ZeroOneLab/Pebby-Player/releases/download/v1.5.0/Pebby-Player-v1.5.0-SD-Root.zip)**　解压后把整个 `PEBBY_SYSTEM` 文件夹复制到 SD 卡根目录。也可从[百度网盘](https://pan.baidu.com/s/14Jd7RoKGBvY8IloU4HgeAQ?pwd=1234)下载，提取码 `1234`。
 
 欢迎加入 Pebby-Player QQ 群 `1063350748`，分享复刻经验并交流使用问题。需要字库文件可以加群，或联系作者 QQ `2869902214`。
 
@@ -388,7 +388,7 @@ Pebby-Player 是一台用实体按键操作的便携音乐播放器。把 MP3、
 
 例如，App 已升级到 v1.5.0，Bootloader 仍低于 v1.1，使用 128 GB exFAT 卡可以正常听歌，但从 SD 卡升级仍需 FAT32 卡。两者都支持 exFAT 后，原有 32 GB FAT32 卡和 128 GB exFAT 卡均可直接使用。建议采用 MBR 单分区，播放器读取的单个文件需小于 4 GiB。
 
-1. 将仓库中的 [PEBBY_SYSTEM 文件夹](https://github.com/ZeroOneLab/Pebby-Player/tree/main/docs/SD%E5%8D%A1%E6%A0%B9%E7%9B%AE%E5%BD%95%E6%96%87%E4%BB%B6/PEBBY_SYSTEM)复制到卡的根目录，以加载中文字库。
+1. [下载 SD 卡根目录资源包](https://github.com/ZeroOneLab/Pebby-Player/releases/download/v1.5.0/Pebby-Player-v1.5.0-SD-Root.zip)并解压，将整个 [PEBBY_SYSTEM 文件夹](docs/SD卡根目录文件/PEBBY_SYSTEM)复制到卡的根目录。确认字库路径为 `PEBBY_SYSTEM/FONT/FONT12.BIN`。只安装字库无需刷机。
 2. 将歌曲和 TXT 文件放入 SD 卡。配套歌词文件与歌曲放在同一目录。
 
    其他格式的音频请先转换为 MP3、WAV 或 FLAC。采样率或位深超出支持范围时，请先转换为播放器支持的规格。
@@ -435,7 +435,7 @@ Bootloader v1.1 起，**ST-Link 直烧后的第一次开机也会比较版本**�
 
 ### 外壳与装配
 
-合壳后的整机尺寸约为 **51 × 32.5 × 12 mm**（长 × 宽 × 厚 手工测量）。
+合壳后的整机尺寸约为 **51 × 32.5 × 13.5 mm**（长 × 宽 × 厚，手工测量）。
 
 <p>
   <a href="docs/图片/功能演示/实机外观展示.gif"><img src="docs/图片/功能演示/实机外观展示.gif" width="204" alt="把 Pebby-Player 握在手掌里并旋转，依次展示正面、侧边接口和背面"></a><br>
