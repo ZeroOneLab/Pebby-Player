@@ -40,6 +40,15 @@ uint8_t bsp_i2s_play_is_running_at(uint8_t idx, uint32_t freq_hz, uint8_t bits);
 int bsp_i2s_play_begin(uint8_t idx, uint32_t freq_hz, uint8_t bits);
 
 /**
+ * @brief   静音并排空后按原位宽换钟，期间临时用 TIM3_CH2 输出 MCLK。
+ * @retval  ERR_NOT_SUPPORT 目标采样率或临时 MCLK 不可用，原时钟未改动
+ * @retval  ERR_NOT_READY   原 DMA 未运行或已报错
+ * @retval  ERR_BUSY        仍有待播 PCM
+ * @note    仅用于板上 I2S3，调用方串行控制输出。启动错误同 bsp_i2s_play_begin。
+ */
+int bsp_i2s_play_reclock(uint8_t idx, uint32_t freq_hz);
+
+/**
  * @brief   提交一块 PCM 到两块 DMA 输出队列
  * @param   [in] idx: 逻辑通道号
  * @param   [in] pcm: PCM 数据指针

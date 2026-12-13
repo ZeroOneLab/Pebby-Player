@@ -90,12 +90,7 @@ static int read_block(usb_audio_stream_t *stream, uint32_t generation,
 
 static int start_output(usb_audio_stream_t *stream, uint8_t volume)
 {
-    const audio_dev_config_t config = {
-        .sample_rate = USB_AUDIO_SAMPLE_RATE_HZ, .bits = 16u, .channels = 2u
-    };
-    int ret = audio_dev_config(stream->dev, &config);
-
-    if (ret == ERR_OK) ret = audio_dev_set_volume(stream->dev, volume);
+    int ret = audio_dev_set_volume(stream->dev, volume);
     if (ret != ERR_OK) return ret;
     audio_svc_set_usb_output_active(1u);
     audio_svc_apply_output_effects(stream->dev, 1u);
@@ -197,9 +192,21 @@ static void stream_task(void *arg)
     os_svc_task_delete(NULL);
 }
 
+/* 仅在任务尚未创建或已确认退出后释放。 */
+static void release_stream(usb_audio_stream_t *stream)
+{
+    if (stream->stopped) os_svc_semaphore_delete(stream->stopped);
+    if (stream->wake) os_svc_semaphore_delete(stream->wake);
+    os_svc_free(stream);
+}
+
 int usb_audio_svc_start(audio_dev_base_t *dev)
 {
+    const audio_dev_config_t config = {
+        .sample_rate = USB_AUDIO_SAMPLE_RATE_HZ, .bits = 16u, .channels = 2u
+    };
     usb_audio_stream_t *stream;
+    int ret;
 
     if (!dev) return ERR_PARAM;
     if (s_stream) return ERR_BUSY;
@@ -211,12 +218,20 @@ int usb_audio_svc_start(audio_dev_base_t *dev)
     stream->min_read_bytes = UINT32_MAX;
     stream->wake = os_svc_semaphore_create(1u, 0u);
     stream->stopped = os_svc_semaphore_create(1u, 0u);
-    if (!stream->wake || !stream->stopped ||
-        !os_svc_task_create("usb_audio", stream_task, stream,
+    if (!stream->wake || !stream->stopped) {
+        release_stream(stream);
+        return ERR_NO_MEM;
+    }
+
+    /* 已独占设备，枚举前静音换钟。等到攒够 8 ms 再换钟，环形缓冲只剩约 13 ms。 */
+    ret = audio_dev_config(dev, &config);
+    if (ret != ERR_OK) {
+        release_stream(stream);
+        return ret;
+    }
+    if (!os_svc_task_create("usb_audio", stream_task, stream,
                             USB_AUDIO_STACK_WORDS, OS_PRIO_HIGH)) {
-        if (stream->wake) os_svc_semaphore_delete(stream->wake);
-        if (stream->stopped) os_svc_semaphore_delete(stream->stopped);
-        os_svc_free(stream);
+        release_stream(stream);
         return ERR_NO_MEM;
     }
     os_svc_enter_critical();
@@ -241,9 +256,7 @@ int usb_audio_svc_stop(void)
     /* 输出任务只等待 USB 信号或执行带超时的设备操作。 */
     os_svc_semaphore_take(stream->stopped, OS_WAIT_FOREVER);
     ret = stream->stop_result;
-    os_svc_semaphore_delete(stream->stopped);
-    os_svc_semaphore_delete(stream->wake);
-    os_svc_free(stream);
+    release_stream(stream);
     return ret;
 }
 

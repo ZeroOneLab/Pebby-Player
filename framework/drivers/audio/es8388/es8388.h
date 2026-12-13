@@ -19,6 +19,7 @@ typedef struct {
     uint8_t          enabled;      /**< 播放会话已启用，独立于 OUT1 电源状态 */
     uint8_t          volume;       /**< 当前逻辑音量（0~33） */
     uint8_t          power_state;  /**< 编解码器电源状态，切换失败时待恢复 */
+    uint8_t          volume_valid; /**< 两路 OUT1 增益均已确认写入 */
     os_mutex_handle_t power_lock;  /**< 串行化休眠和播放状态切换 */
 } es8388_t;
 
