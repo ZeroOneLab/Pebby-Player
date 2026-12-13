@@ -558,6 +558,8 @@ void app_usb_update(void)
         }
         s_usb_retry_ms = 0u;
         LOG_I("[USB] connected");
+        /* 启动时会重置枚举计时起点，需重新取时以免无符号时间差下溢。 */
+        now = os_svc_get_tick_ms();
     }
 
 #if APP_USB_AUDIO_EN
