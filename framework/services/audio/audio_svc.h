@@ -67,12 +67,12 @@ typedef struct {
 
 /**
  * @brief   初始化音频服务（创建常驻解码任务 + 播放信号量）
- * @param   无
+ * @param   on_idle 可选空闲回调。停止或暂停期间由解码任务周期调用，NULL 禁用。
  * @retval  ERR_OK       成功
  * @retval  ERR_NO_MEM   任务/信号量创建失败
  * @note    应在系统初始化阶段调用一次。
  */
-int audio_svc_init(void);
+int audio_svc_init(void (*on_idle)(void));
 
 /**
  * @brief   反初始化（通知常驻任务退出）

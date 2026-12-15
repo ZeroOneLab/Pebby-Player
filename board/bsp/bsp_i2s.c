@@ -80,6 +80,7 @@ typedef struct {
     uint8_t               run_bits;             /**< 当前位宽             */
     volatile uint8_t      running;              /**< 循环 DMA 正在供数 */
     volatile uint8_t      pcm_halves;           /**< 含待播 PCM 的 DMA 半区位图 */
+    uint8_t               holding_mclk;         /**< 静音空闲时本通道占用 TIM3 */
 } i2s_ch_t;
 
 static i2s_ch_t s_ch[] = {
@@ -147,7 +148,7 @@ static void bsp_i2s_periph_clock_enable(SPI_TypeDef *spi)
     else if (spi == SPI3) __HAL_RCC_SPI3_CLK_ENABLE();
 }
 
-/* 重新配置采样率或整机休眠时关闭 PLLI2S。 */
+/* 换钟、长时间空闲及整机休眠时关闭 PLLI2S。 */
 static int bsp_i2s_pll_disable(void)
 {
     uint32_t start_ms;
@@ -437,6 +438,32 @@ static int bsp_i2s_start_transfer(i2s_ch_t *ch, const i2s_clk_cfg_t *cfg, uint8_
     return ERR_OK;
 }
 
+static void bsp_i2s_release_hold(i2s_ch_t *ch)
+{
+    if (!ch->holding_mclk) return;
+    bsp_i2s_stop_temp_mclk(ch);
+    ch->holding_mclk = 0u;
+}
+
+/* 沿用换钟时的静音时序。TIM3 已被占用时保留原时钟。 */
+int bsp_i2s_play_hold_mclk(uint8_t idx)
+{
+    if (idx != BOARD_I2S_0_IDX) return ERR_NOT_SUPPORT;
+    i2s_ch_t *ch = &s_ch[idx];
+    if (ch->holding_mclk) return ERR_OK;
+    if (!ch->running || ch->queue_error != ERR_OK) return ERR_NOT_READY;
+    if (ch->queue_count || ch->pcm_halves) return ERR_BUSY;
+    if (!(RCC->APB1LPENR & RCC_APB1LPENR_TIM3LPEN)) return ERR_NOT_SUPPORT;
+
+    int ret = bsp_i2s_start_temp_mclk(ch);
+    if (ret != ERR_OK) return ret;
+    ch->holding_mclk = 1u;
+    ret = bsp_i2s_stop_transfer(ch);
+    if (ret == ERR_OK) ret = bsp_i2s_pll_disable();
+    if (ret != ERR_OK) bsp_i2s_release_hold(ch);
+    return ret;
+}
+
 /* 同配置直接复用，避免无谓地停启 MCLK。 */
 int bsp_i2s_play_begin(uint8_t idx, uint32_t freq_hz, uint8_t bits)
 {
@@ -447,7 +474,10 @@ int bsp_i2s_play_begin(uint8_t idx, uint32_t freq_hz, uint8_t bits)
 
     const i2s_clk_cfg_t *cfg = bsp_i2s_find_clock(freq_hz);
     if (!cfg) return ERR_NOT_SUPPORT;
-    return bsp_i2s_start_transfer(ch, cfg, bits);
+    int ret = bsp_i2s_start_transfer(ch, cfg, bits);
+    /* 零帧 DMA 已启动才交还 PC7。启动失败也必须释放 TIM3。 */
+    bsp_i2s_release_hold(ch);
+    return ret;
 }
 
 /* 仅用于已静音、已排空的 I2S3。先确认目标频率可用，再接管引脚。 */
@@ -551,6 +581,7 @@ int bsp_i2s_play_end(uint8_t idx)
     if (idx >= I2S_CH_MAX || s_ch[idx].spi == NULL) return ERR_PARAM;
 
     int rc = bsp_i2s_stop_transfer(&s_ch[idx]);
+    bsp_i2s_release_hold(&s_ch[idx]);
     int pll_rc = bsp_i2s_pll_disable();
     return rc == ERR_OK ? pll_rc : rc;
 }

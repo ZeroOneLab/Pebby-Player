@@ -316,8 +316,10 @@ int bsp_sdio_init(uint8_t idx)
         }
     }
 
-    /* 线宽配置完成后再提速；句柄与寄存器保持一致，避免后续 HAL 重配恢复旧分频。 */
-    ch->sdio->CLKCR = (ch->sdio->CLKCR & ~(uint32_t)SDIO_CLKCR_CLKDIV) | div;
+    /* 识卡和线宽切换后再提速、启用空闲停钟。同步更新 HAL 句柄以保留配置。 */
+    ch->hsd.Init.ClockPowerSave = SDIO_CLOCK_POWER_SAVE_ENABLE;
+    MODIFY_REG(ch->sdio->CLKCR, SDIO_CLKCR_CLKDIV | SDIO_CLKCR_PWRSAV,
+               div | ch->hsd.Init.ClockPowerSave);
     ch->hsd.Init.ClockDiv = div;
 
     LOG_I("[sdio%u] init ok, %lu blocks x %luB (%s), rca=0x%04lx, clock=%lu Hz",

@@ -96,7 +96,8 @@
 /* Hook and callback function related definitions. ****************************/
 /******************************************************************************/
 
-#define configUSE_IDLE_HOOK                   0
+#define configUSE_IDLE_HOOK                   APP_IDLE_LOW_POWER_EN
+#define configINCLUDE_FREERTOS_TASK_C_ADDITIONS_H configUSE_IDLE_HOOK
 #define configUSE_TICK_HOOK                   0
 #define configUSE_MALLOC_FAILED_HOOK          0
 #define configUSE_DAEMON_TASK_STARTUP_HOOK    0

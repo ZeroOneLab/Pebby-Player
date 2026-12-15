@@ -141,6 +141,25 @@ app_player_startup_status_t app_player_startup_status(void)
 }
 #endif
 
+#if APP_PLAYER_EN && APP_UI_EN && APP_POWER_EN && APP_IDLE_LOW_POWER_EN
+/* 解码任务在空闲或暂停且 PCM 已排空后调用。切换时钟时与 USB 启动互斥。 */
+static void app_audio_try_hold_clock(void)
+{
+    app_power_status_t power;
+    if (app_power_get_status(&power) != ERR_OK ||
+        power.supply != APP_POWER_SUPPLY_BATTERY) return;
+#if APP_USB_EN
+    if (app_usb_idle_acquire() != ERR_OK) return;
+#endif
+    int ret = es8388_idle_clock(&s_codec);
+#if APP_USB_EN
+    app_usb_idle_release();
+#endif
+    if (ret != ERR_OK && ret != ERR_BUSY && ret != ERR_NOT_SUPPORT)
+        LOG_W("audio clock hold failed: %d", ret);
+}
+#endif
+
 static int app_audio_init(void)
 {
     int ret = es8388_create(&s_codec, APP_AUDIO0_DEV_NAME,
@@ -339,7 +358,11 @@ static void app_main_task(void *arg)
 #if APP_PLAYER_EN
     {
         int ret = codec_ret;
-        if (ret == ERR_OK) ret = audio_svc_init();
+#if APP_UI_EN && APP_POWER_EN && APP_IDLE_LOW_POWER_EN
+        if (ret == ERR_OK) ret = audio_svc_init(app_audio_try_hold_clock);
+#else
+        if (ret == ERR_OK) ret = audio_svc_init(NULL);
+#endif
         if (ret == ERR_OK) ret = app_player_init(&s_codec.base, APP_SD0_DRIVE);
 #if APP_UI_EN
         if (codec_ret != ERR_OK) s_player_startup_status = APP_PLAYER_STARTUP_AUDIO_FAILED;

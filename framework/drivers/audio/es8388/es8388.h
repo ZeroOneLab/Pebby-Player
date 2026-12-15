@@ -19,9 +19,12 @@ typedef struct {
     uint8_t          enabled;      /**< 播放会话已启用，独立于 OUT1 电源状态 */
     uint8_t          volume;       /**< 当前逻辑音量（0~33） */
     uint8_t          power_state;  /**< 编解码器电源状态，切换失败时待恢复 */
-    uint8_t          volume_valid; /**< 两路 OUT1 增益均已确认写入 */
+    uint8_t          volume_valid; /**< 两声道 OUT1 增益与 DAC 衰减均已写入 */
     os_mutex_handle_t power_lock;  /**< 串行化休眠和播放状态切换 */
 } es8388_t;
+
+/** 仅用于静音空闲。保留模拟通路和 DAC 状态，播放或配置时恢复零帧 DMA。 */
+int es8388_idle_clock(es8388_t *dev);
 
 /** 整机 Stop 前进入待机，唤醒后恢复静音待播。进入待机前须独占空闲设备。 */
 int es8388_set_standby(es8388_t *dev, uint8_t standby);

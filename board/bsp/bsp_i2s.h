@@ -48,6 +48,10 @@ int bsp_i2s_play_begin(uint8_t idx, uint32_t freq_hz, uint8_t bits);
  */
 int bsp_i2s_play_reclock(uint8_t idx, uint32_t freq_hz);
 
+/** 在已静音且排空的 I2S3 上用 TIM3 保持 MCLK，暂停 DMA 和 PLLI2S。
+ *  必须与 begin/end 串行。begin 恢复传输，end 释放临时时钟。 */
+int bsp_i2s_play_hold_mclk(uint8_t idx);
+
 /**
  * @brief   提交一块 PCM 到两块 DMA 输出队列
  * @param   [in] idx: 逻辑通道号

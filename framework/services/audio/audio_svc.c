@@ -18,6 +18,7 @@
 
 #define AUDIO_TASK_STACK_WORDS  576u   /**< 32 位字，覆盖 FLAC 定位时的嵌套解码和 SD 读取 */
 #define AUDIO_DRAIN_TIMEOUT_MS  400u   /**< 覆盖 8kHz 下两块 PCM 的输出等待 */
+#define AUDIO_IDLE_TIMEOUT_MS   10000u /**< 连续停止或暂停，避开切歌和短暂停顿 */
 #define AUDIO_PAUSE_POLL_MS     10u    /**< 暂停期间控制轮询周期 */
 #define AUDIO_DEINIT_TIMEOUT_MS 2000u  /**< 任务退出等待上限 */
 
@@ -33,6 +34,7 @@ static const audio_codec_ops_t *const s_registry[AUDIO_FORMAT_COUNT] = {
     [AUDIO_FORMAT_FLAC] = &flac_codec_ops,
 };
 
+static void (*s_on_idle)(void);                   /**< 初始化后由解码任务独占调用 */
 static audio_play_config_t s_cfg;                  /**< 已提交的配置 */
 static audio_meta_t s_info;                        /**< 已发布的元数据 */
 static audio_reject_info_t s_rejection;             /**< 当前请求的格式拒绝详情，结束后保留 */
@@ -245,6 +247,7 @@ static int play_frames(const audio_play_config_t *cfg,
 {
     audio_eq_t eq = {0};
     uint8_t paused_off = 0u;
+    uint32_t paused_since = 0u;
     uint64_t played_samples = 0;
     uint8_t *pcm;
     uint32_t bytes, samples;
@@ -261,20 +264,20 @@ static int play_frames(const audio_play_config_t *cfg,
         if (s_seek_pending) {
             rc = apply_seek(cfg, codec, ctx, &played_samples, &eq, stage);
             if (rc != ERR_OK) return rc;
-            /* seek 会重新打开输出；暂停中需要再次关断。 */
-            if (s_state == AUDIO_STATE_PAUSED) {
-                rc = audio_dev_enable(cfg->dev, 0u);
-                if (rc != ERR_OK) return rc;
-                paused_off = 1u;
-            } else {
-                paused_off = 0u;
-            }
+            /* 定位重新启用输出。仍暂停时在下方重新静音、排空并计时。 */
+            paused_off = 0u;
         }
         if (s_state == AUDIO_STATE_PAUSED) {
             if (!paused_off) {
                 rc = audio_dev_enable(cfg->dev, 0u);
                 if (rc != ERR_OK) return rc;
                 paused_off = 1u;
+                paused_since = os_svc_get_tick_ms();
+            } else if (s_on_idle && !s_seek_pending &&
+                       os_svc_get_tick_ms() - paused_since >= AUDIO_IDLE_TIMEOUT_MS) {
+                /* 保留文件、解码位置和音量。设备层忽略重复的空闲请求。 */
+                paused_since = os_svc_get_tick_ms();
+                s_on_idle();
             }
             os_svc_task_delay(AUDIO_PAUSE_POLL_MS);
             continue;
@@ -328,7 +331,12 @@ static void decode_task(void *arg)
 
     UNUSED(arg);
     for (;;) {
-        os_svc_semaphore_take(s_play_sem, OS_WAIT_FOREVER);
+        /* 超时只处理空闲事件，不能把旧的 s_cfg 当作新播放请求。 */
+        if (os_svc_semaphore_take(s_play_sem, s_on_idle ? AUDIO_IDLE_TIMEOUT_MS : OS_WAIT_FOREVER)
+            != ERR_OK) {
+            if (s_on_idle && !s_shutdown && s_state == AUDIO_STATE_IDLE) s_on_idle();
+            continue;
+        }
         if (s_shutdown && s_state == AUDIO_STATE_IDLE) break;
         cfg = s_cfg;
         codec = NULL;
@@ -369,7 +377,7 @@ static void decode_task(void *arg)
 }
 
 /* 创建常驻任务，失败时回收已创建的内核对象 */
-int audio_svc_init(void)
+int audio_svc_init(void (*on_idle)(void))
 {
     if (s_task) return ERR_OK;
     s_info_mutex = os_svc_mutex_create();
@@ -380,6 +388,7 @@ int audio_svc_init(void)
         s_info_mutex = NULL;
         return ERR_NO_MEM;
     }
+    s_on_idle = on_idle;
     s_shutdown = 0u;
     s_state = AUDIO_STATE_IDLE;
     s_task = os_svc_task_create("audio_svc", decode_task, NULL,
