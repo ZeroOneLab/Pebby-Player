@@ -842,6 +842,11 @@ int fs_svc_opendir(const char *path)
 
 int fs_svc_readdir(char *name_out, uint32_t size)
 {
+    return fs_svc_readdir_ex(name_out, size, NULL);
+}
+
+int fs_svc_readdir_ex(char *name_out, uint32_t size, fs_dir_info_t *info_out)
+{
     FILINFO info;
     FRESULT fr;
     int rc = ERR_NOT_READY;
@@ -856,7 +861,15 @@ int fs_svc_readdir(char *name_out, uint32_t size)
         if (fr == FR_OK) {
             if (!info.fname[0]) rc = ERR_EMPTY;
             else if (strlen(info.fname) >= size) rc = ERR_RANGE;
-            else strcpy(name_out, info.fname);
+            else {
+                strcpy(name_out, info.fname);
+                if (info_out) {
+                    info_out->is_dir = (info.fattrib & AM_DIR) != 0;
+                    info_out->size_overflow = !info_out->is_dir && info.fsize > UINT32_MAX;
+                    info_out->size = info_out->is_dir || info_out->size_overflow
+                                   ? 0u : (uint32_t)info.fsize;
+                }
+            }
         }
     }
     os_svc_mutex_unlock(s_file_mutex);

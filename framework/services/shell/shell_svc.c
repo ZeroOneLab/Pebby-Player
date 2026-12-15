@@ -20,7 +20,8 @@
  *  可调参数
  * ================================================================ */
 
-#define SHELL_LINE_BYTES  144u         /**< 容纳 audio_play 命令、引号及 127 字节路径 */
+#define SHELL_TASK_STACK_WORDS  320u   /**< 32 位字，包含文件系统命令和 SD 读取的调用栈 */
+#define SHELL_LINE_BYTES        144u   /**< 容纳 audio_play 命令、引号及 127 字节路径 */
 
 #if APP_SHELL_USB_CDC_EN
 #define SHELL_READ_POLL_MS  5u          /**< USB CDC 就绪时的读取轮询（ms） */
@@ -197,11 +198,10 @@ int shell_svc_init(void)
 #endif
 
     /* 5. 创建 shell 任务（无输入时阻塞在队列等待 / CDC 轮询） */
-    /* 320 字：实测栈高水位 194 字，保留约 126 字余量 */
     task = os_svc_task_create("shell_svc",
                               shellTask,
                               &s_shell,
-                              256,
+                              SHELL_TASK_STACK_WORDS,
                               OS_PRIO_HIGH);
     if (!task) {
         os_svc_free(buffer);

@@ -402,6 +402,21 @@ int fs_svc_opendir(const char *path);
  */
 int fs_svc_readdir(char *name_out, uint32_t size);
 
+/** @brief 顺序读取目录时随名称一起返回的文件信息。 */
+typedef struct {
+    uint32_t size;          /**< 字节数；目录或超出范围时为 0 */
+    uint8_t is_dir;         /**< 非零表示目录 */
+    uint8_t size_overflow;  /**< 文件大小超过 UINT32_MAX 时置 1 */
+} fs_dir_info_t;
+
+/**
+ * @brief   一次读取下一项的名称、类型和大小，返回值同 fs_svc_readdir。
+ * @param   [out] name_out: 名称缓冲区
+ * @param   [in]  size: 缓冲区字节数，包含结尾空字符
+ * @param   [out] info_out: 可为 NULL；仅 ERR_OK 时有效，大文件通过 size_overflow 标记
+ */
+int fs_svc_readdir_ex(char *name_out, uint32_t size, fs_dir_info_t *info_out);
+
 /**
  * @brief   关闭当前打开的目录
  * @param   无

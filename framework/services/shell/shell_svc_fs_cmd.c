@@ -16,7 +16,8 @@
 
 #include "fs_svc.h"
 
-static char s_cwd[128];  /**< 工作目录缓冲区（ls/cd/pwd 共用） */
+/* Shell 串行执行命令，ls 的文件名与 cd/pwd 的工作目录复用同一缓冲区。 */
+static char s_path[256];
 
 /* ================================================================
  *  ls —— 列出目录内容
@@ -24,43 +25,23 @@ static char s_cwd[128];  /**< 工作目录缓冲区（ls/cd/pwd 共用） */
 
 static int cmd_ls(int argc, char *argv[])
 {
+    Shell *shell = shellGetCurrent();
     const char *path = (argc >= 2) ? argv[1] : ".";
+    uint32_t count = 0;
+    fs_dir_info_t info;
+    int ret = fs_svc_opendir(path);
 
-    /* 保存当前 CWD，切换到目标目录，用完恢复 */
-    fs_svc_getcwd(s_cwd, sizeof(s_cwd));
-
-    int ret = fs_svc_chdir(path);
     if (ret != ERR_OK) {
-        shellPrint(shellGetCurrent(), "ls: cannot access '%s' (err %d)\r\n",
-                   path, ret);
+        shellWriteString(shell, "ls: cannot open '");
+        shellWriteString(shell, path);
+        shellPrint(shell, "' (err %d)\r\n", ret);
         return -1;
     }
 
-    ret = fs_svc_opendir(".");
-    if (ret != ERR_OK) {
-        shellPrint(shellGetCurrent(), "ls: cannot open '%s' (err %d)\r\n",
-                   path, ret);
-        fs_svc_chdir(s_cwd);
-        return -1;
-    }
-
-    uint16_t count = 0;
-    char name[256];
-    for (;;) {
-        ret = fs_svc_readdir(name, sizeof(name));
-        if (ret == ERR_EMPTY) break;
-        if (ret != ERR_OK) {
-            shellPrint(shellGetCurrent(), "ls: readdir error %d\r\n", ret);
-            break;
-        }
-
-        int is_dir = fs_svc_is_dir(name);
-        uint32_t fsize = 0;
-        int size_rc = is_dir ? ERR_OK : fs_svc_stat(name, &fsize);
-
-        /* 格式化大小：固定列宽（类型 + 数字 + 单位），文件名放最后无需对齐 */
+    while ((ret = fs_svc_readdir_ex(s_path, sizeof(s_path), &info)) == ERR_OK) {
+        uint32_t fsize = info.size;
         char size_str[12];
-        if (size_rc == ERR_RANGE) {
+        if (info.size_overflow) {
             snprintf(size_str, sizeof(size_str), ">=4 GiB");
         } else if (fsize < 1024) {
             snprintf(size_str, sizeof(size_str), "%5lu B", (unsigned long)fsize);
@@ -70,16 +51,23 @@ static int cmd_ls(int argc, char *argv[])
             snprintf(size_str, sizeof(size_str), "%5lu MB", (unsigned long)(fsize / (1024 * 1024)));
         }
 
-        shellPrint(shellGetCurrent(), "  %c  %-7s %s\r\n",
-                   is_dir ? 'd' : '-', size_str, name);
+        /* 文件名可超过 shellPrint 的格式化缓冲区，单独原样输出。 */
+        shellPrint(shell, "  %c  %-7s ", info.is_dir ? 'd' : '-', size_str);
+        shellWriteString(shell, s_path);
+        shellWriteString(shell, "\r\n");
         count++;
     }
-    fs_svc_closedir();
+    int close_rc = fs_svc_closedir();
+    if (ret != ERR_EMPTY) {
+        shellPrint(shell, "ls: readdir error %d\r\n", ret);
+        return -1;
+    }
+    if (close_rc != ERR_OK) {
+        shellPrint(shell, "ls: closedir error %d\r\n", close_rc);
+        return -1;
+    }
 
-    /* 恢复原来的 CWD */
-    fs_svc_chdir(s_cwd);
-
-    shellPrint(shellGetCurrent(), "  --- %u entries ---\r\n", count);
+    shellPrint(shell, "  --- %lu entries ---\r\n", (unsigned long)count);
     return 0;
 }
 
@@ -105,8 +93,9 @@ static int cmd_cd(int argc, char *argv[])
     }
 
     /* 回显当前路径 */
-    if (fs_svc_getcwd(s_cwd, sizeof(s_cwd)) == ERR_OK) {
-        shellPrint(shellGetCurrent(), "%s\r\n", s_cwd);
+    if (fs_svc_getcwd(s_path, sizeof(s_path)) == ERR_OK) {
+        shellWriteString(shellGetCurrent(), s_path);
+        shellWriteString(shellGetCurrent(), "\r\n");
     }
     return 0;
 }
@@ -123,13 +112,14 @@ static int cmd_pwd(int argc, char *argv[])
     (void)argc;
     (void)argv;
 
-    int ret = fs_svc_getcwd(s_cwd, sizeof(s_cwd));
+    int ret = fs_svc_getcwd(s_path, sizeof(s_path));
     if (ret != ERR_OK) {
         shellPrint(shellGetCurrent(), "pwd: error %d\r\n", ret);
         return -1;
     }
 
-    shellPrint(shellGetCurrent(), "%s\r\n", s_cwd);
+    shellWriteString(shellGetCurrent(), s_path);
+    shellWriteString(shellGetCurrent(), "\r\n");
     return 0;
 }
 
