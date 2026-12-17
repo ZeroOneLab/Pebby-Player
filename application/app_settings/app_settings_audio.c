@@ -24,7 +24,9 @@ static eq_settings_t s_eq;
 #if APP_STORAGE_PARAM_EN
 #include "nvs_svc.h"
 
-#define AUDIO_VOLUME_KEY       "audio.volume"
+#define AUDIO_VOLUME_KEY       "audio.volume30"
+#define LEGACY_AUDIO_VOLUME    "audio.volume"
+#define LEGACY_VOLUME_MAX      33u
 #define AUDIO_STEREO_KEY       "audio.stereo_strength"
 #define AUDIO_CHANNEL_MODE_KEY "audio.channel_mode"
 #define AUDIO_EQ_KEY           "audio.eq"
@@ -53,6 +55,26 @@ static int save_level(const char *key, uint8_t level, uint8_t maximum)
     if (!s_store) return ERR_NOT_READY;
     if (read_level(key, maximum) == level) return ERR_OK;
     return nvs_svc_set_u32(s_store, key, level);
+}
+
+/* 旧共用音量从第 24 档开始每步 1 dB。向下取整，升级时不提高增益。
+ * 更早的播放器和 USB 独立设置每步 1.5 dB，合并时取较低的有效值。 */
+static uint8_t read_volume(void)
+{
+    uint8_t level = read_level(AUDIO_VOLUME_KEY, AUDIO_DEV_VOLUME_MAX);
+    if (level <= AUDIO_DEV_VOLUME_MAX) return level;
+
+    level = read_level(LEGACY_AUDIO_VOLUME, LEGACY_VOLUME_MAX);
+    if (level <= LEGACY_VOLUME_MAX) {
+        if (level <= 24u) return level;
+        return (uint8_t)(24u + (level - 24u) * 2u / 3u);
+    }
+
+    uint8_t player = read_level(LEGACY_PLAYER_VOLUME, LEGACY_VOLUME_MAX);
+    uint8_t usb = read_level(LEGACY_USB_VOLUME, LEGACY_VOLUME_MAX);
+    level = player < usb ? player : usb;
+    if (level > LEGACY_VOLUME_MAX) return APP_AUDIO_VOLUME_DEFAULT;
+    return level > AUDIO_DEV_VOLUME_MAX ? AUDIO_DEV_VOLUME_MAX : level;
 }
 
 /* 新记录同时保存启用的预设和自定义档位，兼容旧记录中单独保存的曲线。 */
@@ -100,20 +122,12 @@ int app_settings_audio_init(void)
 #if APP_STORAGE_PARAM_EN
     s_store = nvs_svc_store_open(APP_STORAGE_PARAM_STORE_NAME, APP_STORAGE_PARAM_PARTITION);
     if (s_store) {
-        uint8_t saved_volume = read_level(AUDIO_VOLUME_KEY, AUDIO_DEV_VOLUME_MAX);
+        volume = read_volume();
         uint8_t saved_stereo = read_level(AUDIO_STEREO_KEY, AUDIO_DEV_STEREO_STRENGTH_MAX);
         uint8_t saved_mode = read_level(AUDIO_CHANNEL_MODE_KEY, AUDIO_DEV_CHANNEL_MASK);
 
-        if (saved_volume > AUDIO_DEV_VOLUME_MAX) {
-            uint8_t player = read_level(LEGACY_PLAYER_VOLUME, AUDIO_DEV_VOLUME_MAX);
-            uint8_t usb = read_level(LEGACY_USB_VOLUME, AUDIO_DEV_VOLUME_MAX);
-
-            /* 合并旧音量时取较低的有效值，避免升级后突然变响。 */
-            saved_volume = player < usb ? player : usb;
-        }
         if (saved_stereo > AUDIO_DEV_STEREO_STRENGTH_MAX)
             saved_stereo = read_level(LEGACY_PLAYER_STEREO, AUDIO_DEV_STEREO_STRENGTH_MAX);
-        if (saved_volume <= AUDIO_DEV_VOLUME_MAX) volume = saved_volume;
         if (saved_stereo <= AUDIO_DEV_STEREO_STRENGTH_MAX) effects.stereo_strength = saved_stereo;
         if (saved_mode <= AUDIO_DEV_CHANNEL_MASK) effects.channel_mode = saved_mode;
         s_eq = read_eq();
@@ -221,7 +235,7 @@ int app_settings_audio_reset(void)
 {
 #if APP_STORAGE_PARAM_EN
     static const char *const keys[] = {
-        LEGACY_PLAYER_VOLUME, LEGACY_USB_VOLUME, LEGACY_PLAYER_STEREO,
+        LEGACY_PLAYER_VOLUME, LEGACY_USB_VOLUME, LEGACY_PLAYER_STEREO, LEGACY_AUDIO_VOLUME,
         AUDIO_VOLUME_KEY, AUDIO_STEREO_KEY, AUDIO_EQ_KEY, AUDIO_CHANNEL_MODE_KEY
     };
 

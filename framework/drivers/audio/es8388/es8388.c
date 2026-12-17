@@ -412,26 +412,7 @@ static int es8388_deinit(audio_dev_base_t *base)
  *  虚表函数 —— 音量控制
  * ================================================================ */
 
-typedef struct {
-    uint8_t out1;  /* 模拟增益，30 为 0 dB，每步 1.5 dB */
-    uint8_t dac;   /* 数字衰减，每步 0.5 dB */
-} es8388_gain_t;
-
-/* 1~24 档沿用原增益。25~33 档每档少加 0.5 dB，累计 3 步就少用一级
- * OUT1 增益，余数由 DAC 衰减。33 档正好是 OUT1=30、DAC=0。 */
-static es8388_gain_t es8388_volume_gain(uint8_t vol)
-{
-    const uint8_t trim = vol > 24u ? vol - 24u : 0u;
-    return (es8388_gain_t){vol - trim / 3u, trim % 3u};
-}
-
-static int es8388_write_out1(es8388_t *dev, uint8_t gain)
-{
-    int ret = es8388_reg_write(dev, ES8388_LOUT1_GAIN_REG, gain);
-    if (ret != ERR_OK) return ret;
-    return es8388_reg_write(dev, ES8388_ROUT1_GAIN_REG, gain);
-}
-
+/* DAC 保持初始化的 0 dB，OUT1 直接使用音量档位，每步 1.5 dB。 */
 static int es8388_set_volume(audio_dev_base_t *base, uint8_t vol)
 {
     if (!base) return ERR_PARAM;
@@ -441,8 +422,6 @@ static int es8388_set_volume(audio_dev_base_t *base, uint8_t vol)
     if (vol > AUDIO_DEV_VOLUME_MAX) return ERR_RANGE;
     if (dev->volume_valid && dev->volume == vol) return ERR_OK;
 
-    const es8388_gain_t previous = es8388_volume_gain(dev->volume);
-    const es8388_gain_t next = es8388_volume_gain(vol);
     const uint8_t valid = dev->volume_valid;
     int ret;
 
@@ -452,21 +431,10 @@ static int es8388_set_volume(audio_dev_base_t *base, uint8_t vol)
         ret = es8388_reg_write(dev, ES8388_DAC_CONTROL3, ES8388_DAC_MUTED);
         if (ret != ERR_OK) return ret;
     }
-    /* 降模拟增益在前，升模拟增益在后，避免两级切换之间短暂放大。 */
-    if (valid && next.out1 < previous.out1) {
-        ret = es8388_write_out1(dev, next.out1);
-        if (ret != ERR_OK) return ret;
-    }
-    if (!valid || next.dac != previous.dac) {
-        ret = es8388_reg_write(dev, ES8388_LDAC_VOL_REG, next.dac);
-        if (ret != ERR_OK) return ret;
-        ret = es8388_reg_write(dev, ES8388_RDAC_VOL_REG, next.dac);
-        if (ret != ERR_OK) return ret;
-    }
-    if (!valid || next.out1 > previous.out1) {
-        ret = es8388_write_out1(dev, next.out1);
-        if (ret != ERR_OK) return ret;
-    }
+    ret = es8388_reg_write(dev, ES8388_LOUT1_GAIN_REG, vol);
+    if (ret != ERR_OK) return ret;
+    ret = es8388_reg_write(dev, ES8388_ROUT1_GAIN_REG, vol);
+    if (ret != ERR_OK) return ret;
     if (dev->enabled && vol != 0u && (!valid || dev->volume == 0u)) {
         ret = es8388_reg_write(dev, ES8388_DAC_CONTROL3, ES8388_DAC_UNMUTED);
         if (ret != ERR_OK) return ret;

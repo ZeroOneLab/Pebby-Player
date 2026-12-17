@@ -174,7 +174,7 @@ audio_failure_stage_t audio_svc_get_failure_stage(void);
 
 /**
  * @brief   获取当前音量
- * @param   [out] vol: 输出音量（0=静音, 33=最大）
+ * @param   [out] vol: 输出音量（0=静音, 30=最大）
  * @retval  ERR_OK         成功
  * @retval  ERR_PARAM      vol 为 NULL
  */
@@ -182,7 +182,7 @@ int audio_svc_get_volume(uint8_t *vol);
 
 /**
  * @brief   设置音量
- * @param   [in] vol:  音量值（0=静音, 33=最大）
+ * @param   [in] vol:  音量值（0=静音, 30=最大）
  * @retval  ERR_OK         成功
  * @retval  ERR_RANGE      超出音量范围
  * @note    本地播放与 USB 声卡共用，硬件由当前输出任务更新。

@@ -56,7 +56,7 @@ typedef struct {
     int seek_error;                        /**< 最近定位结果 */
     uint32_t position_ms;                  /**< 播放位置 */
     audio_meta_t meta;                     /**< UTF-8 元数据副本 */
-    uint8_t volume;                        /**< 音量（0~33） */
+    uint8_t volume;                        /**< 音量（0~30） */
     app_player_mode_t mode;                /**< 当前播放模式 */
     app_player_scope_t scope;              /**< 当前播放范围 */
     uint8_t display_flags;                 /**< APP_PLAYER_DISPLAY_* 组合 */
@@ -300,14 +300,14 @@ int app_player_seek_current(uint32_t position_ms);
 
 /**
  * @brief   设置逻辑音量
- * @param   [in] volume: 音量（0~33）
+ * @param   [in] volume: 音量（0~30）
  * @retval  ERR_OK 成功；ERR_RANGE 超出范围
  */
 int app_player_set_volume(uint8_t volume);
 
 /**
  * @brief   读取当前逻辑音量
- * @param   [out] volume: 音量（0~33）
+ * @param   [out] volume: 音量（0~30）
  * @retval  ERR_OK 成功；ERR_PARAM 输出参数为空；ERR_NOT_READY 尚未初始化
  */
 int app_player_get_volume(uint8_t *volume);

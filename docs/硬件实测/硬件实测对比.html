@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pebby-Player · v1.0 与 v1.1 实测对照</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f3;color:#172e2a;font:15px/1.65 "Microsoft YaHei",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main,header{max-width:1088px;margin:auto;padding:0 22px}header{padding-block:22px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}header b{font-size:18px;letter-spacing:-.6px}h1,h2,h3,p{margin:0}h1{font-size:clamp(24px,3.2vw,36px);line-height:1.35}h2{font-size:21px;line-height:1.4}h3{font-size:16px;margin-bottom:4px}p{margin-top:9px}a{color:#006450;text-underline-offset:3px}nav{display:flex;gap:14px;font-size:14px}nav a{text-decoration:none}
+section{background:white;border:1px solid #d7e3dc;border-radius:14px;margin:14px 0;padding:22px 25px;break-inside:avoid}section:first-child{background:#123f39;color:#fff;padding:26px}
+section:first-child p{color:#def1ed}.stat{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:20px;border-top:1px solid #ffffff40;padding-top:14px}.stat small{font-size:13px;display:block;color:#c0e7db}.stat b{display:block;color:#d2f6b7;font-size:25px}
+.v0{color:#a54821}.v1{color:#00715d}.head,.row,.pick{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}.key{display:flex;gap:16px}.key b:before{content:"";display:inline-block;width:16px;border-top:3px solid;margin:0 6px 4px 0}.scroll{overflow:auto}svg{display:block;width:100%;min-width:670px;margin-top:10px}
+table{width:100%;border-spacing:0;font-size:14px;text-align:right;margin-top:12px;white-space:nowrap}
+td,th{padding:8px 10px;border-bottom:1px solid #e1e9e3}th{font-weight:600;color:#405d55;background:#edf4ef}td:first-child,th:first-child{text-align:left}tr:last-child td{border-bottom:0}tr:hover,.focus{background:#f1f8ee}tr[aria-current]{background:#d9f1e6}
+.small,footer{font-size:13px;color:#516963}.box{background:#f1f7f2;padding:12px 16px;border-radius:9px;margin-top:14px}.alert{background:#fff2e6;color:#773819}.cols{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:14px}.cols>div{min-width:0}.cols .box{margin:0}.pick{justify-content:flex-start;margin-top:10px}.pick strong{font-size:17px}
+button,select{background:#fff;color:#075a4a;border:1px solid #bbd2ca;cursor:pointer;padding:6px 11px;border-radius:7px;font:inherit}button:hover,select:hover{background:#e3f3ec}button:focus-visible,select:focus-visible{outline:2px solid #008573}button.link{background:none;border:0;padding:0;text-decoration:underline;text-underline-offset:3px}
+summary{cursor:pointer;color:#006450;font-weight:bold;padding:8px 0}details{margin-top:10px}footer{padding:4px 4px 28px}
+dialog{max-width:min(1370px,97vw);width:fit-content;max-height:95vh;border:0;border-radius:14px;padding:18px;color:inherit}
+dialog::backdrop{background:#0b2528c9}dialog img{display:block;max-width:100%;height:auto}figcaption{font-size:14px;margin-bottom:6px}figure{margin:12px 0 0}dialog .cols{gap:12px}dialog .head{position:sticky;top:-18px;background:white;padding:6px 0}
+@media(max-width:710px){main,header{padding-inline:10px}section,section:first-child{padding:16px}.cols,.stat{grid-template-columns:1fr}.stat b{font-size:19px}.stat>div{display:flex;align-items:center;justify-content:space-between;gap:6px}td,th{padding:7px;font-size:13px}select{max-width:100%}dialog{padding:12px}}
+@page{size:A4;margin:12mm}
+@media print{body{font-size:11pt;background:white}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}section,section:first-child{padding:12px}nav,header button,.pick,dialog,summary,.interactive{display:none}svg{min-width:0}td,th{padding:4px 6px;font-size:9pt}#all,#electric{break-before:page}section{break-inside:auto}footer{font-size:9pt}.stat b{font-size:17px}.key{font-size:12px}h2{font-size:16px}}
+</style>
+<header><b>Pebby-Player　/　硬件实测</b><nav><a href="#fr">频响</a><a href="#electric">功耗</a><a href="#level">输出与静音</a></nav><button onclick="window.print()">打印对比</button></header>
+<main>
+<section>
+<h1>v1.1 低频延伸到约 18 Hz，关机电流升至 65 µA</h1>
+<p>同一副耳机下，两版在 1 kHz 的最大档电压相差不到 2%。主要变化集中在低频、休眠和物理关机。</p>
+<div class="stat"><div><small>20 Hz 相对电平变化</small><b>约 +11.0 dB</b></div><div><small>熄屏播放电流变化</small><b>+0.964 mA</b></div><div><small>物理关机电流变化</small><b>+60.113 µA</b></div></div>
+</section>
+<section id="fr">
+<div class="head"><h2>耳机口电压频响</h2><div class="key"><b class="v0">v1.0</b><b class="v1">v1.1</b></div></div>
+<p class="small">两板使用同一版 30 档固件、同一副耳机、同一声道，频响固定 20 档。　耳机直流电阻 L / R 均约 34 Ω。各板以自己的 1 kHz 电压为 0 dB。</p>
+<div class="scroll" id="chart"></div>
+<div class="pick"><select id="frequency" aria-label="频点"></select><strong id="focusVal"></strong><button id="focusImage">对照两张原图</button></div>
+<div class="cols"><div class="box"><h3>低频拐点向下移动约 2.4 个八度</h3>v1.0 在 80 Hz 和 100 Hz 间跨越 −3 dB，估计约 94 Hz。v1.1 在 15 Hz 和 18 Hz 间跨越，18 Hz 已达 −2.97 dB。两者均按对数频率对相邻读数插值。</div><div class="box"><h3>主要改善集中在低频</h3>20 Hz 从 20.5 升至 71.2 mV RMS，电压约为原来的 3.47 倍。40 Hz 时 v1.1 衰减仅 0.90 dB。500 Hz 至 5 kHz 的四个实测点，两版归一化后相差均小于 0.2 dB。</div></div>
+<p class="small">10–20 kHz 的波形有明显台阶，下表保留示波器总有效值。20 kHz 的约 +0.45 dB 不能单独证明基波提升，也无法据此推算失真。没有测量耳机的声压响应。</p>
+<details id="all" open><summary>全部 21 个频点与波形</summary>
+<div class="scroll"><table><thead><tr><th>测试频点</th><th class="v0">v1.0 · mV</th><th class="v1">v1.1 · mV</th><th class="v0">v1.0 · dB</th><th class="v1">v1.1 · dB</th><th>差值 dB</th><th class="interactive">原图</th></tr></thead><tbody id="freqRows"></tbody></table></div>
+<p class="small">相对电平 = 20 log₁₀(V频点 / V参考)。差值均为 v1.1 减 v1.0，按未四舍五入的数据计算。横轴为文件标称频率，表中电压为示波器 Vrms。</p></details>
+</section>
+<section id="electric">
+<h2>整机电流与续航</h2>
+<p class="small">按 PowerMini 的 AvgCur 记录，供电设定 3.70 V，每张统计 29–36 秒。时钟亮度 100，播放使用 A09 功耗 WAV、音量 15 档。仅代表本次两块样机。</p>
+<div class="scroll"><table><thead><tr><th>场景</th><th class="v0">v1.0</th><th class="v1">v1.1</th><th>差值</th><th>v1.0 / v1.1 输入功耗</th><th class="interactive">原图</th></tr></thead><tbody id="powerRows"></tbody></table></div>
+<p class="small">两板插卡后读数分别增加 1.268 和 1.034 mA。 输入功耗按设定电压乘平均电流折算。播放波形显示上限为 100 mA，MaxCur 超过显示范围，表中使用仪器给出的平均值。</p>
+<div class="cols"><div class="box"><h3>播放差约 14 分钟</h3>按 260 mAh × 80% 折算，熄屏播放约 7 小时 15 分与 7 小时 1 分。两版从亮屏到熄屏分别节省 6.60 和 6.92 mA。该估算只适用于本次测试音，未实测完整放电。</div><div class="box"><h3>休眠时先查持续耗电</h3>两版休眠最低电流为 1.844 和 2.408 mA，差值与平均值差均为 0.564 mA。约每两秒都有短峰，建议优先核对常亮指示灯、卡状态与供电支路。最低值只作为排查线索。</div></div>
+<div class="box alert"><h3>物理关机后，RTC 分压是优先核查项</h3>新版原理图的 R30、R31、R32 均为 20 kΩ，位于开关前。忽略 RTC 负载时，3.70 V / 60 kΩ ≈ 61.7 µA，与实测增加的 60.1 µA 接近。若维持测得的平均电流，30 天两板分别消耗约 3.7 和 47.0 mAh，差约 43.3 mAh。未计电池自放电和电压变化。</div>
+</section>
+<section id="level"><h2>最大档输出与静音记录</h2>
+<div class="scroll"><table><thead><tr><th>项目</th><th class="v0">v1.0</th><th class="v1">v1.1</th><th class="interactive">原图</th></tr></thead><tbody id="levels"></tbody></table></div>
+<p>两张 30 档波形均未见明显平顶。相对 1 kHz 参考，电压增益分别为 14.81 和 14.82 dB。34 Ω 是耳机直流电阻，不能据此精确计算交流有功功率。若要发布每声道输出功率，再用纯电阻测量即可。</p>
+<p class="small">两张短接图像素完全相同，视为一份共用基线。v1.0 静音图与仓库历史图相同。v1.1 读数较低，尚不足以给出独立的底噪改善量或信噪比。</p></section>
+<footer>本页关联 60 张原始截图，点击表内「查看」可逐项核对。测量方法参考 <a href="https://www.ti.com/lit/an/sloa068a/sloa068a.pdf">TI 音频功率测量说明</a> 和 <a href="https://www.tek.com/en/documents/application-note/fundamentals-of-ac-power-measurements">Tektronix 波形与谐波分析</a>。</footer>
+</main>
+<dialog id="preview"><div class="head"><h3 id="title"></h3><button onclick="document.querySelector('dialog').close()">关闭</button></div><div class="cols" id="shots"></div><small>点击原图可在新窗口查看原始尺寸。</small></dialog>
+<script>const data={"fr":[[10,10.7,48,53.4,159],[15,15.7,62,65.7,196],[18,18.6,68.1,74,215],[20,20.5,71.2,77.9,225],[25,25.2,77.3,91,245],[30,29.7,81.4,102,248],[40,38,86.5,129,264],[50,45.5,89.6,149,273],[60,52.2,91.2,171,279],[70,58.2,92.5,186,280],[80,63.4,93.3,201,286],[100,71.8,94.7,226,288],[150,83.4,96.3,259,291],[200,88.1,96.3,271,291],[500,96.1,95.9,295,291],[1000,97.8,95.9,295,291],[2000,98.6,96.3,300,292],[5000,98.4,96.1,299,291],[10000,99.1,97,301,291],[15000,101,98,307,304],[20000,103,101,318,314]],"power":[[14.913,17.341],[16.181,18.375],[2.078,2.642],[35.276,36.558],[28.677,29.641],[0.005161,0.065274]],"images":[[["v1.0/音频测试/B02_频响-10Hz-20档.BMP","v1.0/音频测试/B02_频响-10Hz-20档.BMP"],["v1.1/音频测试/B02_频响-10Hz-20档.BMP","v1.1/音频测试/B02_频响-10Hz-20档.BMP"]],[["v1.0/音频测试/B03_频响-15Hz-20档.BMP","v1.0/音频测试/B03_频响-15Hz-20档.BMP"],["v1.1/音频测试/B03_频响-15Hz-20档.BMP","v1.1/音频测试/B03_频响-15Hz-20档.BMP"]],[["v1.0/音频测试/B04_频响-18Hz-20档.BMP","v1.0/音频测试/B04_频响-18Hz-20档.BMP"],["v1.1/音频测试/B04_频响-18Hz-20档.BMP","v1.1/音频测试/B04_频响-18Hz-20档.BMP"]],[["v1.0/音频测试/B05_频响-20Hz-20档.BMP","v1.0/音频测试/B05_频响-20Hz-20档.BMP"],["v1.1/音频测试/B05_频响-20Hz-20档.BMP","v1.1/音频测试/B05_频响-20Hz-20档.BMP"]],[["v1.0/音频测试/B06_频响-25Hz-20档.BMP","v1.0/音频测试/B06_频响-25Hz-20档.BMP"],["v1.1/音频测试/B06_频响-25Hz-20档.BMP","v1.1/音频测试/B06_频响-25Hz-20档.BMP"]],[["v1.0/音频测试/B07_频响-30Hz-20档.BMP","v1.0/音频测试/B07_频响-30Hz-20档.BMP"],["v1.1/音频测试/B07_频响-30Hz-20档.BMP","v1.1/音频测试/B07_频响-30Hz-20档.BMP"]],[["v1.0/音频测试/B08_频响-40Hz-20档.BMP","v1.0/音频测试/B08_频响-40Hz-20档.BMP"],["v1.1/音频测试/B08_频响-40Hz-20档.BMP","v1.1/音频测试/B08_频响-40Hz-20档.BMP"]],[["v1.0/音频测试/B09_频响-50Hz-20档.BMP","v1.0/音频测试/B09_频响-50Hz-20档.BMP"],["v1.1/音频测试/B09_频响-50Hz-20档.BMP","v1.1/音频测试/B09_频响-50Hz-20档.BMP"]],[["v1.0/音频测试/B10_频响-60Hz-20档.BMP","v1.0/音频测试/B10_频响-60Hz-20档.BMP"],["v1.1/音频测试/B10_频响-60Hz-20档.BMP","v1.1/音频测试/B10_频响-60Hz-20档.BMP"]],[["v1.0/音频测试/B11_频响-70Hz-20档.BMP","v1.0/音频测试/B11_频响-70Hz-20档.BMP"],["v1.1/音频测试/B11_频响-70Hz-20档.BMP","v1.1/音频测试/B11_频响-70Hz-20档.BMP"]],[["v1.0/音频测试/B12_频响-80Hz-20档.BMP","v1.0/音频测试/B12_频响-80Hz-20档.BMP"],["v1.1/音频测试/B12_频响-80Hz-20档.BMP","v1.1/音频测试/B12_频响-80Hz-20档.BMP"]],[["v1.0/音频测试/B13_频响-100Hz-20档.BMP","v1.0/音频测试/B13_频响-100Hz-20档.BMP"],["v1.1/音频测试/B13_频响-100Hz-20档.BMP","v1.1/音频测试/B13_频响-100Hz-20档.BMP"]],[["v1.0/音频测试/B14_频响-150Hz-20档.BMP","v1.0/音频测试/B14_频响-150Hz-20档.BMP"],["v1.1/音频测试/B14_频响-150Hz-20档.BMP","v1.1/音频测试/B14_频响-150Hz-20档.BMP"]],[["v1.0/音频测试/B15_频响-200Hz-20档.BMP","v1.0/音频测试/B15_频响-200Hz-20档.BMP"],["v1.1/音频测试/B15_频响-200Hz-20档.BMP","v1.1/音频测试/B15_频响-200Hz-20档.BMP"]],[["v1.0/音频测试/B16_频响-500Hz-20档.BMP","v1.0/音频测试/B16_频响-500Hz-20档.BMP"],["v1.1/音频测试/B16_频响-500Hz-20档.BMP","v1.1/音频测试/B16_频响-500Hz-20档.BMP"]],[["v1.0/音频测试/B01_频响-1000Hz-20档.BMP","v1.0/音频测试/B01_频响-1000Hz-20档.BMP"],["v1.1/音频测试/B01_频响-1000Hz-20档.BMP","v1.1/音频测试/B01_频响-1000Hz-20档.BMP"]],[["v1.0/音频测试/B17_频响-2000Hz-20档.BMP","v1.0/音频测试/B17_频响-2000Hz-20档.BMP"],["v1.1/音频测试/B17_频响-2000Hz-20档.BMP","v1.1/音频测试/B17_频响-2000Hz-20档.BMP"]],[["v1.0/音频测试/B18_频响-5000Hz-20档.BMP","v1.0/音频测试/B18_频响-5000Hz-20档.BMP"],["v1.1/音频测试/B18_频响-5000Hz-20档.BMP","v1.1/音频测试/B18_频响-5000Hz-20档.BMP"]],[["v1.0/音频测试/B19_频响-10000Hz-20档.BMP","v1.0/音频测试/B19_频响-10000Hz-20档.BMP"],["v1.1/音频测试/B19_频响-10000Hz-20档.BMP","v1.1/音频测试/B19_频响-10000Hz-20档.BMP"]],[["v1.0/音频测试/B20_频响-15000Hz-20档.BMP","v1.0/音频测试/B20_频响-15000Hz-20档.BMP"],["v1.1/音频测试/B20_频响-15000Hz-20档.BMP","v1.1/音频测试/B20_频响-15000Hz-20档.BMP"]],[["v1.0/音频测试/B21_频响-20000Hz-20档.BMP","v1.0/音频测试/B21_频响-20000Hz-20档.BMP"],["v1.1/音频测试/B21_频响-20000Hz-20档.BMP","v1.1/音频测试/B21_频响-20000Hz-20档.BMP"]],[["v1.0/功耗测试/A19_时钟页-无卡-亮度100.png","v1.0/功耗测试/A19_时钟页-无卡-亮度100.png"],["v1.1/功耗测试/A19_时钟页-无卡-亮度100.png","v1.1/功耗测试/A19_时钟页-无卡-亮度100.png"]],[["v1.0/功耗测试/A20_时钟页-插卡-亮度100.png","v1.0/功耗测试/A20_时钟页-插卡-亮度100.png"],["v1.1/功耗测试/A20_时钟页-插卡-亮度100.png","v1.1/功耗测试/A20_时钟页-插卡-亮度100.png"]],[["v1.0/功耗测试/A04_休眠-插卡.png","v1.0/功耗测试/A04_休眠-插卡.png"],["v1.1/功耗测试/A04_休眠-插卡.png","v1.1/功耗测试/A04_休眠-插卡.png"]],[["v1.0/功耗测试/A09_播放-亮度100-15档.png","v1.0/功耗测试/A09_播放-亮度100-15档.png"],["v1.1/功耗测试/A09_播放-亮度100-15档.png","v1.1/功耗测试/A09_播放-亮度100-15档.png"]],[["v1.0/功耗测试/A10_播放-熄屏-15档.png","v1.0/功耗测试/A10_播放-熄屏-15档.png"],["v1.1/功耗测试/A10_播放-熄屏-15档.png","v1.1/功耗测试/A10_播放-熄屏-15档.png"]],[["v1.0/功耗测试/A02_物理关机.png","v1.0/功耗测试/A02_物理关机.png"],["v1.1/功耗测试/A02_物理关机.png","v1.1/功耗测试/A02_物理关机.png"]],[["v1.0/音频测试/C07_输出-1000Hz-30档.BMP","v1.0/音频测试/C07_输出-1000Hz-30档.BMP"],["v1.1/音频测试/C07_输出-1000Hz-30档.BMP","v1.1/音频测试/C07_输出-1000Hz-30档.BMP"]],[["v1.0/音频测试/D01_探头短接.png","v1.0/音频测试/D01_探头短接.png"],["v1.1/音频测试/D01_探头短接.BMP","v1.1/音频测试/D01_探头短接.BMP"]],[["v1.0/音频测试/D04_静音输出.png","v1.0/音频测试/D04_静音输出.png"],["v1.1/音频测试/D04_静音输出.BMP","v1.1/音频测试/D04_静音输出.BMP"]]],"compare":true,"pname":["时钟 · 无卡","时钟 · 插卡","休眠 · 插卡","亮屏播放 · 100","熄屏播放","物理关机"]};
+const $=id=>document.getElementById(id),fmt=(n,d=2)=>n.toFixed(d).replace('-','−'),signed=(n,d=2)=>(n>=.5*10**(-d)?'+':'')+fmt(n,d);
+const hz=f=>f>=1000?f/1000+' kHz':f+' Hz';
+const btn=i=>`<td class="interactive"><button class="link" data-pair="${i}">查看</button></td>`;
+const legend=['#a54821','#00715d'];
+const x=f=>62+842*Math.log10(f/10)/Math.log10(2000),y=a=>24+(2-a)*12.6;
+let plot='<svg viewBox="0 0 952 363" role="img" aria-label="频响对数坐标图。两版的低频截止点分别约 94 Hz 和 18 Hz"><rect x="62" y="24" width="842" height="290" fill="#f7faf8"/><g fill="#536960" font-size="13" font-family="Arial,sans-serif"><text x="17" y="24">dB</text>';
+for(let d=0;d>=-21;d-=3)plot+=`<path d="M62 ${y(d)}H904" stroke="${d===-3?'#927a4b':d===0?'#829689':'#d3ded8'}" ${d===-3?'stroke-dasharray="6 4"':''}/><text x="49" y="${y(d)+5}" text-anchor="end">${d}</text>`;
+for(const f of [10,20,40,80,150,300,500,1000,2000,5000,10000,20000])plot+=`<path d="M${x(f)} 24V314" stroke="#dce5dd"/><text x="${x(f)}" y="337" text-anchor="middle">${f>=1000?f/1000+'k':f}</text>`;
+plot+='<text x="931" y="337">Hz</text></g>';
+const points=data.fr.map(([f,a,b])=>[f,20*Math.log10(a/97.8),20*Math.log10(b/95.9)]);
+for(const [k,color] of legend.entries()){
+ plot+=`<polyline points="${points.map(r=>x(r[0])+','+y(r[k+1])).join(' ')}" fill="none" stroke="${color}" stroke-width="2.7" stroke-linejoin="round"/>`;
+ points.forEach(([f,a,b],i)=>{plot+=`<circle class="dot" data-i="${i}" cx="${x(f)}" cy="${y(k?b:a)}" r="${k?3.1:4.8}" fill="${k?color:'white'}" stroke="${color}" stroke-width="1.9" style="cursor:pointer"><title>${hz(f)} · v1.${k} · ${fmt(k?b:a)} dB</title></circle>`});
+}
+for(const [f,k] of [[94,0],[18,1]])plot+=`<path d="M${x(f)} ${y(-3)+7}v30" stroke="${legend[k]}" stroke-dasharray="2 2"/><text x="${x(f)+4}" y="${y(-3)+55}" fill="${legend[k]}" font-weight="bold" font-size="14">≈ ${f} Hz</text>`;
+plot+='<path id="cursor" stroke="#374c4166" stroke-dasharray="4 4" pointer-events="none"/></svg>';
+$('chart').innerHTML=plot;
+$('frequency').innerHTML=data.fr.map(([f],i)=>`<option value="${i}">${hz(f)}</option>`).join('');
+$('freqRows').innerHTML=data.fr.map(([f,a,b],i)=>{
+ const [,c,d]=points[i];return `<tr id="r${i}"><td>${hz(f)}</td><td>${a}</td><td>${b}</td><td>${fmt(c)}</td><td>${fmt(d)}</td><td>${signed(d-c)}</td>${btn(i)}</tr>`;
+}).join('');
+function select(i){
+ const [f,a,b]=points[i];
+ $('cursor').setAttribute('d',`M${x(f)} 24V314`);$('frequency').value=i;
+ $('focusVal').innerHTML=`<span class="v0">${fmt(a)} dB</span>　→　<span class="v1">${fmt(b)} dB</span>　差 ${signed(b-a)} dB`;
+ for(let j=0;j<points.length;j++)$('r'+j).toggleAttribute('aria-current',i===j);
+}
+$('frequency').onchange=e=>select(+e.target.value);
+document.querySelectorAll('.dot').forEach(n=>n.onclick=()=>select(+n.dataset.i));
+select(3);
+$('powerRows').innerHTML=data.power.map(([a,b],i)=>{
+ const u=i===5?' µA':' mA',scale=i===5?1000:1,prec=i===5?3:1;
+ return `<tr><td>${data.pname[i]}</td><td>${fmt(a*scale,3)+u}</td><td>${fmt(b*scale,3)+u}</td><td>${i===0&&!data.compare?'待确认':signed((b-a)*scale,3)+u}</td><td>${fmt(a*3.7,prec)} / ${fmt(b*3.7,prec)} mW</td>${btn(21+i)}</tr>`;
+}).join('');
+$('levels').innerHTML=[['1 kHz · 30 档','538 mV RMS · 1.64 Vpp','528 mV RMS · 1.61 Vpp'],['探头短接','137 µV RMS','137 µV RMS'],['静音输出','2.78 mV RMS','1.83 mV RMS']].map(([n,a,b],i)=>`<tr><td>${n}</td><td>${a}</td><td>${b}</td>${btn(27+i)}</tr>`).join('');
+function show(i){
+ $('title').textContent=i<21?hz(data.fr[i][0]):i<27?data.pname[i-21]:['1 kHz · 30 档','探头短接','静音输出'][i-27];
+ $('shots').replaceChildren();
+ for(const [name,src] of data.images[i]){
+  const el=document.createElement('figure'),cap=document.createElement('figcaption'),img=new Image();
+  cap.textContent=name;img.src=new URL(src,document.baseURI).href;img.alt=name;
+  img.style.cursor='zoom-in';img.onclick=()=>{const tab=window.open('','_blank');if(tab){tab.document.title=name;tab.document.body.append(img.cloneNode())}};
+  el.append(cap,img);$('shots').append(el);
+ }
+ $('preview').showModal();
+}
+document.querySelectorAll('button[data-pair]').forEach(b=>b.onclick=()=>show(+b.dataset.pair));
+$('focusImage').onclick=()=>show(+$('frequency').value);
+window.onbeforeprint=()=>{$('all').open=true};</script></html>

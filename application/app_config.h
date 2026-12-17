@@ -14,7 +14,7 @@
 #include "board_config.h"
 
 /* 固件标识 */
-#define APP_FIRMWARE_VERSION            "1.5.5"
+#define APP_FIRMWARE_VERSION            "1.5.6"
 #define APP_PRODUCT_MODEL               "Pebby-Player"
 
 /* 通用基础功能 */
@@ -75,7 +75,7 @@
 /* 音频与播放器 */
 #define APP_AUDIO_EN                    (APP_AUDIO0_DEV_EN)
 #define APP_AUDIO0_DEV_EN               1
-#define APP_AUDIO_VOLUME_DEFAULT        10u             /**< 设备音量 0~33 */
+#define APP_AUDIO_VOLUME_DEFAULT        10u             /**< 设备音量 0~30 */
 #define APP_AUDIO0_DEV_NAME             "es8388"
 #define APP_PLAYER_EN                   1
 #define APP_PLAYER_MODE_DEFAULT         0u              /**< 目录循环 */
@@ -212,8 +212,8 @@
 #if APP_PLAYER_EN && APP_PLAYER_SCOPE_DEFAULT > 1u
 #error "Default player scope must be 0 or 1"
 #endif
-#if APP_AUDIO_EN && APP_AUDIO_VOLUME_DEFAULT > 33u
-#error "Default device volume must be in 0..33"
+#if APP_AUDIO_EN && APP_AUDIO_VOLUME_DEFAULT > 30u
+#error "Default device volume must be in 0..30"
 #endif
 
 #endif /* APP_CONFIG_H */
