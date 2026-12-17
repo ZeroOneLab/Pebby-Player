@@ -2578,9 +2578,21 @@ static menu_t m_sys_voltage = {
     },
 };
 
-menu_t m_sys_debug_win = {
+static menu_t m_sys_uart_debug = {
     .fatherMenu = &m_system,
     .nextMenu = &m_sys_battery,
+    .titel = { .str_zh_CN = "串口调试", .str_en_US = "UART Debug" },
+    .discribe = { .str_zh_CN = "串口调试", .str_en_US = "UART Debug" },
+    .menuType = wCheckBox,
+    .menuPar.wCheckBox_Par = {
+        .pstr = &g_app_sys_uart_debug,
+        .Change_Value = app_sys_uart_debug_change,
+    },
+};
+
+menu_t m_sys_debug_win = {
+    .fatherMenu = &m_system,
+    .nextMenu = &m_sys_uart_debug,
     .titel =
         {
             .str_zh_CN = "性能显示",

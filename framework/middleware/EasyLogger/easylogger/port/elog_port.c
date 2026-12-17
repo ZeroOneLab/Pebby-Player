@@ -48,9 +48,6 @@ static os_mutex_handle_t s_elog_mutex;
  * @return result
  */
 ElogErrCode elog_port_init(void) {
-    int ret = bsp_uart_init(BOARD_LOG_0_UART_IDX);
-
-    if (ret != ERR_OK) return (ElogErrCode)ret;
     if (!s_elog_mutex)
         s_elog_mutex = os_svc_mutex_create_recursive();
     return s_elog_mutex ? ELOG_NO_ERR : (ElogErrCode)ERR_NO_MEM;
@@ -74,8 +71,8 @@ void elog_port_deinit(void) {
  */
 void elog_port_output(const char *log, size_t size) {
 
-    /* 调试串口恒发 */
-    bsp_uart_send(BOARD_LOG_0_UART_IDX, (const uint8_t *)log, size, 0x1FFF);
+    if (bsp_uart_is_enabled(BOARD_LOG_0_UART_IDX))
+        (void)bsp_uart_send(BOARD_LOG_0_UART_IDX, (const uint8_t *)log, size, 0x1FFF);
 #if APP_LOG_USB_CDC_EN
     /* USB 虚拟串口同发（未就绪自动丢弃） */
     (void)usb_cdc_if_write((const uint8_t *)log, (uint32_t)size);

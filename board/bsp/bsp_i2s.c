@@ -20,6 +20,7 @@
 #include "log_svc.h"
 
 #include "board_config.h"
+#include "bsp_clock.h"
 #include "bsp_system.h"
 #include "common.h"
 #include "error_code.h"
@@ -34,8 +35,6 @@
 #define BSP_I2S_DMA_HALF_BYTES    (BSP_I2S_DMA_HALF_WORDS * sizeof(uint16_t))
 #define BSP_I2S_DMA_REFILL_GUARD  32u  /**< 离 DMA 切回目标半区过近时跳过本次填充 */
 #define BSP_I2S_DMA_START_MS      5u
-#define BSP_I2S_TEMP_MCLK_HZ      12000000u
-#define BSP_I2S_TEMP_MCLK_TICKS   7u   /**< TIM3 每周期 7 个计数，前 3 个为高电平 */
 
 /* ================================================================
  *  通道配置表（逻辑通道 → 硬件 I2S / 引脚 / DMA 流）
@@ -80,7 +79,7 @@ typedef struct {
     uint8_t               run_bits;             /**< 当前位宽             */
     volatile uint8_t      running;              /**< 循环 DMA 正在供数 */
     volatile uint8_t      pcm_halves;           /**< 含待播 PCM 的 DMA 半区位图 */
-    uint8_t               holding_mclk;         /**< 静音空闲时本通道占用 TIM3 */
+    uint8_t               holding_mclk;         /**< 静音空闲时 PC7 保持高电平 */
 } i2s_ch_t;
 
 static i2s_ch_t s_ch[] = {
@@ -202,6 +201,22 @@ static uint8_t bsp_i2s_index_of(I2S_HandleTypeDef *hdl)
     return (uint8_t)I2S_CH_MAX;
 }
 
+/* DMA1 在此板只供 I2S3 使用。关钟前必须已同步停流。 */
+static void bsp_i2s_gate_clocks(i2s_ch_t *ch)
+{
+    if (ch->spi != SPI3 || ch->hdma.State != HAL_DMA_STATE_READY) return;
+    os_svc_enter_critical();
+    if (!((DMA1_Stream0->CR | DMA1_Stream1->CR | DMA1_Stream2->CR | DMA1_Stream3->CR |
+           DMA1_Stream4->CR | DMA1_Stream5->CR | DMA1_Stream6->CR | DMA1_Stream7->CR) & DMA_SxCR_EN)) {
+        HAL_NVIC_DisableIRQ(ch->dma_irqn);
+        HAL_NVIC_ClearPendingIRQ(ch->dma_irqn);
+        __DSB();
+        __HAL_RCC_SPI3_CLK_DISABLE();
+        __HAL_RCC_DMA1_CLK_DISABLE();
+    }
+    os_svc_exit_critical();
+}
+
 /* 先禁止回调读队列；硬件只引用常驻 DMA 缓冲。 */
 static void bsp_i2s_queue_reset(i2s_ch_t *ch)
 {
@@ -226,6 +241,12 @@ static int bsp_i2s_stop_transfer(i2s_ch_t *ch)
 {
     bsp_i2s_queue_reset(ch);
     if (!ch->hdl.Instance) return ERR_OK;
+    /* 保持态恢复和从保持态直接进入 STOP，都要先恢复寄存器访问。 */
+    os_svc_enter_critical();
+    __HAL_RCC_DMA1_CLK_ENABLE();
+    bsp_i2s_periph_clock_enable(ch->spi);
+    HAL_NVIC_EnableIRQ(ch->dma_irqn);
+    os_svc_exit_critical();
     if (ch->hdma.State == HAL_DMA_STATE_BUSY) (void)HAL_I2S_DMAStop(&ch->hdl);
     CLEAR_BIT(ch->spi->CR2, SPI_CR2_TXDMAEN);
     __HAL_I2S_DISABLE(&ch->hdl);
@@ -235,7 +256,7 @@ static int bsp_i2s_stop_transfer(i2s_ch_t *ch)
     return ERR_OK;
 }
 
-/* 临时 MCLK 与 I2S 不同步。先停外部 BCLK，再固定 WS/SD；恢复时最后接回 BCLK。 */
+/* 先停外部 BCLK，再固定 WS/SD；恢复时最后接回 BCLK。 */
 static void bsp_i2s_data_pins(const i2s_ch_t *ch, uint8_t hold)
 {
     GPIO_InitTypeDef gpio = {
@@ -262,37 +283,21 @@ static void bsp_i2s_data_pins(const i2s_ch_t *ch, uint8_t hold)
     }
 }
 
-/* PC7 同时支持 TIM3_CH2 和 I2S3_MCK。APB1 二分频时，TIM3 计数频率等于 HCLK。 */
-static int bsp_i2s_start_temp_mclk(const i2s_ch_t *ch)
+/* 静音并排空后，先停数据线，再让 PC7 从复用输出切到推挽高电平。 */
+static int bsp_i2s_hold_pins(const i2s_ch_t *ch)
 {
-    if (ch->mck_port != GPIOC || ch->mck_pin != GPIO_PIN_7 ||
-        (RCC->CFGR & RCC_CFGR_PPRE1) != RCC_HCLK_DIV2 ||
-        BOARD_CPU_CLOCK_HZ != BSP_I2S_TEMP_MCLK_HZ * BSP_I2S_TEMP_MCLK_TICKS ||
-        __HAL_RCC_TIM3_IS_CLK_ENABLED())
-        return ERR_NOT_SUPPORT;
-
-    __HAL_RCC_TIM3_CLK_ENABLE();
-    __HAL_RCC_TIM3_FORCE_RESET();
-    __HAL_RCC_TIM3_RELEASE_RESET();
-    TIM3->ARR = BSP_I2S_TEMP_MCLK_TICKS - 1u;
-    TIM3->CCR2 = BSP_I2S_TEMP_MCLK_TICKS / 2u;
-    TIM3->CCMR1 = TIM_CCMR1_OC2M_2 | TIM_CCMR1_OC2M_1; /* PWM1 */
-    TIM3->CCER = TIM_CCER_CC2E;
-    TIM3->EGR = TIM_EGR_UG;
-    TIM3->CR1 = TIM_CR1_CEN;
-
-    /* 两个时钟源相位独立，先固定数据线，再切换 PC7 的复用功能。 */
+    if (ch->mck_port != GPIOC || ch->mck_pin != GPIO_PIN_7) return ERR_NOT_SUPPORT;
+    /* 切换 MODER 前预写 ODR，避免 GPIO 接管时先输出低电平。 */
     bsp_i2s_data_pins(ch, 1u);
-    MODIFY_REG(GPIOC->AFR[0], GPIO_AFRL_AFSEL7, GPIO_AF2_TIM3 << GPIO_AFRL_AFSEL7_Pos);
+    HAL_GPIO_WritePin(GPIOC, GPIO_PIN_7, GPIO_PIN_SET);
+    MODIFY_REG(GPIOC->MODER, GPIO_MODER_MODER7, GPIO_MODER_MODER7_0);
     return ERR_OK;
 }
 
-static void bsp_i2s_stop_temp_mclk(const i2s_ch_t *ch)
+static void bsp_i2s_restore_pins(const i2s_ch_t *ch)
 {
-    MODIFY_REG(GPIOC->AFR[0], GPIO_AFRL_AFSEL7, (uint32_t)ch->mck_af << GPIO_AFRL_AFSEL7_Pos);
-    TIM3->CR1 = 0u;
-    TIM3->CCER = 0u;
-    __HAL_RCC_TIM3_CLK_DISABLE();
+    /* AFR 一直保留 I2S3_MCK。先交还 MCLK，再交还 BCLK。 */
+    MODIFY_REG(GPIOC->MODER, GPIO_MODER_MODER7, GPIO_MODER_MODER7_1);
     bsp_i2s_data_pins(ch, 0u);
 }
 
@@ -356,7 +361,7 @@ int bsp_i2s_init(uint8_t idx)
     ch->running = 0u;
 
     /* PC7 在 96 kHz 时输出约 24.6 MHz。低速 GPIO 不满足 MCLK 要求。
-     * 引脚只在初始化时配置，避免重配 PLL 时提前把 PC7 从 TIM3 切回 I2S。 */
+     * 引脚只在初始化时配置，避免重配 PLL 时提前把 PC7 从 GPIO 切回 I2S。 */
     GPIO_InitTypeDef mck = {
         .Pin = ch->mck_pin, .Alternate = ch->mck_af, .Mode = GPIO_MODE_AF_PP,
         .Pull = GPIO_NOPULL, .Speed = GPIO_SPEED_FREQ_HIGH,
@@ -386,6 +391,7 @@ static const i2s_clk_cfg_t *bsp_i2s_find_clock(uint32_t freq_hz)
 
 static int bsp_i2s_start_transfer(i2s_ch_t *ch, const i2s_clk_cfg_t *cfg, uint8_t bits)
 {
+    bsp_clock_set_idle(0u);
     /* 停流后再改时钟（I2S 使能中写 I2SPR 无效） */
     int ret = bsp_i2s_stop_transfer(ch);
     if (ret != ERR_OK) return ret;
@@ -441,11 +447,11 @@ static int bsp_i2s_start_transfer(i2s_ch_t *ch, const i2s_clk_cfg_t *cfg, uint8_
 static void bsp_i2s_release_hold(i2s_ch_t *ch)
 {
     if (!ch->holding_mclk) return;
-    bsp_i2s_stop_temp_mclk(ch);
+    bsp_i2s_restore_pins(ch);
     ch->holding_mclk = 0u;
 }
 
-/* 沿用换钟时的静音时序。TIM3 已被占用时保留原时钟。 */
+/* 保持引脚电平，暂停 DMA 和 PLLI2S，等待下一次 begin 或 end。 */
 int bsp_i2s_play_hold_mclk(uint8_t idx)
 {
     if (idx != BOARD_I2S_0_IDX) return ERR_NOT_SUPPORT;
@@ -453,14 +459,14 @@ int bsp_i2s_play_hold_mclk(uint8_t idx)
     if (ch->holding_mclk) return ERR_OK;
     if (!ch->running || ch->queue_error != ERR_OK) return ERR_NOT_READY;
     if (ch->queue_count || ch->pcm_halves) return ERR_BUSY;
-    if (!(RCC->APB1LPENR & RCC_APB1LPENR_TIM3LPEN)) return ERR_NOT_SUPPORT;
 
-    int ret = bsp_i2s_start_temp_mclk(ch);
+    int ret = bsp_i2s_hold_pins(ch);
     if (ret != ERR_OK) return ret;
     ch->holding_mclk = 1u;
     ret = bsp_i2s_stop_transfer(ch);
     if (ret == ERR_OK) ret = bsp_i2s_pll_disable();
     if (ret != ERR_OK) bsp_i2s_release_hold(ch);
+    else bsp_i2s_gate_clocks(ch);
     return ret;
 }
 
@@ -475,7 +481,7 @@ int bsp_i2s_play_begin(uint8_t idx, uint32_t freq_hz, uint8_t bits)
     const i2s_clk_cfg_t *cfg = bsp_i2s_find_clock(freq_hz);
     if (!cfg) return ERR_NOT_SUPPORT;
     int ret = bsp_i2s_start_transfer(ch, cfg, bits);
-    /* 零帧 DMA 已启动才交还 PC7。启动失败也必须释放 TIM3。 */
+    /* 正常路径在零帧 DMA 启动后交还 PC7，失败时也恢复引脚复用。 */
     bsp_i2s_release_hold(ch);
     return ret;
 }
@@ -491,12 +497,12 @@ int bsp_i2s_play_reclock(uint8_t idx, uint32_t freq_hz)
 
     const i2s_clk_cfg_t *cfg = bsp_i2s_find_clock(freq_hz);
     if (!cfg) return ERR_NOT_SUPPORT;
-    int ret = bsp_i2s_start_temp_mclk(ch);
+    int ret = bsp_i2s_hold_pins(ch);
     if (ret != ERR_OK) return ret;
 
-    /* PLL 超时或 DMA 启动失败时也要还原引脚并释放定时器。 */
+    /* PLL 超时或 DMA 启动失败时也要还原引脚复用。 */
     ret = bsp_i2s_start_transfer(ch, cfg, ch->run_bits);
-    bsp_i2s_stop_temp_mclk(ch);
+    bsp_i2s_restore_pins(ch);
     return ret;
 }
 
@@ -583,6 +589,7 @@ int bsp_i2s_play_end(uint8_t idx)
     int rc = bsp_i2s_stop_transfer(&s_ch[idx]);
     bsp_i2s_release_hold(&s_ch[idx]);
     int pll_rc = bsp_i2s_pll_disable();
+    if (rc == ERR_OK && pll_rc == ERR_OK) bsp_i2s_gate_clocks(&s_ch[idx]);
     return rc == ERR_OK ? pll_rc : rc;
 }
 

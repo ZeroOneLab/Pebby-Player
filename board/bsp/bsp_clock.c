@@ -7,6 +7,7 @@
  */
 
 #include "bsp_clock.h"
+#include "app_config.h"
 
 #include "error_code.h"
 
@@ -42,6 +43,13 @@ static RCC_ClkInitTypeDef s_clk = {
 
 /* FLASH_ACR：等待周期（84MHz 需 2WS） */
 #define BSP_CLOCK_FLASH_LATENCY   FLASH_LATENCY_2
+#define BSP_CLOCK_RUN_HZ          84000000u
+#define BSP_CLOCK_IDLE_HZ         (BSP_CLOCK_RUN_HZ / 2u)
+
+#if APP_IDLE_LOW_POWER_EN
+/* RVDS ARM_CM4F 移植层在重置 SysTick 时同步更新 tickless 参数。 */
+extern void vPortSetupTimerInterrupt(void);
+#endif
 
 /* ================================================================
  *  公开 API
@@ -58,11 +66,61 @@ int bsp_clock_init(void)
     return ERR_OK;
 }
 
+void bsp_clock_set_idle(uint8_t idle)
+{
+#if APP_IDLE_LOW_POWER_EN
+    uint32_t saved = __get_PRIMASK();
+    const uint32_t target = idle ? BSP_CLOCK_IDLE_HZ : BSP_CLOCK_RUN_HZ;
+    __disable_irq();
+    if (SystemCoreClock == target ||
+        (idle && ((RCC->CR & RCC_CR_PLLI2SON) ||
+                  (RCC->APB1ENR & RCC_APB1ENR_TIM3EN) ||
+                  (RCC->AHB2ENR & RCC_AHB2ENR_OTGFSEN) ||
+                  (RCC->AHB1ENR & (RCC_AHB1ENR_DMA1EN | RCC_AHB1ENR_DMA2EN)) ||
+                  /* USART1 以 PCLK2 计算波特率，调试期间保持 84 MHz。 */
+                  (RCC->APB2ENR & (RCC_APB2ENR_ADC1EN | RCC_APB2ENR_USART1EN))))) {
+        __set_PRIMASK(saved);
+        return;
+    }
+
+    /* PLL、PLLQ 和 Flash 等待周期保持不变。先降 HCLK 后减 APB1 分频，
+     * 升频按相反顺序操作，防止 PCLK1 超过 42 MHz。两档 SPI2 均为 5.25 MHz。 */
+    SysTick->CTRL = SysTick_CTRL_CLKSOURCE_Msk | SysTick_CTRL_TICKINT_Msk;
+    uint32_t left = SysTick->VAL;
+    if (!left) left = SystemCoreClock / APP_OS_TICK_HZ;
+    if (idle) {
+        MODIFY_REG(RCC->CFGR, RCC_CFGR_HPRE, RCC_SYSCLK_DIV2);
+        __DSB();
+        MODIFY_REG(RCC->CFGR, RCC_CFGR_PPRE1, RCC_HCLK_DIV1);
+        left = (left + 1u) / 2u;
+    } else {
+        MODIFY_REG(RCC->CFGR, RCC_CFGR_PPRE1, RCC_HCLK_DIV2);
+        __DSB();
+        __NOP(); __NOP(); __NOP(); __NOP();
+        MODIFY_REG(RCC->CFGR, RCC_CFGR_HPRE, RCC_SYSCLK_DIV1);
+        left *= 2u;
+    }
+    __DSB();
+    __ISB();
+    SystemCoreClock = target;
+    vPortSetupTimerInterrupt();
+    /* 与 port.c 的部分节拍恢复相同。保留已挂起的节拍，不调用 HAL_InitTick。 */
+    SysTick->CTRL = SysTick_CTRL_CLKSOURCE_Msk | SysTick_CTRL_TICKINT_Msk;
+    SysTick->LOAD = (left < 2u ? 2u : left) - 1u;
+    SysTick->VAL = 0u;
+    SysTick->CTRL = SysTick_CTRL_CLKSOURCE_Msk | SysTick_CTRL_TICKINT_Msk | SysTick_CTRL_ENABLE_Msk;
+    SysTick->LOAD = target / APP_OS_TICK_HZ - 1u;
+    __set_PRIMASK(saved);
+#else
+    (void)idle;
+#endif
+}
+
 /* Stop 保留 PLL 和分频配置，唤醒时 HSI 上运行，SysTick 尚未恢复。 */
 int bsp_clock_resume_from_stop(void)
 {
     uint32_t started = DWT->CYCCNT;
-    const uint32_t limit = HSI_VALUE / 10u;
+    const uint32_t limit = (HSI_VALUE / 10u) >> ((RCC->CFGR & RCC_CFGR_HPRE) == RCC_SYSCLK_DIV2);
 
     if (__HAL_RCC_GET_SYSCLK_SOURCE() == RCC_CFGR_SWS_PLL) return ERR_OK;
     __HAL_RCC_HSE_CONFIG(RCC_HSE_ON);

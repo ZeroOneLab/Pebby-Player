@@ -10,7 +10,7 @@
  *
  * 上下文约定：
  *   - bsp_uart_init() / bsp_uart_send() / bsp_uart_recv() 只在调度器启动后的任务上下文调用；
- *   - ISR、启动失败、HardFault、栈溢出等异常停机使用 bsp_uart_send_raw()。
+ *   - ISR、HardFault、栈溢出等异常停机使用 bsp_uart_send_raw()。
  *
  * 使用示例：
  *   // 调度器启动后，任务上下文
@@ -30,16 +30,17 @@
  * @brief   初始化指定逻辑通道对应的硬件串口（时钟/GPIO/USART/NVIC）
  * @param   [in] idx: 逻辑通道号
  * @retval  ERR_OK     成功，普通发送可用
- * @retval  ERR_NO_MEM 硬件已初始化，但 TX 互斥锁创建失败；普通发送不可用，raw 发送仍可用
+ * @retval  ERR_NO_MEM 无法创建发送互斥锁，串口保持关闭
  * @retval  ERR_FAIL   HAL 串口初始化失败
  * @retval  ERR_PARAM  无效通道号 / 空洞 / 波特率为 0
- * @note    正常初始化在调度器启动后的任务上下文调用；bsp_system_boot_fail() 可在
- *          调度器启动前调用，仅为 raw 故障输出准备硬件与 TX 锁，之后不进入普通收发。
- *          通道号 → 硬件串口/引脚/波特率的映射集中在 bsp_uart.c 的 s_ch 配置表；
- *          重复调用会重新应用表配置，但不会重建 TX 锁，不要在收发过程中调用。
+ * @note    由同一任务串行管理开关，重复开启不重新配置。
  *          RXNE 中断仅在调用 bsp_uart_set_rx_hook() 注册回调后使能。
  */
 int bsp_uart_init(uint8_t idx);
+
+/** 停止中断、复位外设并将引脚置为模拟输入。也用于 App 启动时清理引导程序状态。 */
+int bsp_uart_deinit(uint8_t idx);
+uint8_t bsp_uart_is_enabled(uint8_t idx);
 
 /**
  * @brief   读取指定通道的波特率
@@ -99,7 +100,7 @@ int bsp_uart_recv(uint8_t idx, uint8_t *data, uint16_t size,
  * @retval  ERR_TIMEOUT   轮询次数耗尽
  * @retval  ERR_PARAM     参数无效
  * @note    每个硬件标志等待有固定次数上限，不承诺精确超时时长。
- *          只用于 BSP 内部启动失败、HardFault、栈溢出等异常停机；app/service 不得
+ *          只用于已开启调试口时的 HardFault、栈溢出等异常停机；app/service 不得
  *          作为常规发送路径使用。可能打断正常输出，不保证消息边界。
  */
 int bsp_uart_send_raw(uint8_t idx, const uint8_t *data, uint16_t size);

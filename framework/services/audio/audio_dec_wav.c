@@ -20,6 +20,7 @@
  * ================================================================ */
 
 #define WAV_PCM_BUF_SIZE        4096u   /**< 单个 PCM 缓冲；双缓冲共 8KB */
+#define WAV_SECTOR_BYTES        512u    /**< FatFs 固定扇区大小 */
 #define WAV_RIFF_HDR_SIZE       12u     /**< RIFF/WAVE 头 */
 #define WAV_CHUNK_HDR_SIZE      8u      /**< chunk 头 */
 #define WAV_FMT_BUF_SIZE        40u     /**< fmt chunk 最大读取量（含 WAVE_FORMAT_EXTENSIBLE） */
@@ -230,15 +231,19 @@ int wav_decode_frame(void *ctx_, audio_read_fn_t read, void *ud,
     uint32_t got = 0u;
     uint32_t n;
 
+    uint32_t want = ctx->num_channels == 1u ? WAV_PCM_BUF_SIZE / 2u : WAV_PCM_BUF_SIZE;
+    if (ctx->limited) {
+        if (!ctx->data_left) return 0;
+        /* 首块和定位后的首块读到扇区边界。优先保证完整 PCM 帧，绝不跳过音频。 */
+        uint32_t offset = (ctx->data_offset + ctx->data_size - ctx->data_left) % WAV_SECTOR_BYTES;
+        if (offset % ctx->frame_bytes == 0u) want -= offset;
+        if (want > ctx->data_left) want = ctx->data_left;
+    }
+    if (read(ud, out, want, &got)) return ERR_IO;
+    if (ctx->limited) ctx->data_left -= got;
+
     if (ctx->num_channels == 1u) {
         /* 单声道：读一半数据，原地从末尾向前扩为立体声 */
-        uint32_t want = WAV_PCM_BUF_SIZE / 2u;
-        if (ctx->limited) {
-            if (!ctx->data_left) return 0;
-            if (want > ctx->data_left) want = ctx->data_left;
-        }
-        if (read(ud, out, want, &got)) return ERR_IO;
-        if (ctx->limited) ctx->data_left -= got;
         if (got < 2u) return 0;
 
         n = got / 2u;
@@ -252,13 +257,6 @@ int wav_decode_frame(void *ctx_, audio_read_fn_t read, void *ud,
         *samples   = n;
     } else {
         /* 立体声：整帧直通；不足一帧的尾部丢弃 */
-        uint32_t want = WAV_PCM_BUF_SIZE;
-        if (ctx->limited) {
-            if (!ctx->data_left) return 0;
-            if (want > ctx->data_left) want = ctx->data_left;
-        }
-        if (read(ud, out, want, &got)) return ERR_IO;
-        if (ctx->limited) ctx->data_left -= got;
         if (got < 4u) return 0;
 
         n = got - (got % ctx->frame_bytes);

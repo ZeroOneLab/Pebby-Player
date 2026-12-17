@@ -25,7 +25,7 @@
 #define ES8388_IDLE_RATE_HZ         44100u /**< 空闲保持的 I2S 采样率，播放时按实际重配 */
 #define ES8388_DAC_SYNC_MS          10u
 #define ES8388_RECLOCK_SETTLE_MS    20u    /**< 释放 DAC 复位后，仍保持静音并送零帧 */
-#define ES8388_MCLK_SETTLE_MS       30u    /**< 临时 MCLK 交还 I2S 后，静音送零帧 */
+#define ES8388_MCLK_SETTLE_MS       30u    /**< MCLK 引脚交还 I2S 后，静音送零帧 */
 #define ES8388_DRAIN_MS             400u   /**< 含 8kHz 的两块 PCM 排队时间（ms） */
 #define ES8388_DAC_FORMAT_REG       0x17u
 #define ES8388_DAC_FORMAT_PCM16     0x18u
@@ -106,7 +106,7 @@ static int es8388_dac_low_power(es8388_t *dev, uint8_t enable)
     return actual == target ? ERR_OK : ERR_HW;
 }
 
-/* 进入时钟保持时，写入可能只完成一部分。恢复前检查实际值，允许一次瞬态总线错误。 */
+/* 进入静音保持时，写入可能只完成一部分。恢复前检查实际值，允许一次瞬态总线错误。 */
 static int es8388_restore_dac_power(es8388_t *dev)
 {
     int ret = es8388_dac_low_power(dev, 0u);
@@ -204,7 +204,7 @@ static int es8388_power(es8388_t *dev, uint8_t target)
         uint32_t rate = dev->sample_rate ? dev->sample_rate : ES8388_IDLE_RATE_HZ;
         ret = bsp_i2s_play_begin(dev->i2s_ch, rate, dev->bits);
         if (ret == ERR_OK) ret = es8388_reg_write(dev, ES8388_DAC_CONTROL3, ES8388_DAC_MUTED);
-        /* 从时钟保持直接进入 STOP 或发生故障，低功耗位可能仍在。 */
+        /* 从静音保持直接进入 STOP 或发生故障，低功耗位可能仍在。 */
         if (ret == ERR_OK) ret = es8388_restore_dac_power(dev);
         if (ret == ERR_OK) ret = es8388_reg_write(dev, 0x01, 0x50);
         if (ret == ERR_OK) ret = es8388_reg_write(dev, 0x00, 0x07);
@@ -369,6 +369,7 @@ static int es8388_init(audio_dev_base_t *base)
     /* 开机即进入静音空闲，I2S 循环发送零帧。 */
     ret = es8388_start_out1(dev);
     if (ret != ERR_OK) goto fail;
+    dev->power_state = ES8388_POWER_AWAKE;
     dev->power_lock = os_svc_mutex_create();
     if (!dev->power_lock) {
         ret = ERR_NO_MEM;
@@ -379,7 +380,6 @@ static int es8388_init(audio_dev_base_t *base)
     dev->volume = 0u; /* init_seq 已静音，OUT1 和 DAC 音量寄存器均为 0 */
     dev->volume_valid = 1u;
     dev->sample_rate = 0u;
-    dev->power_state = ES8388_POWER_AWAKE;
     base->status = AUDIO_DEV_STAT_READY;
     LOG_I("%s initialized", base->name);
     return ERR_OK;
@@ -488,7 +488,7 @@ static void es8388_output_fault(es8388_t *dev)
     (void)bsp_i2s_play_end(dev->i2s_ch);
 }
 
-/* 仅在已验证过换钟的单速档进入时钟保持。整机 STOP 仍走完整上下电。 */
+/* 仅在已验证过换钟的单速档进入静音保持。整机 STOP 仍走完整上下电。 */
 int es8388_idle_clock(es8388_t *dev)
 {
     if (!dev || dev->base.status != AUDIO_DEV_STAT_READY) return ERR_NOT_READY;
@@ -502,7 +502,7 @@ int es8388_idle_clock(es8388_t *dev)
         } else {
             ret = bsp_i2s_play_hold_mclk(dev->i2s_ch);
             if (ret == ERR_OK) {
-                /* 即使低功耗写入失败，仍保持 TIM3 供钟和静音，恢复时回读。 */
+                /* 即使低功耗写入失败，仍保持 PC7 高电平和静音，恢复时回读。 */
                 dev->power_state = ES8388_POWER_HOLD;
                 ret = es8388_dac_low_power(dev, 1u);
             } else if (ret != ERR_NOT_SUPPORT && ret != ERR_BUSY) {
@@ -521,7 +521,7 @@ static int es8388_reclock_muted(es8388_t *dev, uint32_t old_rate)
         bsp_i2s_play_is_running_at(dev->i2s_ch, old_rate, dev->bits)) {
         int ret = bsp_i2s_play_reclock(dev->i2s_ch, dev->sample_rate);
         if (ret == ERR_OK) os_svc_task_delay(ES8388_MCLK_SETTLE_MS);
-        /* 只有临时时钟不可用才回退。已开始换钟后的故障交给上层处理。 */
+        /* 只有不支持原位换钟才回退。已开始换钟后的故障交给上层处理。 */
         if (ret != ERR_NOT_SUPPORT) return ret;
     }
     return es8388_sync_dac(dev, 1u);

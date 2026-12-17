@@ -13,6 +13,7 @@
 #include "bsp_uart.h"
 
 #include "board_config.h"
+#include "bsp_clock.h"
 #include "error_code.h"
 #include "os_svc.h"
 
@@ -39,7 +40,7 @@ typedef struct {
     /* ── 运行时状态（回调/参数与 ISR 共享，声明 volatile） ── */
     bsp_uart_rx_hook_t volatile rx_hook;  /**< 接收回调（NULL=轮询消费）    */
     void *volatile               rx_arg;  /**< 接收回调参数                 */
-    uint8_t                      inited;  /**< 已初始化（中断使能切换判断） */
+    volatile uint8_t             inited;  /**< 已初始化（中断使能切换判断） */
 } uart_ch_t;
 
 /* 通道 0 = USART1：BOARD_LOG_0_UART_IDX 与 BOARD_SHELL_0_UART_IDX 同值，共用本通道 */
@@ -83,22 +84,82 @@ static IRQn_Type bsp_uart_irqn(USART_TypeDef *usart)
     return USART1_IRQn;
 }
 
+/* 由初始化失败或持有发送锁的关闭路径调用。启动时尚无发送任务。 */
+static void uart_power_off(uart_ch_t *ch)
+{
+    GPIO_InitTypeDef gpio = {0};
+    IRQn_Type irq = bsp_uart_irqn(ch->usart);
+    HAL_NVIC_DisableIRQ(irq);
+    ch->inited = 0u;
+    ch->rx_hook = NULL;
+    ch->rx_arg = NULL;
+    if (ch->usart == USART1) {
+        __HAL_RCC_USART1_FORCE_RESET();
+        __HAL_RCC_USART1_RELEASE_RESET();
+        __HAL_RCC_USART1_CLK_DISABLE();
+    } else if (ch->usart == USART2) {
+        __HAL_RCC_USART2_FORCE_RESET();
+        __HAL_RCC_USART2_RELEASE_RESET();
+        __HAL_RCC_USART2_CLK_DISABLE();
+    } else if (ch->usart == USART6) {
+        __HAL_RCC_USART6_FORCE_RESET();
+        __HAL_RCC_USART6_RELEASE_RESET();
+        __HAL_RCC_USART6_CLK_DISABLE();
+    }
+    HAL_NVIC_ClearPendingIRQ(irq);
+    __HAL_UART_RESET_HANDLE_STATE(&ch->hdl);
+    /* GPIO 端口由其他外设共享，只释放该通道的两个引脚。 */
+    bsp_uart_gpio_clock_enable(ch->tx_port);
+    bsp_uart_gpio_clock_enable(ch->rx_port);
+    gpio.Mode = GPIO_MODE_ANALOG;
+    gpio.Pull = GPIO_NOPULL;
+    gpio.Pin = ch->tx_pin;
+    HAL_GPIO_Init(ch->tx_port, &gpio);
+    gpio.Pin = ch->rx_pin;
+    HAL_GPIO_Init(ch->rx_port, &gpio);
+}
+
 /* ================================================================
  *  公开 API
  * ================================================================ */
 
-/* 初始化指定逻辑通道的硬件串口，并创建任务阶段共享发送锁 */
+uint8_t bsp_uart_is_enabled(uint8_t idx)
+{
+    return idx < UART_CH_MAX && s_ch[idx].inited;
+}
+
+int bsp_uart_deinit(uint8_t idx)
+{
+    if (idx >= UART_CH_MAX || !s_ch[idx].usart) return ERR_PARAM;
+    uart_ch_t *ch = &s_ch[idx];
+    if (ch->tx_lock) {
+        int rc = os_svc_mutex_lock(ch->tx_lock, OS_WAIT_FOREVER);
+        if (rc != ERR_OK) return rc;
+    }
+    uart_power_off(ch);
+    /* 保留锁，避免删除仍有发送任务等待的对象。 */
+    if (ch->tx_lock) (void)os_svc_mutex_unlock(ch->tx_lock);
+    return ERR_OK;
+}
+
+/* 仅在用户首次开启调试时分配发送锁。 */
 int bsp_uart_init(uint8_t idx)
 {
     if (idx >= UART_CH_MAX || s_ch[idx].baud == 0 || s_ch[idx].usart == NULL)
         return ERR_PARAM;
 
-    s_ch[idx].inited = 0u;
+    if (s_ch[idx].inited) return ERR_OK;
+    if (!s_ch[idx].tx_lock) s_ch[idx].tx_lock = os_svc_mutex_create();
+    if (!s_ch[idx].tx_lock) return ERR_NO_MEM;
 
     /* ── 时钟：GPIO 端口 + USART 外设（按端口/外设穷举）── */
     bsp_uart_gpio_clock_enable(s_ch[idx].tx_port);
     bsp_uart_gpio_clock_enable(s_ch[idx].rx_port);
+    /* 升频和 USART1 开钟必须连续，避免音频空闲任务在其间降频。 */
+    os_svc_enter_critical();
+    bsp_clock_set_idle(0u);
     bsp_uart_clock_enable(s_ch[idx].usart);
+    os_svc_exit_critical();
 
     /* ── GPIO：TX / RX 均为复用推挽，复用功能号由表给出（F4 引脚复用靠 AFR）── */
     GPIO_InitTypeDef gpio;
@@ -110,6 +171,8 @@ int bsp_uart_init(uint8_t idx)
     gpio.Alternate = s_ch[idx].tx_af;
     HAL_GPIO_Init(s_ch[idx].tx_port, &gpio);
 
+    /* 调试线拔下时令 RX 保持空闲电平，避免浮空误触发中断。 */
+    gpio.Pull      = GPIO_PULLUP;
     gpio.Pin       = s_ch[idx].rx_pin;
     gpio.Alternate = s_ch[idx].rx_af;
     HAL_GPIO_Init(s_ch[idx].rx_port, &gpio);
@@ -123,8 +186,10 @@ int bsp_uart_init(uint8_t idx)
     s_ch[idx].hdl.Init.Mode         = UART_MODE_TX_RX;
     s_ch[idx].hdl.Init.HwFlowCtl    = UART_HWCONTROL_NONE;
     s_ch[idx].hdl.Init.OverSampling = UART_OVERSAMPLING_16;
-    if (HAL_UART_Init(&s_ch[idx].hdl) != HAL_OK)
+    if (HAL_UART_Init(&s_ch[idx].hdl) != HAL_OK) {
+        uart_power_off(&s_ch[idx]);
         return ERR_FAIL;
+    }
 
     /* ── NVIC：RXNE 中断（优先级 10，落在 FreeRTOS"安全区"5~15，可安全调用 ISR API）── */
     HAL_NVIC_SetPriority(bsp_uart_irqn(s_ch[idx].usart), 10, 0);
@@ -134,12 +199,8 @@ int bsp_uart_init(uint8_t idx)
     if (s_ch[idx].rx_hook)
         __HAL_UART_ENABLE_IT(&s_ch[idx].hdl, UART_IT_RXNE);
 
-    /* 普通发送的任务级串行化；锁创建失败不阻止 raw 故障输出。 */
-    if (!s_ch[idx].tx_lock)
-        s_ch[idx].tx_lock = os_svc_mutex_create();
-
     s_ch[idx].inited = 1u;
-    return s_ch[idx].tx_lock ? ERR_OK : ERR_NO_MEM;
+    return ERR_OK;
 }
 
 /* 注册 / 注销通道接收回调（仅中断消费通道需要；未注册的通道走轮询接收） */
@@ -191,6 +252,11 @@ int bsp_uart_send(uint8_t idx, const uint8_t *data, uint16_t size,
                           timeout_ms == HAL_MAX_DELAY ? OS_WAIT_FOREVER : timeout_ms) != ERR_OK)
         return ERR_TIMEOUT;
 
+    /* 等待 TX 锁期间菜单可能关闭了串口。 */
+    if (!s_ch[idx].inited) {
+        (void)os_svc_mutex_unlock(s_ch[idx].tx_lock);
+        return ERR_NOT_READY;
+    }
     elapsed = HAL_GetTick() - start;
     if (timeout_ms != HAL_MAX_DELAY) {
         if (elapsed > timeout_ms || (timeout_ms != 0u && elapsed == timeout_ms)) {
@@ -242,6 +308,7 @@ int bsp_uart_send_raw(uint8_t idx, const uint8_t *data, uint16_t size)
 
     if (idx >= UART_CH_MAX || !s_ch[idx].usart || !data) return ERR_PARAM;
     if (size == 0u) return ERR_OK;
+    if (!s_ch[idx].inited) return ERR_NOT_READY;
     uart = s_ch[idx].usart;
     if ((uart->CR1 & (USART_CR1_UE | USART_CR1_TE)) != (USART_CR1_UE | USART_CR1_TE))
         return ERR_NOT_READY;

@@ -12,6 +12,7 @@
  *   - game.tetris.dir -> 俄罗斯方块竖握方向，默认屏幕在左
  *   - sys.wake_low / sys.wake_ext / sys.wake_play / sys.wake_sd -> 事件亮屏开关
  *   - sys.manual_guard -> 手动熄屏防误触开关
+ *   - sys.uart_debug   -> USART1 物理调试口，默认关闭，与 USB CDC 独立
  */
 
 #include "app_settings_ui.h"
@@ -63,6 +64,13 @@ static void tetris_direction_apply(const param_item_t *item)
     app_tetris_ui_direction_begin();
 }
 
+static void uart_debug_apply(const param_item_t *item)
+{
+    (void)item;
+    int ret = app_sys_uart_debug_apply();
+    if (ret != ERR_OK) LOG_W("apply UART debug failed: %d", ret);
+}
+
 static void alarm_apply(const param_item_t *item)
 {
     (void)item;
@@ -91,6 +99,7 @@ static const param_item_t s_ui_settings[] = {
     PARAM_I16("sys.alarm", g_app_clock_alarm, 7 * 60 * 2, 0, 2879, alarm_apply),
     PARAM_I16("sys.sleep_min", g_app_screen_sleep_minutes, 10, 0, APP_UI_SCREEN_OFF_MAX_MINUTES, NULL),
     PARAM_U8 ("sys.timer_sleep", g_app_screen_timer_sleep, 0, 0, 1, NULL),
+    PARAM_U8 ("sys.uart_debug", g_app_sys_uart_debug, 0, 0, 1, uart_debug_apply),
 };
 
 /* ================================================================
@@ -116,6 +125,7 @@ static int ui_value_of(app_setting_id_t id)
     case APP_SETTING_MANUAL_GUARD: return (int)g_app_screen_manual_guard;
     case APP_SETTING_ALARM: return (int)g_app_clock_alarm;
     case APP_SETTING_AUTO_SLEEP: return (int)g_app_screen_sleep_minutes;
+    case APP_SETTING_UART_DEBUG: return (int)g_app_sys_uart_debug;
     case APP_SETTING_TIMER_SLEEP: return (int)g_app_screen_timer_sleep;
     default:                     return 0;
     }

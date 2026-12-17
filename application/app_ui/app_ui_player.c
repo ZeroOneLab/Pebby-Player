@@ -1889,6 +1889,20 @@ void app_player_ui_play_loop(void)
         s_center_down = 0u;
     }
     player_center_update(now);
+    player_update_seek_preview();
+    /* 熄屏仍处理定位、拔卡和会话结束。亮屏后按最新位置分批追齐歌词。 */
+    if (!app_ui_screen_is_on()) {
+        audio_spectrum_set_active(0u);
+        s_text_ready = 0u;
+        if (s_view.track_id != track_id || display_flags != s_view.display_flags ||
+            (!lyric_meta_ready && s_view.meta.title[0] && s_view.meta.artist[0])) {
+            app_lyric_close();
+            s_lyric_suspended = 0u;
+            s_lyric_track_id = 0u;
+            s_lyric_status = ERR_AGAIN;
+        }
+        goto check_session;
+    }
     if (s_favorite_track_id != s_view.track_id) {
         PLAYER_PERF_START();
         s_favorite_selected = 0u;
@@ -1897,15 +1911,13 @@ void app_player_ui_play_loop(void)
         s_favorite_track_id = s_view.track_id;
         PLAYER_PERF_RECORD(PLAYER_PERF_FAVORITE);
     }
-    player_update_seek_preview();
     audio_spectrum_set_active((s_view.display_flags & APP_PLAYER_DISPLAY_SPECTRUM) &&
-                              s_view.state == APP_PLAYER_PLAYING && !s_view.seeking &&
-                              app_ui_screen_is_on());
+                              s_view.state == APP_PLAYER_PLAYING && !s_view.seeking);
     audio_spectrum_read(s_spectrum_levels);
 #if APP_POWER_EN
     s_power_result = app_power_get_status(&s_power);
 #endif
-    player_update_texts(s_view.track_id != track_id);
+    player_update_texts(!s_text_ready || s_view.track_id != track_id);
     if (!s_title_first_scroll && ((display_flags ^ s_view.display_flags) & APP_PLAYER_DISPLAY_INLINE))
         s_title_scroll_start = os_svc_get_tick_ms();
     if (s_view.track_id != s_lyric_track_id ||
@@ -1924,8 +1936,8 @@ void app_player_ui_play_loop(void)
 #if WEGUI_FONT_CHINESE_EN == 2
     if (display_flags != s_view.display_flags) s_font_dirty = 1u;
 #endif
-    if (app_ui_screen_is_on()) player_update_rows();
-    else s_text_ready = 0u;
+    player_update_rows();
+check_session:
     if (s_view.state == APP_PLAYER_ERROR || s_view.state == APP_PLAYER_COMPLETED ||
         s_view.state == APP_PLAYER_IDLE) {
         menu_t *destination = m_music_play.fatherMenu;

@@ -18,8 +18,7 @@
 
 #define AUDIO_TASK_STACK_WORDS  576u   /**< 32 位字，覆盖 FLAC 定位时的嵌套解码和 SD 读取 */
 #define AUDIO_DRAIN_TIMEOUT_MS  400u   /**< 覆盖 8kHz 下两块 PCM 的输出等待 */
-#define AUDIO_IDLE_TIMEOUT_MS   10000u /**< 连续停止或暂停，避开切歌和短暂停顿 */
-#define AUDIO_PAUSE_POLL_MS     10u    /**< 暂停期间控制轮询周期 */
+#define AUDIO_IDLE_TIMEOUT_MS   500u   /**< 开机空闲、停止或暂停后留半秒给切歌，条件未满足时同周期重试 */
 #define AUDIO_DEINIT_TIMEOUT_MS 2000u  /**< 任务退出等待上限 */
 
 extern const audio_codec_ops_t mp3_codec_ops;
@@ -57,6 +56,8 @@ static volatile uint8_t s_shutdown;                /**< 任务退出请求 */
 static os_task_handle_t volatile s_task;           /**< 常驻解码任务 */
 static os_mutex_handle_t s_info_mutex;            /**< 元数据复制的任务互斥锁 */
 static os_semaphore_handle_t s_play_sem;           /**< 播放请求信号量 */
+/* 单独唤醒暂停循环，避免迟到的控制通知触发旧曲重播。 */
+static os_semaphore_handle_t s_control_sem;
 
 /* 指定格式查表，自动模式通过数据源魔数匹配 */
 static const audio_codec_ops_t *resolve_codec(const audio_play_config_t *cfg)
@@ -279,7 +280,11 @@ static int play_frames(const audio_play_config_t *cfg,
                 paused_since = os_svc_get_tick_ms();
                 s_on_idle();
             }
-            os_svc_task_delay(AUDIO_PAUSE_POLL_MS);
+            /* 控制事件可以合并，实际请求以上方状态为准。频繁调音量也不延后空闲时限。 */
+            uint32_t elapsed = os_svc_get_tick_ms() - paused_since;
+            uint32_t wait = elapsed < AUDIO_IDLE_TIMEOUT_MS ? AUDIO_IDLE_TIMEOUT_MS - elapsed : 0u;
+            if (s_state == AUDIO_STATE_PAUSED && !s_seek_pending)
+                (void)os_svc_semaphore_take(s_control_sem, s_on_idle ? wait : OS_WAIT_FOREVER);
             continue;
         }
         if (paused_off) {
@@ -383,7 +388,10 @@ int audio_svc_init(void (*on_idle)(void))
     s_info_mutex = os_svc_mutex_create();
     if (!s_info_mutex) return ERR_NO_MEM;
     s_play_sem = os_svc_semaphore_create(1u, 0u);
-    if (!s_play_sem) {
+    if (s_play_sem) s_control_sem = os_svc_semaphore_create(1u, 0u);
+    if (!s_play_sem || !s_control_sem) {
+        if (s_play_sem) os_svc_semaphore_delete(s_play_sem);
+        s_play_sem = NULL;
         os_svc_mutex_delete(s_info_mutex);
         s_info_mutex = NULL;
         return ERR_NO_MEM;
@@ -394,6 +402,8 @@ int audio_svc_init(void (*on_idle)(void))
     s_task = os_svc_task_create("audio_svc", decode_task, NULL,
                                 AUDIO_TASK_STACK_WORDS, OS_PRIO_HIGH);
     if (!s_task) {
+        os_svc_semaphore_delete(s_control_sem);
+        s_control_sem = NULL;
         os_svc_semaphore_delete(s_play_sem);
         s_play_sem = NULL;
         os_svc_mutex_delete(s_info_mutex);
@@ -413,12 +423,15 @@ int audio_svc_deinit(void)
     s_shutdown = 1u;
     audio_spectrum_reset();
     if (s_state != AUDIO_STATE_IDLE) s_state = AUDIO_STATE_STOPPING;
+    os_svc_semaphore_give(s_control_sem);
     os_svc_semaphore_give(s_play_sem);
     start = os_svc_get_tick_ms();
     while (s_task) {
         if (os_svc_get_tick_ms() - start >= AUDIO_DEINIT_TIMEOUT_MS) return ERR_TIMEOUT;
         os_svc_task_delay(1u);
     }
+    os_svc_semaphore_delete(s_control_sem);
+    s_control_sem = NULL;
     os_svc_semaphore_delete(s_play_sem);
     s_play_sem = NULL;
     os_svc_mutex_delete(s_info_mutex);
@@ -461,6 +474,7 @@ int audio_svc_stop(void)
     }
     s_state = AUDIO_STATE_STOPPING;
     audio_spectrum_reset();
+    os_svc_semaphore_give(s_control_sem);
     os_svc_exit_critical();
     return ERR_OK;
 }
@@ -489,6 +503,7 @@ int audio_svc_resume(void)
     }
     s_state = AUDIO_STATE_PLAYING;
     audio_spectrum_reset();
+    os_svc_semaphore_give(s_control_sem);
     os_svc_exit_critical();
     return ERR_OK;
 }
@@ -509,6 +524,7 @@ int audio_svc_seek(uint32_t position_ms)
         s_seeking = 1u;
         s_seek_pending = 1u;
         audio_spectrum_reset();
+        if (s_state == AUDIO_STATE_PAUSED) os_svc_semaphore_give(s_control_sem);
     }
     os_svc_exit_critical();
     return rc;
@@ -592,6 +608,7 @@ static int submit_output_effects(audio_dev_output_effects_t effects, uint8_t fie
     else {
         s_output_target = effects;
         s_output_pending = 1u;
+        if (s_state == AUDIO_STATE_PAUSED) os_svc_semaphore_give(s_control_sem);
     }
     os_svc_exit_critical();
     return ERR_OK;
@@ -639,6 +656,11 @@ int audio_svc_get_stereo_strength(uint8_t *strength, uint8_t *pending, int *resu
 int audio_svc_set_volume(uint8_t vol)
 {
     if (vol > AUDIO_DEV_VOLUME_MAX) return ERR_RANGE;
-    s_volume = vol;
+    os_svc_enter_critical();
+    if (s_volume != vol) {
+        s_volume = vol;
+        if (s_state == AUDIO_STATE_PAUSED) os_svc_semaphore_give(s_control_sem);
+    }
+    os_svc_exit_critical();
     return ERR_OK;
 }

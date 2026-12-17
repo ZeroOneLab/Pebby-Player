@@ -39,36 +39,13 @@ const char *bsp_system_get_chip_id(void)
     return g_chip_id;
 }
 
-/* 启动失败不进入正常业务；按实际时钟尽力输出诊断后等待重新上电。 */
+/* 此时尚未加载用户设置。保留 SWD 可读的错误现场，不额外启动串口。 */
 void bsp_system_boot_fail(const char *reason, int error)
 {
-    static const char prefix[] = "\r\n[BOOT] fatal: ";
-    static const char code_prefix[] = " code=0x";
-    static const char digits[] = "0123456789ABCDEF";
-    char code[10];
-    uint16_t length = 0u;
-    uint32_t value = (uint32_t)error;
-
-    SystemCoreClockUpdate();
-    /* 锁创建失败不影响 raw 故障输出；硬件初始化成功即可尝试发送。 */
-    (void)bsp_uart_init(BOARD_LOG_0_UART_IDX);
-
-    (void)bsp_uart_send_raw(BOARD_LOG_0_UART_IDX,
-                            (const uint8_t *)prefix, sizeof(prefix) - 1u);
-    if (reason) {
-        while (length < 96u && reason[length] != '\0') length++;
-        (void)bsp_uart_send_raw(BOARD_LOG_0_UART_IDX,
-                                (const uint8_t *)reason, length);
-    }
-    for (uint32_t i = 0u; i < 8u; i++)
-        code[i] = digits[(value >> (28u - i * 4u)) & 0xFu];
-    code[8] = '\r';
-    code[9] = '\n';
-    (void)bsp_uart_send_raw(BOARD_LOG_0_UART_IDX,
-                            (const uint8_t *)code_prefix, sizeof(code_prefix) - 1u);
-    (void)bsp_uart_send_raw(BOARD_LOG_0_UART_IDX,
-                            (const uint8_t *)code, sizeof(code));
-
+    static const char *volatile boot_reason;
+    static volatile int boot_error;
+    boot_reason = reason;
+    boot_error = error;
     for (;;) { __WFI(); }
 }
 
@@ -302,6 +279,8 @@ uint64_t bsp_system_get_run_time_counter(void)
 void bsp_system_init(void)
 {
     HAL_Init();
+    /* Bootloader 可能已启用 USART1。App 在加载用户设置之前先释放串口和引脚。 */
+    (void)bsp_uart_deinit(BOARD_LOG_0_UART_IDX);
     bsp_system_tick_init();
 }
 

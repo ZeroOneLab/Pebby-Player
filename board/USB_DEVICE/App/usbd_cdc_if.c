@@ -19,6 +19,7 @@
 #endif
 
 static os_mutex_handle_t s_tx_mutex;
+static void (*volatile s_rx_notify)(void);
 static volatile uint8_t s_initialized;
 static volatile uint8_t s_active;
 static volatile uint8_t s_enabled = 1u;
@@ -39,6 +40,17 @@ static uint8_t s_rx_ring[CDC_RX_SIZE];
 static uint32_t s_tx_packet[CDC_PACKET_SIZE / 4u];
 static uint32_t s_rx_packet[CDC_PACKET_SIZE / 4u];
 static uint8_t s_line_coding[7] = {0x00u, 0xc2u, 0x01u, 0x00u, 0u, 0u, 8u};
+
+void usb_cdc_if_set_rx_notify(void (*notify)(void))
+{
+    s_rx_notify = notify;
+}
+
+static void cdc_notify_reader(void)
+{
+    void (*notify)(void) = s_rx_notify;
+    if (notify) notify();
+}
 
 static int cdc_ready(void)
 {
@@ -114,6 +126,7 @@ void usb_cdc_if_bus_resume(void)
 {
     cdc_rx_rearm();
     cdc_tx_kick();
+    if (s_rx_write != s_rx_read) cdc_notify_reader();
 }
 
 static int8_t cdc_class_init(void)
@@ -174,6 +187,7 @@ static int8_t cdc_receive(uint8_t *buf, uint32_t *len)
         for (uint32_t i = 0u; i < *len; i++)
             s_rx_ring[(s_rx_write + i) & (CDC_RX_SIZE - 1u)] = buf[i];
         s_rx_write += *len;
+        if (*len) cdc_notify_reader();
     }
     /* 空间不足一个包时不再装填 OUT，主机收到 NAK；任务读出后恢复。 */
     cdc_rx_rearm();

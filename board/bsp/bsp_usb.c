@@ -3,6 +3,7 @@
  * @brief   STM32F401 USB OTG FS 硬件绑定（无 VBUS 检测，不占用 UART 引脚）
  */
 #include "bsp_usb.h"
+#include "bsp_clock.h"
 
 #include "stm32f4xx_hal.h"
 
@@ -24,6 +25,7 @@ int bsp_usb_init(void)
         (uint64_t)src * n != (uint64_t)48000000u * m * q)
         return ERR_NOT_READY;
 
+    bsp_clock_set_idle(0u);
     __HAL_RCC_GPIOA_CLK_ENABLE();
     __HAL_RCC_USB_OTG_FS_CLK_ENABLE();
     __HAL_RCC_USB_OTG_FS_FORCE_RESET();

@@ -27,6 +27,9 @@ typedef struct {
  */
 int usb_cdc_if_init(void);
 
+/** 注册常驻接收通知。回调可能在 USB 中断中运行，只用于唤醒读任务。 */
+void usb_cdc_if_set_rx_notify(void (*notify)(void));
+
 /**
  * @brief   查询是否已准备数据面（不表示已枚举）
  * @param   无

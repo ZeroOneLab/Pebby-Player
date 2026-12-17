@@ -59,7 +59,6 @@
 #include "board_config.h"
 #include "bsp_clock.h"
 #include "bsp_system.h"
-#include "bsp_uart.h"
 
 #if APP_I2C_EN
 #include "swi2c.h"
@@ -152,6 +151,8 @@ static void app_audio_try_hold_clock(void)
     if (app_usb_idle_acquire() != ERR_OK) return;
 #endif
     int ret = es8388_idle_clock(&s_codec);
+    /* 在 USB 空闲锁内降频，避免与 USB 启动交错。 */
+    if (ret == ERR_OK) bsp_clock_set_idle(1u);
 #if APP_USB_EN
     app_usb_idle_release();
 #endif
@@ -288,12 +289,8 @@ static void app_main_task(void *arg)
     bsp_system_set_os_tick_active();
 
 #if APP_LOG_EN
-    if (log_svc_init() != ERR_OK) {
-        static const char message[] = "\r\n[BOOT] log init failed\r\n";
-        (void)bsp_uart_send_raw(BOARD_LOG_0_UART_IDX,
-                                (const uint8_t *)message, sizeof(message) - 1u);
-        /* 日志不可用不阻塞启动；LOG_* 会因引擎未初始化而 no-op。 */
-    }
+    /* 设置加载前 USART1 关闭。日志服务不可用时 LOG_* 自动跳过。 */
+    (void)log_svc_init();
 #endif
 
     /* 参数存储先于 USB 启动，确保关闭的控制台不会等待终端或输出启动日志。 */

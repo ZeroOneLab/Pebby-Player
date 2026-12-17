@@ -40,16 +40,16 @@ uint8_t bsp_i2s_play_is_running_at(uint8_t idx, uint32_t freq_hz, uint8_t bits);
 int bsp_i2s_play_begin(uint8_t idx, uint32_t freq_hz, uint8_t bits);
 
 /**
- * @brief   静音并排空后按原位宽换钟，期间临时用 TIM3_CH2 输出 MCLK。
- * @retval  ERR_NOT_SUPPORT 目标采样率或临时 MCLK 不可用，原时钟未改动
+ * @brief   静音并排空后按原位宽换钟，期间将 PC7 固定为高电平。
+ * @retval  ERR_NOT_SUPPORT 目标采样率或 MCLK 引脚不支持，原时钟未改动
  * @retval  ERR_NOT_READY   原 DMA 未运行或已报错
  * @retval  ERR_BUSY        仍有待播 PCM
  * @note    仅用于板上 I2S3，调用方串行控制输出。启动错误同 bsp_i2s_play_begin。
  */
 int bsp_i2s_play_reclock(uint8_t idx, uint32_t freq_hz);
 
-/** 在已静音且排空的 I2S3 上用 TIM3 保持 MCLK，暂停 DMA 和 PLLI2S。
- *  必须与 begin/end 串行。begin 恢复传输，end 释放临时时钟。 */
+/** 在已静音且排空的 I2S3 上将 MCLK 引脚固定为高电平，暂停 DMA 和 PLLI2S。
+ *  必须与 begin/end 串行。begin 恢复传输，end 恢复引脚复用。 */
 int bsp_i2s_play_hold_mclk(uint8_t idx);
 
 /**

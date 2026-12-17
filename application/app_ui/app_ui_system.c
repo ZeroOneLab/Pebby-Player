@@ -36,6 +36,7 @@
 #include "lcd_driver.h"
 
 #include "bsp_system.h"
+#include "shell_svc.h"
 #include "error_code.h"
 #include "lcd_wegui_tip.h"
 #if APP_TIME_EN
@@ -62,6 +63,7 @@
  *  显示缓冲与控件数据源
  * ================================================================ */
 
+uint8_t g_app_sys_uart_debug;
 char g_app_sys_model[16]   = APP_PRODUCT_MODEL;
 char g_app_sys_version[16] = APP_FIRMWARE_VERSION;
 char g_app_sys_temp[8]     = "--";
@@ -340,6 +342,36 @@ void app_sys_save_menu_loop(void)
 #if APP_STORAGE_PARAM_EN
     app_settings_ui_save(APP_SETTING_MENU_LOOP);
 #endif
+}
+
+int app_sys_uart_debug_apply(void)
+{
+    int ret = shell_svc_set_uart(g_app_sys_uart_debug);
+    g_app_sys_uart_debug = shell_svc_uart_enabled();
+    return ret;
+}
+
+void app_sys_uart_debug_change(void)
+{
+#if APP_STORAGE_PARAM_EN
+    uint8_t previous = shell_svc_uart_enabled();
+#endif
+    int ret = app_sys_uart_debug_apply();
+#if APP_STORAGE_PARAM_EN
+    /* 先应用再保存，写入失败时回滚硬件状态并同步复选框。 */
+    if (ret == ERR_OK) {
+        ret = app_settings_ui_save(APP_SETTING_UART_DEBUG);
+        if (ret != ERR_OK) {
+            g_app_sys_uart_debug = previous;
+            (void)app_sys_uart_debug_apply();
+        }
+    }
+#endif
+    if (ret != ERR_OK) {
+        LOG_W("UART debug setting failed: %d", ret);
+        wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
+                               "设置失败" : "Setting failed", APP_UI_TIME_TIP_MS);
+    }
 }
 
 /* 开启性能窗口时简述显示内容，关闭时直接收起。 */

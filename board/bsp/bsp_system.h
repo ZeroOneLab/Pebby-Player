@@ -16,7 +16,7 @@
 #include <stdint.h>
 
 /**
- * @brief   启动失败时尽力输出串口诊断并停机，不启动正常业务
+ * @brief   启动失败时保留供调试器读取的故障原因和错误码并停机
  * @param   [in] reason: 静态故障说明
  * @param   [in] error: 错误码
  * @note    仅在启动调度器之前调用，不依赖日志服务，不返回。

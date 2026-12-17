@@ -83,6 +83,33 @@ static sdio_ch_t s_ch[] = {
    PLL 未启用或参数无效时使用该值以避免除零，不代表实际时钟有效。 */
 #define BSP_SDIO_SDIOCLK_FALLBACK_HZ   48000000u
 
+/* 本板 DMA2 仅供 SDIO。持有 io_mutex，整次请求（含所有批次）共用一次开钟。
+ * 等待 DMA 完成时 CPU 可以睡眠，不能关闭 DMA2LPEN。 */
+static void sdio_dma_clock_on(void)
+{
+    os_svc_enter_critical();
+    __HAL_RCC_DMA2_CLK_ENABLE();
+    os_svc_exit_critical();
+}
+
+static void sdio_dma_clock_idle(const sdio_ch_t *ch)
+{
+    os_svc_enter_critical();
+    /* 异常中止未完成或其他流在用时，保留时钟。 */
+    if ((ch->hdma.State == HAL_DMA_STATE_READY || ch->hdma.State == HAL_DMA_STATE_RESET) &&
+        !((DMA2_Stream0->CR | DMA2_Stream1->CR | DMA2_Stream2->CR | DMA2_Stream3->CR |
+           DMA2_Stream4->CR | DMA2_Stream5->CR | DMA2_Stream6->CR | DMA2_Stream7->CR) & DMA_SxCR_EN)) {
+        /* SDIO 错误中断也可能访问 DMA。下一批启动成功后再开放两路 IRQ。 */
+        HAL_NVIC_DisableIRQ(ch->dma_irqn);
+        HAL_NVIC_DisableIRQ(SDIO_IRQn);
+        HAL_NVIC_ClearPendingIRQ(ch->dma_irqn);
+        HAL_NVIC_ClearPendingIRQ(SDIO_IRQn);
+        __DSB();
+        __HAL_RCC_DMA2_CLK_DISABLE();
+    }
+    os_svc_exit_critical();
+}
+
 /* 读 RCC 推导 SDIOCLK：SDIOCLK = (HSE / PLLM) × PLLN / PLLQ */
 static uint32_t bsp_sdio_sdioclk_hz(void)
 {
@@ -246,7 +273,7 @@ int bsp_sdio_init(uint8_t idx)
     bsp_sdio_gpio_clock_enable(ch->ck_port);
     bsp_sdio_gpio_clock_enable(ch->cmd_port);
     __HAL_RCC_SDIO_CLK_ENABLE();
-    __HAL_RCC_DMA2_CLK_ENABLE();
+    sdio_dma_clock_on();
 
     ch->hdma.Instance = ch->dma;
     ch->hdma.Init.Channel = DMA_CHANNEL_4;
@@ -321,6 +348,7 @@ int bsp_sdio_init(uint8_t idx)
     MODIFY_REG(ch->sdio->CLKCR, SDIO_CLKCR_CLKDIV | SDIO_CLKCR_PWRSAV,
                div | ch->hsd.Init.ClockPowerSave);
     ch->hsd.Init.ClockDiv = div;
+    sdio_dma_clock_idle(ch);
 
     LOG_I("[sdio%u] init ok, %lu blocks x %luB (%s), rca=0x%04lx, clock=%lu Hz",
           idx,
@@ -337,6 +365,8 @@ failed:
     HAL_NVIC_DisableIRQ(SDIO_IRQn);
     if (ch->hdma.Instance) HAL_DMA_DeInit(&ch->hdma);
     if (ch->hsd.State != HAL_SD_STATE_RESET) HAL_SD_DeInit(&ch->hsd);
+    sdio_dma_clock_idle(ch);
+    __HAL_RCC_SDIO_CLK_DISABLE();
     memset(&ch->hsd.SdCard, 0, sizeof(ch->hsd.SdCard));
     os_svc_mutex_unlock(ch->io_mutex);
     return rc;
@@ -350,12 +380,12 @@ int bsp_sdio_deinit(uint8_t idx)
     if (idx >= SDIO_CH_MAX || s_ch[idx].sdio == NULL) return ERR_PARAM;
     ch = &s_ch[idx];
     if (ch->io_mutex) os_svc_mutex_lock(ch->io_mutex, OS_WAIT_FOREVER);
+    sdio_dma_clock_on();
     HAL_NVIC_DisableIRQ(ch->dma_irqn);
     HAL_NVIC_DisableIRQ(SDIO_IRQn);
     if (ch->hsd.State != HAL_SD_STATE_RESET) HAL_SD_DeInit(&ch->hsd);
     if (ch->hdma.Instance) HAL_DMA_DeInit(&ch->hdma);
-    HAL_NVIC_ClearPendingIRQ(ch->dma_irqn);
-    HAL_NVIC_ClearPendingIRQ(SDIO_IRQn);
+    sdio_dma_clock_idle(ch);
     __HAL_RCC_SDIO_CLK_DISABLE();
     memset(&ch->hsd.SdCard, 0, sizeof(ch->hsd.SdCard));
     if (ch->io_mutex) os_svc_mutex_unlock(ch->io_mutex);
@@ -462,6 +492,7 @@ static int bsp_sdio_transfer(uint8_t idx, uint8_t *buf, uint32_t lba,
     if (!ch->io_mutex || !ch->done) return ERR_NOT_READY;
     rc = os_svc_mutex_lock(ch->io_mutex, timeout_ms);
     if (rc != ERR_OK) return rc;
+    sdio_dma_clock_on();
     if (!bsp_sdio_card_ready(idx)) {
         rc = ERR_BUSY;
         goto done;
@@ -487,6 +518,7 @@ static int bsp_sdio_transfer(uint8_t idx, uint8_t *buf, uint32_t lba,
         buf += blocks * 512u;
     }
 done:
+    sdio_dma_clock_idle(ch);
     os_svc_mutex_unlock(ch->io_mutex);
     return rc;
 }

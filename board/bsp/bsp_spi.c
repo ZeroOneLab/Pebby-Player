@@ -190,6 +190,9 @@ int bsp_spi_init(uint8_t idx)
     if (HAL_SPI_Init(&s_ch[idx].hdl) != HAL_OK)
         return ERR_FAIL;
 
+    /* OLED 使用同步阻塞发送，CPU 睡眠时没有在途的 SPI2 传输。 */
+    if (s_ch[idx].spi == SPI2) __HAL_RCC_SPI2_CLK_SLEEP_DISABLE();
+
     /* 记录实际时钟，供上层核对（目标频率无法精确表示时与目标值不同） */
     s_ch[idx].clock_hz = clock_hz;
 

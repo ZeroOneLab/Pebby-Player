@@ -33,6 +33,9 @@ typedef struct {
 int bsp_clock_init(void);
 int bsp_clock_resume_from_stop(void);
 
+/** 仅限调度器运行后的任务上下文。音频空闲时请求半速，启动 I2S、USB 或调试串口前恢复。 */
+void bsp_clock_set_idle(uint8_t idle);
+
 /**
  * @brief   查询系统时钟频率（读回 RCC 实际配置）
  * @param   无
