@@ -64,6 +64,9 @@
 #include "swi2c.h"
 #endif
 
+/* 单位为 32 位字，预留收藏建目录、SDIO 等待和浮点上下文切换的空间。 */
+#define APP_MAIN_STACK_WORDS 384u
+
 /* 由链接器直接放入 AXF、HEX 和 BIN，直烧不依赖 SD 升级流程写入的 trailer。 */
 typedef char app_version_must_fit[
     sizeof(APP_FIRMWARE_VERSION) <= APP_IMAGE_VERSION_TEXT_BYTES ? 1 : -1];
@@ -509,7 +512,7 @@ void app_main(void)
     ret = bsp_system_tick_start();
     if (ret != ERR_OK) bsp_system_boot_fail("system time init failed", ret);
 
-    task = os_svc_task_create("app_main", app_main_task, NULL, 320u, OS_PRIO_NORMAL);
+    task = os_svc_task_create("app_main", app_main_task, NULL, APP_MAIN_STACK_WORDS, OS_PRIO_NORMAL);
     if (!task) bsp_system_boot_fail("app_main task create failed", ERR_NO_MEM);
 
     os_svc_start_scheduler();

@@ -39,14 +39,19 @@
 #define ES8388_STEREO_SHIFT         2u
 #define ES8388_EFFECT_I2C_TIMEOUT_MS 0u    /**< 音效更新不等待其他总线使用者 */
 #define ES8388_DAC_CONTROL3         0x19u
-#define ES8388_DAC_MUTED            0x26u
-#define ES8388_DAC_UNMUTED          0x22u
+/* DACLeR 让左右声道同时跟随 LDACVOL。静音配置期间仍用 4 LRCK 的快速斜坡。 */
+#define ES8388_DAC_LINKED           0x2Au  /**< SoftRamp | DACLeR | 默认低位 */
+#define ES8388_DAC_MUTED            (ES8388_DAC_LINKED | 0x04u)
+#define ES8388_DAC_RAMP_32          0x40u
+#define ES8388_DAC_RAMP_64          0x80u
+#define ES8388_DAC_RAMP_128         0xC0u
 #define ES8388_LDAC_VOL_REG         0x1Au
 #define ES8388_RDAC_VOL_REG         0x1Bu
 #define ES8388_CHIP_POWER           0x02u
 #define ES8388_ADC_POWER_DOWN       0xAAu  /**< 仅 ADC 数字域、状态机、DLL 和参考，DAC 各位保持 0 */
 #define ES8388_DAC_DIGITAL_RESET    0x54u  /**< DAC 数字域、状态机和 DLL */
 #define ES8388_DAC_POWER            0x04u
+#define ES8388_DAC_ONLY_ON          0x00u  /**< DAC 已上电，输出驱动仍关闭 */
 #define ES8388_LOW_POWER1           0x05u
 #define ES8388_LP_DAC_MASK          0xC0u  /**< 仅 LPDACL / LPDACR，保留输出级和其他位 */
 #define ES8388_DAC_OUT1_ON          0x30u
@@ -158,13 +163,12 @@ static int es8388_chip_power_checked(es8388_t *dev, uint8_t target)
     return actual == target ? ERR_OK : ERR_HW;
 }
 
-/* VMID 充电后切回 500 kΩ 分压，在静音状态下接通 OUT1 并同步 DAC。 */
+/* 冷启动和 STOP 唤醒时，先让 DAC 在零帧下完成同步，最后才接通 OUT1。 */
 static int es8388_start_out1(es8388_t *dev)
 {
     os_svc_task_delay(ES8388_VMID_CHARGE_MS);
     int ret = es8388_reg_write(dev, 0x00, 0x06);
-    if (ret == ERR_OK) ret = es8388_reg_write(dev, ES8388_DAC_POWER, ES8388_DAC_OUT1_ON);
-    if (ret == ERR_OK) os_svc_task_delay(ES8388_SETTLE_MS);
+    if (ret == ERR_OK) ret = es8388_reg_write(dev, ES8388_DAC_POWER, ES8388_DAC_ONLY_ON);
     if (ret == ERR_OK) ret = es8388_sync_dac(dev, 0u);
     if (ret != ERR_OK) return ret;
 
@@ -176,6 +180,11 @@ static int es8388_start_out1(es8388_t *dev)
         LOG_W("ADC power down failed (%d), restoring CHIPPOWER", ret);
         ret = es8388_chip_power_checked(dev, 0x00u);
     }
+    if (ret == ERR_OK) {
+        os_svc_task_delay(ES8388_RECLOCK_SETTLE_MS);
+        ret = es8388_reg_write(dev, ES8388_DAC_POWER, ES8388_DAC_OUT1_ON);
+    }
+    if (ret == ERR_OK) os_svc_task_delay(ES8388_SETTLE_MS);
     return ret;
 }
 
@@ -296,6 +305,39 @@ static int es8388_set_output_effects(audio_dev_base_t *base, const audio_dev_out
  *  虚表函数 —— 初始化 / 反初始化
  * ================================================================ */
 
+/* 单独复位 MCU 时，ES8388 可能一直带电。只复用本驱动已配置的单速通路。
+ * 在重新输出 MCLK 前先静音。上电默认值、待机、双速或读回不符均走完整初始化。 */
+static uint8_t es8388_retained_output(es8388_t *dev, uint8_t *gain)
+{
+    static const uint8_t expected[][2] = {
+        {ES8388_DAC_POWER, ES8388_DAC_OUT1_ON}, {ES8388_CHIP_POWER, ES8388_ADC_POWER_DOWN},
+        {0x00, 0x06}, {0x01, 0x50}, {0x03, 0xFF}, {0x08, 0x00},
+        {ES8388_DAC_RATE_REG, ES8388_DAC_RATE_SINGLE},
+        {0x27, 0x80}, {0x2A, 0x80}, {0x2B, 0x80}
+    };
+    uint8_t value;
+    for (size_t i = 0; i < ARRAY_SIZE(expected); i++) {
+        if (es8388_reg_read(dev, expected[i][0], &value, ES8388_I2C_TIMEOUT_MS) != ERR_OK ||
+            value != expected[i][1]) return 0u;
+    }
+    if (es8388_reg_read(dev, ES8388_LOUT1_GAIN_REG, gain, ES8388_I2C_TIMEOUT_MS) != ERR_OK ||
+        *gain > AUDIO_DEV_VOLUME_MAX ||
+        es8388_reg_read(dev, ES8388_ROUT1_GAIN_REG, &value, ES8388_I2C_TIMEOUT_MS) != ERR_OK ||
+        value != *gain) return 0u;
+    return es8388_reg_write(dev, ES8388_DAC_CONTROL3, ES8388_DAC_MUTED) == ERR_OK;
+}
+
+static int es8388_resume_output(es8388_t *dev)
+{
+    int ret = es8388_restore_dac_power(dev);
+    if (ret == ERR_OK) ret = es8388_reg_write(dev, ES8388_DAC_FORMAT_REG, ES8388_DAC_FORMAT_PCM16);
+    if (ret == ERR_OK) ret = es8388_reg_write(dev, ES8388_STEREO_REG, 0u);
+    if (ret == ERR_OK) ret = es8388_reg_write(dev, ES8388_LDAC_VOL_REG, 0u);
+    if (ret == ERR_OK) ret = es8388_reg_write(dev, ES8388_RDAC_VOL_REG, 0u);
+    if (ret == ERR_OK) os_svc_task_delay(ES8388_MCLK_SETTLE_MS);
+    return ret;
+}
+
 static int es8388_init(audio_dev_base_t *base)
 {
     if (!base) return ERR_PARAM;
@@ -310,6 +352,8 @@ static int es8388_init(audio_dev_base_t *base)
         return ret;
     }
 
+    uint8_t retained_gain = 0u;
+    const uint8_t retained = es8388_retained_output(dev, &retained_gain);
     /* 数字电路和 DLL 需要 MCLK，先启动 I2S 再配置编解码器。 */
     ret = bsp_i2s_play_begin(dev->i2s_ch, ES8388_IDLE_RATE_HZ, dev->bits);
     if (ret != ERR_OK) {
@@ -345,6 +389,8 @@ static int es8388_init(audio_dev_base_t *base)
         {0x03, 0xFF},  /**< 关闭录音模拟输入、ADC 和麦克风偏置 */
     };
 
+    if (retained && es8388_resume_output(dev) == ERR_OK) goto ready;
+    retained_gain = 0u;
     /* 软复位（前 2 条） */
     ret = es8388_reg_write(dev, init_seq[0].reg, init_seq[0].val);
     if (ret) {
@@ -369,6 +415,7 @@ static int es8388_init(audio_dev_base_t *base)
     /* 开机即进入静音空闲，I2S 循环发送零帧。 */
     ret = es8388_start_out1(dev);
     if (ret != ERR_OK) goto fail;
+ready:
     dev->power_state = ES8388_POWER_AWAKE;
     dev->power_lock = os_svc_mutex_create();
     if (!dev->power_lock) {
@@ -377,8 +424,9 @@ static int es8388_init(audio_dev_base_t *base)
     }
 
     dev->enabled = 0u;
-    dev->volume = 0u; /* init_seq 已静音，OUT1 和 DAC 音量寄存器均为 0 */
-    dev->volume_mode = AUDIO_VOLUME_MODE_DEFAULT;
+    /* 只记录实际寄存器，启播前由音频服务应用用户设置。 */
+    dev->volume = retained_gain;
+    dev->volume_mode = retained_gain ? AUDIO_VOLUME_ANALOG : AUDIO_VOLUME_MODE_DEFAULT;
     dev->volume_valid = 1u;
     dev->sample_rate = 0u;
     base->status = AUDIO_DEV_STAT_READY;
@@ -418,6 +466,14 @@ typedef struct {
     uint8_t dac;   /* 衰减码，每步 0.5 dB */
 } es8388_gain_t;
 
+/* 一档为三个 0.5 dB 步进。48 kHz 下耗时 8 ms，由硬件渐变，供数任务不等待。 */
+static uint8_t es8388_play_control(uint32_t rate)
+{
+    uint8_t ramp = rate <= 16000u ? ES8388_DAC_RAMP_32 :
+                   rate <= 32000u ? ES8388_DAC_RAMP_64 : ES8388_DAC_RAMP_128;
+    return ES8388_DAC_LINKED | ramp;
+}
+
 /* 先选模拟档，再由 DAC 补足差值。OUT1 一档对应 DAC 三步。 */
 static es8388_gain_t es8388_volume_gain(uint8_t vol, audio_volume_mode_t mode)
 {
@@ -455,7 +511,10 @@ static int es8388_set_volume(audio_dev_base_t *base, uint8_t vol, audio_volume_m
 
     const es8388_gain_t prev = es8388_volume_gain(dev->volume, dev->volume_mode);
     const es8388_gain_t next = es8388_volume_gain(vol, mode);
-    const uint8_t change_dac = !valid || prev.dac != next.dac;
+    /* 快速跨段时（如 19→11→21），上次的慢斜坡可能尚未结束。
+     * 即使衰减目标相同，升 OUT1 前也要在静音快斜坡下重新确认衰减。 */
+    const uint8_t change_dac = !valid || prev.dac != next.dac ||
+                               (next.out1 > prev.out1 && next.dac);
     const uint8_t mute = !valid || !vol || !dev->volume ||
                          (prev.out1 != next.out1 && change_dac);
     int ret;
@@ -476,7 +535,7 @@ static int es8388_set_volume(audio_dev_base_t *base, uint8_t vol, audio_volume_m
         if (ret != ERR_OK) goto fail;
     }
     if (next.out1 && (!valid || next.out1 > prev.out1)) {
-        /* DAC 软斜坡每 0.5 dB 需 4 个 LRCK，另留一个系统节拍。 */
+        /* 静音期间使用快速斜坡，每 0.5 dB 需 4 个 LRCK，另留一个系统节拍。 */
         if (change_dac && next.dac) {
             const uint32_t rate = dev->sample_rate ? dev->sample_rate : ES8388_IDLE_RATE_HZ;
             os_svc_task_delay(1u + (4000u * next.dac + rate - 1u) / rate);
@@ -485,7 +544,7 @@ static int es8388_set_volume(audio_dev_base_t *base, uint8_t vol, audio_volume_m
         if (ret != ERR_OK) goto fail;
     }
     if (mute && dev->enabled && vol) {
-        ret = es8388_reg_write(dev, ES8388_DAC_CONTROL3, ES8388_DAC_UNMUTED);
+        ret = es8388_reg_write(dev, ES8388_DAC_CONTROL3, es8388_play_control(dev->sample_rate));
         if (ret != ERR_OK) goto fail;
     }
     dev->volume = vol;
@@ -629,7 +688,7 @@ static int es8388_stream_enable(es8388_t *dev, uint8_t on)
     }
     if (ret == ERR_OK)
         ret = es8388_reg_write(dev, ES8388_DAC_CONTROL3,
-                               dev->volume == 0u ? ES8388_DAC_MUTED : ES8388_DAC_UNMUTED);
+                               dev->volume == 0u ? ES8388_DAC_MUTED : es8388_play_control(dev->sample_rate));
     if (ret != ERR_OK) {
         es8388_output_fault(dev);
         return ret;

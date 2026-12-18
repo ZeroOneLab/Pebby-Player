@@ -2253,21 +2253,6 @@ static void player_format_time(char *text, uint32_t size, uint32_t ms)
                  (unsigned long)(seconds / 60u % 60u));
 }
 
-/* 全部范围用右下角 2x2 角标提示；随模式图标一起绘制，图内该区域为空。 */
-static void player_draw_mode_icon(int16_t x, int16_t y, app_player_mode_t mode,
-                                  app_player_scope_t scope, uint8_t favorites)
-{
-    static const uint8_t s_scope_badge[2] = {0x03,0x03};
-    static const uint8_t s_favorite_badge[3] = {0x03,0x06,0x03};
-
-    lcd_draw_bitmap(x, y, 12, 12, s_image_music_modes[mode]);
-    if (favorites)
-        lcd_draw_bitmap((int16_t)(x + 9), (int16_t)(y + 9), 3, 3, s_favorite_badge);
-    else if (scope == APP_PLAYER_SCOPE_RECURSIVE &&
-        (mode == APP_PLAYER_MODE_SEQUENCE || mode == APP_PLAYER_MODE_DIRECTORY_LOOP))
-        lcd_draw_bitmap((int16_t)(x + 10), (int16_t)(y + 9), 2, 2, s_scope_badge);
-}
-
 /* 绘制只使用当前快照，不阻塞、不访问播放文件 */
 uint8_t app_player_ui_play_refresh(uint8_t frames, uint16_t time_count)
 {
@@ -2325,7 +2310,7 @@ uint8_t app_player_ui_play_refresh(uint8_t frames, uint16_t time_count)
     /* 七个等距单元，中央播放键；音量数字占最右侧一格。 */
     lcd_draw_bitmap(4, 52, 12, 12, s_favorite_selected ?
                     s_image_music_collected : s_image_music_collect);
-    player_draw_mode_icon(22, 52, s_view.mode, s_view.scope, s_view.favorites);
+    lcd_draw_bitmap(22, 52, 12, 12, s_image_music_modes[s_view.mode]);
     lcd_draw_bitmap(40, 52, 12, 12, s_image_music_pre);
     lcd_draw_bitmap(58, 52, 12, 12, s_view.state == APP_PLAYER_PLAYING ?
                     s_image_pause_bars : s_image_play_triangle);

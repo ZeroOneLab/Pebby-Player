@@ -38,6 +38,9 @@ static const char *const s_catalog_files[2] = {
     PLAYLIST_DIR "/CAT0.DAT", PLAYLIST_DIR "/CAT1.DAT"
 };
 static os_mutex_handle_t s_mutex;
+/* 收藏与歌单共用一条记录，目录头也复用此空间。仅在持有 s_mutex 时读写，
+ * 解锁前将结果复制给调用方。待处理请求的路径须独立保存。 */
+static uint8_t s_record_buffer[FAVORITE_RECORD_BYTES];
 static uint16_t s_index[APP_FAVORITES_MAX];
 static char s_request_path[FAVORITE_PATH_BYTES];
 static uint32_t s_generation;
@@ -321,7 +324,7 @@ static int favorite_find(const char *path, uint16_t *index, uint8_t *buffer)
     return ERR_NOT_FOUND;
 }
 
-/* 初始化只分配互斥锁；索引固定有界，临时记录复用调用任务的栈，不缓存全部路径。 */
+/* 初始化只分配互斥锁，索引和记录缓冲区均为静态存储。 */
 int app_favorites_init(void)
 {
     if (!s_mutex) s_mutex = os_svc_mutex_create();
@@ -331,14 +334,13 @@ int app_favorites_init(void)
 /* 数量查询的合法零值与介质错误明确区分。 */
 int app_playlist_catalog(uint32_t generation, uint8_t *mask)
 {
-    uint8_t buffer[PLAYLIST_CATALOG_BYTES];
     int rc;
 
     if (!mask || !generation) return ERR_PARAM;
     rc = favorite_lock();
     if (rc != ERR_OK) return rc;
     rc = playlist_media(generation);
-    if (rc == ERR_OK) rc = playlist_catalog_load(buffer);
+    if (rc == ERR_OK) rc = playlist_catalog_load(s_record_buffer);
     if (rc == ERR_OK) *mask = s_catalog_mask;
     os_svc_mutex_unlock(s_mutex);
     return rc;
@@ -346,12 +348,11 @@ int app_playlist_catalog(uint32_t generation, uint8_t *mask)
 
 int app_playlist_count(uint8_t id, uint16_t *count)
 {
-    uint8_t buffer[FAVORITE_RECORD_BYTES];
     int rc;
     if (!count) return ERR_PARAM;
     rc = favorite_lock();
     if (rc != ERR_OK) return rc;
-    rc = favorite_ready(id, buffer);
+    rc = favorite_ready(id, s_record_buffer);
     if (rc == ERR_OK) *count = s_count;
     os_svc_mutex_unlock(s_mutex);
     return rc;
@@ -360,7 +361,7 @@ int app_playlist_count(uint8_t id, uint16_t *count)
 /* 仅复制一条完整路径，调用方不保留内部记录缓冲区。 */
 int app_playlist_get(uint8_t id, uint16_t index, char *path, uint32_t size, uint16_t *record)
 {
-    uint8_t buffer[FAVORITE_RECORD_BYTES];
+    uint8_t *const buffer = s_record_buffer;
     int rc;
     if (!path || !size) return ERR_PARAM;
     rc = favorite_lock();
@@ -383,7 +384,6 @@ int app_playlist_get(uint8_t id, uint16_t index, char *path, uint32_t size, uint
 int app_playlist_find_on_media(uint8_t id, uint32_t generation, const char *path,
                                uint16_t *index, uint16_t *record)
 {
-    uint8_t buffer[FAVORITE_RECORD_BYTES];
     uint16_t found;
     int rc;
     if (!favorite_path_valid(path)) return ERR_PARAM;
@@ -391,9 +391,9 @@ int app_playlist_find_on_media(uint8_t id, uint32_t generation, const char *path
     if (rc != ERR_OK) return rc;
     if (s_request == 1u && s_request_id == id && s_request_action == APP_PLAYLIST_DELETE)
         rc = ERR_BUSY;
-    else rc = favorite_ready(id, buffer);
+    else rc = favorite_ready(id, s_record_buffer);
     if (rc == ERR_OK && generation && generation != s_generation) rc = ERR_NOT_READY;
-    if (rc == ERR_OK) rc = favorite_find(path, &found, buffer);
+    if (rc == ERR_OK) rc = favorite_find(path, &found, s_record_buffer);
     if (rc == ERR_OK) {
         if (index) *index = found + 1u;
         if (record) *record = s_index[found];
@@ -411,7 +411,7 @@ int app_playlist_find(uint8_t id, const char *path, uint16_t *index, uint16_t *r
 int app_playlist_adjacent(uint8_t id, uint16_t current, int direction, uint8_t wrap,
                           char *path, uint16_t *record)
 {
-    uint8_t buffer[FAVORITE_RECORD_BYTES];
+    uint8_t *const buffer = s_record_buffer;
     uint16_t i;
     int rc;
     if (!path || !record) return ERR_PARAM;
@@ -502,7 +502,7 @@ int app_favorites_request(const char *path)
 
 static int playlist_edit_track(void)
 {
-    uint8_t buffer[FAVORITE_RECORD_BYTES];
+    uint8_t *const buffer = s_record_buffer;
     uint16_t found = 0u;
     int rc = favorite_ready(s_request_id, buffer);
 
@@ -546,7 +546,7 @@ static int playlist_edit_track(void)
 
 static int playlist_edit_catalog(void)
 {
-    uint8_t buffer[PLAYLIST_CATALOG_BYTES];
+    uint8_t *const buffer = s_record_buffer;
     uint8_t id = s_request_id;
     int rc = playlist_catalog_load(buffer);
 
@@ -642,7 +642,7 @@ int app_playlist_result(uint8_t *id, app_playlist_action_t *action, int *result)
 /* 新文件先写无效头，完整复制后最后提交更高代次；旧文件始终保留。 */
 void app_favorites_compact(void)
 {
-    uint8_t buffer[FAVORITE_RECORD_BYTES];
+    uint8_t *const buffer = s_record_buffer;
     uint16_t i, bit;
     uint8_t id, target;
     uint32_t now = os_svc_get_tick_ms();

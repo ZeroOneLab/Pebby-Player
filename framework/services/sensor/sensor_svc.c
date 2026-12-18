@@ -11,6 +11,7 @@
  * ================================================================ */
 
 #define SENSOR_SERVICE_MAX_SENSORS          4       /**< 最大传感器注册数，当前使用 2 个 */
+#define SENSOR_TASK_STACK_WORDS             128u    /**< 任务栈 */
 #define SENSOR_SERVICE_TICK_MS              100u    /**< 传感器轮询周期（ms）   */
 #define SENSOR_SERVICE_RETRY_MAX_FACTOR     12u     /**< 失败退避上限因子：上限 = 正常周期 × 本值 */
 #define SENSOR_SERVICE_LOCK_TIMEOUT_MS      1000u   /**< 服务锁等待上限（ms）：不被无限阻塞 */
@@ -177,12 +178,11 @@ int sensor_svc_init(void)
         return ERR_NO_MEM;
     }
 
-    /* 192 字：实测栈高水位 91 字，保留约 100 字余量 */
     s_task = os_svc_task_create("sensor_svc",
-                            sensor_service_task,
-                            (void *)0,
-                            128,
-                            OS_PRIO_LOW);
+                                sensor_service_task,
+                                NULL,
+                                SENSOR_TASK_STACK_WORDS,
+                                OS_PRIO_LOW);
     if (!s_task) {
         LOG_E("task create failed");
         return ERR_NO_MEM;
@@ -190,10 +190,10 @@ int sensor_svc_init(void)
 
     s_initialized = 1;
 
-    LOG_I("init OK, task='%s' prio=%u stack=%u",
+    LOG_I("init OK, task='%s' prio=%u stack=%u words",
           "sensor_svc",
           (unsigned int)OS_PRIO_LOW,
-          256u);
+          SENSOR_TASK_STACK_WORDS);
     return ERR_OK;
 }
 
