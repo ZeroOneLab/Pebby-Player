@@ -189,6 +189,15 @@ int audio_svc_get_volume(uint8_t *vol);
  */
 int audio_svc_set_volume(uint8_t vol);
 
+/** 开机与恢复出厂时一次提交档位和模式，避免输出任务读到中间状态。 */
+int audio_svc_set_volume_config(uint8_t vol, audio_volume_mode_t mode);
+
+audio_volume_mode_t audio_svc_get_volume_mode(void);
+int audio_svc_set_volume_mode(audio_volume_mode_t mode);
+
+/** 仅当前输出任务调用。一次读取档位和模式，驱动跳过已应用的设置。 */
+int audio_svc_apply_volume(audio_dev_base_t *dev);
+
 /**
  * @brief   提交硬件立体声增强设置，不改变播放位置或暂停状态
  * @param   [in] strength: 0 关闭，1~7 逐级增强，步长 1；不是 dB

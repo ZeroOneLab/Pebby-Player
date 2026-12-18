@@ -19,6 +19,16 @@
 /** @brief 0 静音，1~30 每档 1.5 dB，30 为 0 dB。 */
 #define AUDIO_DEV_VOLUME_MAX  30u
 
+/* 编号写入参数区，保持已保存的模式兼容。 */
+typedef enum {
+    AUDIO_VOLUME_ANALOG = 0,
+    AUDIO_VOLUME_DIGITAL = 1,
+    AUDIO_VOLUME_HYBRID = 2,
+    AUDIO_VOLUME_MODE_COUNT
+} audio_volume_mode_t;
+
+#define AUDIO_VOLUME_MODE_DEFAULT  AUDIO_VOLUME_HYBRID
+
 /** @brief 立体声增强等级上限；0 关闭，7 最强，步长 1。 */
 #define AUDIO_DEV_STEREO_STRENGTH_MAX  7u
 
@@ -77,7 +87,7 @@ typedef struct audio_dev_ops {
     int (*deinit)    (audio_dev_base_t *dev);                             /**< 反初始化（下电省电）                          */
     int (*config)    (audio_dev_base_t *dev, const audio_dev_config_t *cfg);  /**< 配置音频参数（每首歌调用）                    */
     int (*enable)    (audio_dev_base_t *dev, uint8_t on);                 /**< 启动/停止播放硬件（1=启动, 0=停止）           */
-    int (*set_volume)(audio_dev_base_t *dev, uint8_t vol);                /**< 设置逻辑音量（0=静音, 30=最大）               */
+    int (*set_volume)(audio_dev_base_t *dev, uint8_t vol, audio_volume_mode_t mode); /**< 档位与调节方式 */
     int (*write)     (audio_dev_base_t *dev, const uint8_t *data, uint32_t len); /**< 写入 PCM 数据（播放）                 */
     int (*read)      (audio_dev_base_t *dev, uint8_t *data, uint32_t len);      /**< 读取 PCM 数据（录音）。仅 DAC 返回 ERR_NOT_SUPPORT */
     int (*drain)     (audio_dev_base_t *dev, uint32_t timeout_ms);             /**< 等待已提交的 PCM 发送完成 */
@@ -171,12 +181,13 @@ int audio_dev_enable(audio_dev_base_t *dev, uint8_t on);
  * @brief   设置播放音量
  * @param   [in] dev: 音频设备指针
  * @param   [in] vol: 音量（0=静音, 30=最大）
+ * @param   [in] mode: 音量调节方式
  * @retval  ERR_OK:       成功
  * @retval  ERR_PARAM:    参数无效（dev/ops 无效）
  * @retval  ERR_NOT_READY: 设备未就绪
  * @retval  其他负值:     驱动 set_volume 返回的错误
  */
-int audio_dev_set_volume(audio_dev_base_t *dev, uint8_t vol);
+int audio_dev_set_volume(audio_dev_base_t *dev, uint8_t vol, audio_volume_mode_t mode);
 
 /**
  * @brief   提交一块 PCM 到输出队列

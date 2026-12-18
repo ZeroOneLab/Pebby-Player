@@ -40,8 +40,9 @@ static audio_reject_info_t s_rejection;             /**< 当前请求的格式�
 static audio_failure_stage_t s_failure_stage;
 static volatile audio_state_t s_state;             /**< 播放生命周期 */
 static volatile uint32_t s_pos_ms;                 /**< 播放位置 */
-static volatile uint8_t s_volume;                  /**< 逻辑音量 */
 /* 设置在临界区交接，寄存器由当前输出任务写入。 */
+static uint8_t s_volume;
+static audio_volume_mode_t s_volume_mode = AUDIO_VOLUME_MODE_DEFAULT;
 static audio_dev_output_effects_t s_output_effects;
 static audio_dev_output_effects_t s_output_target;
 static uint8_t s_output_pending;
@@ -131,7 +132,7 @@ static int reject_playback(audio_reject_reason_t reason, uint32_t value)
 /* 准备数据源、元数据、解码上下文与输出设备；各阶段均允许取消 */
 static int prepare_playback(const audio_play_config_t *cfg,
                             const audio_codec_ops_t **codec, void **ctx,
-                            uint8_t *applied_volume, audio_failure_stage_t *stage)
+                            audio_failure_stage_t *stage)
 {
     audio_meta_t info = {0};
     audio_dev_config_t acfg;
@@ -186,8 +187,7 @@ static int prepare_playback(const audio_play_config_t *cfg,
     if (rc != ERR_OK) return rc;
     if (s_state == AUDIO_STATE_STOPPING) return ERR_AGAIN;
     /* 换钟在设备静音期间完成，避免先降再升 OUT1 模拟增益。 */
-    *applied_volume = s_volume;
-    rc = audio_dev_set_volume(cfg->dev, *applied_volume);
+    rc = audio_svc_apply_volume(cfg->dev);
     if (rc != ERR_OK) return rc;
     audio_svc_apply_output_effects(cfg->dev, 1u);
     if (s_state == AUDIO_STATE_STOPPING) return ERR_AGAIN;
@@ -243,7 +243,7 @@ static int apply_seek(const audio_play_config_t *cfg,
 
 /* 逐帧解码与输出，串行处理音量和硬件操作 */
 static int play_frames(const audio_play_config_t *cfg,
-                       const audio_codec_ops_t *codec, void *ctx, uint8_t applied_volume,
+                       const audio_codec_ops_t *codec, void *ctx,
                        audio_failure_stage_t *stage)
 {
     audio_eq_t eq = {0};
@@ -257,11 +257,8 @@ static int play_frames(const audio_play_config_t *cfg,
     while (s_state == AUDIO_STATE_PLAYING || s_state == AUDIO_STATE_PAUSED) {
         *stage = AUDIO_FAILURE_OUTPUT;
         audio_svc_apply_output_effects(cfg->dev, 0u);
-        if (applied_volume != s_volume) {
-            applied_volume = s_volume;
-            rc = audio_dev_set_volume(cfg->dev, applied_volume);
-            if (rc != ERR_OK) return rc;
-        }
+        rc = audio_svc_apply_volume(cfg->dev);
+        if (rc != ERR_OK) return rc;
         if (s_seek_pending) {
             rc = apply_seek(cfg, codec, ctx, &played_samples, &eq, stage);
             if (rc != ERR_OK) return rc;
@@ -346,10 +343,9 @@ static void decode_task(void *arg)
         cfg = s_cfg;
         codec = NULL;
         ctx = NULL;
-        uint8_t applied_volume = 0u;
         audio_failure_stage_t stage = AUDIO_FAILURE_NONE;
-        rc = prepare_playback(&cfg, &codec, &ctx, &applied_volume, &stage);
-        if (rc == ERR_OK) rc = play_frames(&cfg, codec, ctx, applied_volume, &stage);
+        rc = prepare_playback(&cfg, &codec, &ctx, &stage);
+        if (rc == ERR_OK) rc = play_frames(&cfg, codec, ctx, &stage);
         audio_spectrum_reset();
         end_rc = audio_dev_enable(cfg.dev, 0u);
         if (ctx) codec->deinit(ctx);
@@ -585,8 +581,63 @@ audio_failure_stage_t audio_svc_get_failure_stage(void)
 int audio_svc_get_volume(uint8_t *vol)
 {
     if (!vol) return ERR_PARAM;
+    os_svc_enter_critical();
     *vol = s_volume;
+    os_svc_exit_critical();
     return ERR_OK;
+}
+
+/* 调用方持有临界区。合并档位和模式的变更，暂停时只需唤醒一次。 */
+static void update_volume_locked(uint8_t vol, audio_volume_mode_t mode)
+{
+    if (s_volume == vol && s_volume_mode == mode) return;
+    s_volume = vol;
+    s_volume_mode = mode;
+    if (s_state == AUDIO_STATE_PAUSED) os_svc_semaphore_give(s_control_sem);
+}
+
+int audio_svc_set_volume_config(uint8_t vol, audio_volume_mode_t mode)
+{
+    if (vol > AUDIO_DEV_VOLUME_MAX || (unsigned)mode >= AUDIO_VOLUME_MODE_COUNT) return ERR_RANGE;
+    os_svc_enter_critical();
+    update_volume_locked(vol, mode);
+    os_svc_exit_critical();
+    return ERR_OK;
+}
+
+int audio_svc_set_volume(uint8_t vol)
+{
+    if (vol > AUDIO_DEV_VOLUME_MAX) return ERR_RANGE;
+    os_svc_enter_critical();
+    update_volume_locked(vol, s_volume_mode);
+    os_svc_exit_critical();
+    return ERR_OK;
+}
+
+audio_volume_mode_t audio_svc_get_volume_mode(void)
+{
+    os_svc_enter_critical();
+    const audio_volume_mode_t mode = s_volume_mode;
+    os_svc_exit_critical();
+    return mode;
+}
+
+int audio_svc_set_volume_mode(audio_volume_mode_t mode)
+{
+    if ((unsigned)mode >= AUDIO_VOLUME_MODE_COUNT) return ERR_RANGE;
+    os_svc_enter_critical();
+    update_volume_locked(s_volume, mode);
+    os_svc_exit_critical();
+    return ERR_OK;
+}
+
+int audio_svc_apply_volume(audio_dev_base_t *dev)
+{
+    os_svc_enter_critical();
+    const uint8_t vol = s_volume;
+    const audio_volume_mode_t mode = s_volume_mode;
+    os_svc_exit_critical();
+    return audio_dev_set_volume(dev, vol, mode);
 }
 
 enum { OUTPUT_EFFECT_STEREO = 1u, OUTPUT_EFFECT_CHANNELS = 2u };
@@ -650,17 +701,4 @@ int audio_svc_get_stereo_strength(uint8_t *strength, uint8_t *pending, int *resu
     int rc = audio_svc_get_output_effects(&effects, pending, result);
     if (rc == ERR_OK) *strength = effects.stereo_strength;
     return rc;
-}
-
-/* 缓存设备音量，由当前输出任务串行写入设备。 */
-int audio_svc_set_volume(uint8_t vol)
-{
-    if (vol > AUDIO_DEV_VOLUME_MAX) return ERR_RANGE;
-    os_svc_enter_critical();
-    if (s_volume != vol) {
-        s_volume = vol;
-        if (s_state == AUDIO_STATE_PAUSED) os_svc_semaphore_give(s_control_sem);
-    }
-    os_svc_exit_critical();
-    return ERR_OK;
 }

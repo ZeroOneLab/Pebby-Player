@@ -15,6 +15,7 @@ const wegui_string_t *app_ui_help_pages(menu_t *menu, uint8_t *count);
 #include "app_settings_audio.h"
 uint8_t app_ui_custom_eq_menu_contains(menu_t *menu);
 void app_ui_eq_compare_side(char side);
+void app_ui_audio_select_volume_mode(audio_volume_mode_t mode);
 void app_ui_audio_eq_toggle_preset(app_eq_preset_t preset);
 #endif
 

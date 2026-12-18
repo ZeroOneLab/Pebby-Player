@@ -25,6 +25,7 @@ static eq_settings_t s_eq;
 #include "nvs_svc.h"
 
 #define AUDIO_VOLUME_KEY       "audio.volume30"
+#define AUDIO_VOLUME_MODE_KEY  "audio.volume_mode"
 #define LEGACY_AUDIO_VOLUME    "audio.volume"
 #define LEGACY_VOLUME_MAX      33u
 #define AUDIO_STEREO_KEY       "audio.stereo_strength"
@@ -116,6 +117,7 @@ static eq_settings_t read_eq(void)
 int app_settings_audio_init(void)
 {
     uint8_t volume = APP_AUDIO_VOLUME_DEFAULT;
+    audio_volume_mode_t volume_mode = AUDIO_VOLUME_MODE_DEFAULT;
     audio_dev_output_effects_t effects = {0};
     s_eq = (eq_settings_t){0};
 
@@ -123,17 +125,20 @@ int app_settings_audio_init(void)
     s_store = nvs_svc_store_open(APP_STORAGE_PARAM_STORE_NAME, APP_STORAGE_PARAM_PARTITION);
     if (s_store) {
         volume = read_volume();
+        const uint8_t saved_volume_mode = read_level(AUDIO_VOLUME_MODE_KEY, AUDIO_VOLUME_MODE_COUNT - 1u);
         uint8_t saved_stereo = read_level(AUDIO_STEREO_KEY, AUDIO_DEV_STEREO_STRENGTH_MAX);
-        uint8_t saved_mode = read_level(AUDIO_CHANNEL_MODE_KEY, AUDIO_DEV_CHANNEL_MASK);
+        const uint8_t saved_channels = read_level(AUDIO_CHANNEL_MODE_KEY, AUDIO_DEV_CHANNEL_MASK);
 
+        if (saved_volume_mode < AUDIO_VOLUME_MODE_COUNT)
+            volume_mode = (audio_volume_mode_t)saved_volume_mode;
         if (saved_stereo > AUDIO_DEV_STEREO_STRENGTH_MAX)
             saved_stereo = read_level(LEGACY_PLAYER_STEREO, AUDIO_DEV_STEREO_STRENGTH_MAX);
         if (saved_stereo <= AUDIO_DEV_STEREO_STRENGTH_MAX) effects.stereo_strength = saved_stereo;
-        if (saved_mode <= AUDIO_DEV_CHANNEL_MASK) effects.channel_mode = saved_mode;
+        if (saved_channels <= AUDIO_DEV_CHANNEL_MASK) effects.channel_mode = saved_channels;
         s_eq = read_eq();
     }
 #endif
-    int rc = audio_svc_set_volume(volume);
+    int rc = audio_svc_set_volume_config(volume, volume_mode);
     if (rc == ERR_OK) rc = audio_svc_set_output_effects(effects);
     if (rc == ERR_OK) rc = app_settings_audio_apply_eq();
 #if APP_STORAGE_PARAM_EN
@@ -152,6 +157,17 @@ int app_settings_audio_save_volume(void)
 #else
     return ERR_OK;
 #endif
+}
+
+int app_settings_audio_select_volume_mode(audio_volume_mode_t mode)
+{
+    if ((unsigned)mode >= AUDIO_VOLUME_MODE_COUNT) return ERR_RANGE;
+    if (mode == audio_svc_get_volume_mode()) return ERR_OK;
+#if APP_STORAGE_PARAM_EN
+    int rc = save_level(AUDIO_VOLUME_MODE_KEY, (uint8_t)mode, AUDIO_VOLUME_MODE_COUNT - 1u);
+    if (rc != ERR_OK) return rc;
+#endif
+    return audio_svc_set_volume_mode(mode);
 }
 
 int app_settings_audio_save_stereo(void)
@@ -236,7 +252,7 @@ int app_settings_audio_reset(void)
 #if APP_STORAGE_PARAM_EN
     static const char *const keys[] = {
         LEGACY_PLAYER_VOLUME, LEGACY_USB_VOLUME, LEGACY_PLAYER_STEREO, LEGACY_AUDIO_VOLUME,
-        AUDIO_VOLUME_KEY, AUDIO_STEREO_KEY, AUDIO_EQ_KEY, AUDIO_CHANNEL_MODE_KEY
+        AUDIO_VOLUME_KEY, AUDIO_VOLUME_MODE_KEY, AUDIO_STEREO_KEY, AUDIO_EQ_KEY, AUDIO_CHANNEL_MODE_KEY
     };
 
     if (!s_store) return ERR_NOT_READY;
@@ -248,7 +264,8 @@ int app_settings_audio_reset(void)
 #endif
     const audio_dev_output_effects_t effects = {0};
     int rc = audio_svc_set_output_effects(effects);
-    if (rc == ERR_OK) rc = audio_svc_set_volume(APP_AUDIO_VOLUME_DEFAULT);
+    if (rc == ERR_OK)
+        rc = audio_svc_set_volume_config(APP_AUDIO_VOLUME_DEFAULT, AUDIO_VOLUME_MODE_DEFAULT);
     if (rc != ERR_OK) return rc;
     s_eq = (eq_settings_t){0};
     return app_settings_audio_apply_eq();

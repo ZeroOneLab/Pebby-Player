@@ -1,6 +1,7 @@
 #ifndef APP_SETTINGS_AUDIO_H
 #define APP_SETTINGS_AUDIO_H
 
+#include "audio_dev.h"
 #include "audio_eq.h"
 
 /* 预设编号存入参数区，1 已停用。 */
@@ -16,6 +17,7 @@ typedef enum {
 /* 本地播放与 USB 声卡共用的设备输出参数。 */
 int app_settings_audio_init(void);
 int app_settings_audio_save_volume(void);
+int app_settings_audio_select_volume_mode(audio_volume_mode_t mode);
 int app_settings_audio_save_stereo(void);
 int app_settings_audio_save_channel_mode(void);
 app_eq_preset_t app_settings_audio_eq_preset(void);

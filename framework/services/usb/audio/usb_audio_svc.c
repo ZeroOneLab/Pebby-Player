@@ -88,9 +88,9 @@ static int read_block(usb_audio_stream_t *stream, uint32_t generation,
     return ERR_OK;
 }
 
-static int start_output(usb_audio_stream_t *stream, uint8_t volume)
+static int start_output(usb_audio_stream_t *stream)
 {
-    int ret = audio_dev_set_volume(stream->dev, volume);
+    int ret = audio_svc_apply_volume(stream->dev);
     if (ret != ERR_OK) return ret;
     audio_svc_set_usb_output_active(1u);
     audio_svc_apply_output_effects(stream->dev, 1u);
@@ -121,7 +121,6 @@ static void stream_task(void *arg)
     uint32_t generation = 0u;
     uint8_t next = 0u;
     uint8_t failed = 0u;
-    uint8_t applied_volume = 0u;
 
     while (!stream->closing) {
         uint32_t current = stream->generation;
@@ -136,10 +135,6 @@ static void stream_task(void *arg)
         }
         if (ret == ERR_OK && stream->active && !failed &&
             stream->generation == generation) {
-            uint8_t volume;
-
-            audio_svc_get_volume(&volume);
-
             if (!stream->output_on) {
                 uint8_t ready;
 
@@ -147,16 +142,10 @@ static void stream_task(void *arg)
                 ready = stream->generation == generation &&
                         ring_fill(stream) >= USB_AUDIO_TARGET_BYTES;
                 os_svc_exit_critical();
-                if (ready) {
-                    ret = start_output(stream, volume);
-                    if (ret == ERR_OK) applied_volume = volume;
-                }
+                if (ready) ret = start_output(stream);
             } else {
                 audio_svc_apply_output_effects(stream->dev, 0u);
-                if (volume != applied_volume) {
-                    ret = audio_dev_set_volume(stream->dev, volume);
-                    if (ret == ERR_OK) applied_volume = volume;
-                }
+                ret = audio_svc_apply_volume(stream->dev);
             }
             while (ret == ERR_OK && stream->output_on) {
                 uint8_t *block = (uint8_t *)stream->pcm[next];

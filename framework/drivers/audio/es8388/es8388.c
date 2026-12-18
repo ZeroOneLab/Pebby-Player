@@ -378,6 +378,7 @@ static int es8388_init(audio_dev_base_t *base)
 
     dev->enabled = 0u;
     dev->volume = 0u; /* init_seq 已静音，OUT1 和 DAC 音量寄存器均为 0 */
+    dev->volume_mode = AUDIO_VOLUME_MODE_DEFAULT;
     dev->volume_valid = 1u;
     dev->sample_rate = 0u;
     base->status = AUDIO_DEV_STAT_READY;
@@ -412,37 +413,89 @@ static int es8388_deinit(audio_dev_base_t *base)
  *  虚表函数 —— 音量控制
  * ================================================================ */
 
-/* DAC 保持初始化的 0 dB，OUT1 直接使用音量档位，每步 1.5 dB。 */
-static int es8388_set_volume(audio_dev_base_t *base, uint8_t vol)
+typedef struct {
+    uint8_t out1;  /* 模拟增益码，30 为 0 dB */
+    uint8_t dac;   /* 衰减码，每步 0.5 dB */
+} es8388_gain_t;
+
+/* 先选模拟档，再由 DAC 补足差值。OUT1 一档对应 DAC 三步。 */
+static es8388_gain_t es8388_volume_gain(uint8_t vol, audio_volume_mode_t mode)
+{
+    uint8_t out1 = vol;
+    if (vol && mode == AUDIO_VOLUME_DIGITAL) {
+        out1 = AUDIO_DEV_VOLUME_MAX;
+    } else if (vol && mode == AUDIO_VOLUME_HYBRID) {
+        if (vol <= 10u) out1 = 10u;
+        else if (vol <= 20u) out1 = 20u;
+        else out1 = AUDIO_DEV_VOLUME_MAX;
+    }
+    return (es8388_gain_t){ .out1 = out1, .dac = (uint8_t)(3u * (out1 - vol)) };
+}
+
+/* 左右增益寄存器相邻。切换到较高模拟增益前需确认两声道均已写入。 */
+static int es8388_write_gain(es8388_t *dev, uint8_t left, uint8_t value)
+{
+    uint8_t actual;
+    int ret = es8388_reg_write(dev, left, value);
+    if (ret == ERR_OK) ret = es8388_reg_write(dev, left + 1u, value);
+    for (uint8_t i = 0u; ret == ERR_OK && i < 2u; i++) {
+        ret = es8388_reg_read(dev, left + i, &actual, ES8388_I2C_TIMEOUT_MS);
+        if (ret == ERR_OK && actual != value) return ERR_HW;
+    }
+    return ret;
+}
+
+static int es8388_set_volume(audio_dev_base_t *base, uint8_t vol, audio_volume_mode_t mode)
 {
     if (!base) return ERR_PARAM;
-
+    if (vol > AUDIO_DEV_VOLUME_MAX || (unsigned)mode >= AUDIO_VOLUME_MODE_COUNT) return ERR_RANGE;
     es8388_t *dev = container_of(base, es8388_t, base);
-
-    if (vol > AUDIO_DEV_VOLUME_MAX) return ERR_RANGE;
-    if (dev->volume_valid && dev->volume == vol) return ERR_OK;
-
     const uint8_t valid = dev->volume_valid;
+    if (valid && dev->volume == vol && dev->volume_mode == mode) return ERR_OK;
+
+    const es8388_gain_t prev = es8388_volume_gain(dev->volume, dev->volume_mode);
+    const es8388_gain_t next = es8388_volume_gain(vol, mode);
+    const uint8_t change_dac = !valid || prev.dac != next.dac;
+    const uint8_t mute = !valid || !vol || !dev->volume ||
+                         (prev.out1 != next.out1 && change_dac);
     int ret;
 
-    /* 任一写入失败后，下一次先静音再重写两声道的全部增益。 */
+    /* 普通单级调节无需中断播放。两级同时变化时先静音，先降增益再升增益。 */
     dev->volume_valid = 0u;
-    if (!valid || vol == 0u) {
+    if (mute && (!valid || dev->volume)) {
         ret = es8388_reg_write(dev, ES8388_DAC_CONTROL3, ES8388_DAC_MUTED);
-        if (ret != ERR_OK) return ret;
+        if (ret != ERR_OK) goto fail;
     }
-    ret = es8388_reg_write(dev, ES8388_LOUT1_GAIN_REG, vol);
-    if (ret != ERR_OK) return ret;
-    ret = es8388_reg_write(dev, ES8388_ROUT1_GAIN_REG, vol);
-    if (ret != ERR_OK) return ret;
-    if (dev->enabled && vol != 0u && (!valid || dev->volume == 0u)) {
+    /* 上次写入中断时不能信任缓存，先将两路 OUT1 降至最低再重新设置。 */
+    if (!valid || next.out1 < prev.out1) {
+        ret = es8388_write_gain(dev, ES8388_LOUT1_GAIN_REG, valid ? next.out1 : 0u);
+        if (ret != ERR_OK) goto fail;
+    }
+    if (change_dac) {
+        ret = es8388_write_gain(dev, ES8388_LDAC_VOL_REG, next.dac);
+        if (ret != ERR_OK) goto fail;
+    }
+    if (next.out1 && (!valid || next.out1 > prev.out1)) {
+        /* DAC 软斜坡每 0.5 dB 需 4 个 LRCK，另留一个系统节拍。 */
+        if (change_dac && next.dac) {
+            const uint32_t rate = dev->sample_rate ? dev->sample_rate : ES8388_IDLE_RATE_HZ;
+            os_svc_task_delay(1u + (4000u * next.dac + rate - 1u) / rate);
+        }
+        ret = es8388_write_gain(dev, ES8388_LOUT1_GAIN_REG, next.out1);
+        if (ret != ERR_OK) goto fail;
+    }
+    if (mute && dev->enabled && vol) {
         ret = es8388_reg_write(dev, ES8388_DAC_CONTROL3, ES8388_DAC_UNMUTED);
-        if (ret != ERR_OK) return ret;
+        if (ret != ERR_OK) goto fail;
     }
     dev->volume = vol;
+    dev->volume_mode = mode;
     dev->volume_valid = 1u;
-
     return ERR_OK;
+
+fail:
+    (void)es8388_reg_write(dev, ES8388_DAC_CONTROL3, ES8388_DAC_MUTED);
+    return ret;
 }
 
 /* ================================================================
@@ -660,6 +713,7 @@ int es8388_create(es8388_t *dev, const char *name,
     dev->bits         = 16u;
     dev->enabled      = 0u;
     dev->volume       = 0u;
+    dev->volume_mode  = AUDIO_VOLUME_MODE_DEFAULT;
     dev->volume_valid = 0u;
 
     int ret = audio_dev_registry_add(&dev->base);

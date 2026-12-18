@@ -85,6 +85,11 @@ void app_ui_audio_volume_save(void)
     audio_settings_error("save audio volume", app_settings_audio_save_volume());
 }
 
+void app_ui_audio_select_volume_mode(audio_volume_mode_t mode)
+{
+    audio_settings_error("select volume mode", app_settings_audio_select_volume_mode(mode));
+}
+
 static uint8_t audio_stereo_editing(void)
 {
     return (wegui.tip.state == ENTERING || wegui.tip.state == DISPLAYING) &&

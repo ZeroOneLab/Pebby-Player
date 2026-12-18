@@ -17,7 +17,7 @@
 #include "app_ui_player.h"
 #endif
 #if APP_PLAYER_EN || APP_USB_AUDIO_EN
-#include "audio_dev.h"
+#include "audio_svc.h"
 #endif
 
 /* 主菜单 */
@@ -42,7 +42,7 @@
 
 static menu_t s_play_sound_swap = {
     .titel = { .str_zh_CN = "声道互换", .str_en_US = "Swap Channels" },
-    .discribe = { .str_zh_CN = "5.声道互换", .str_en_US = "5.Swap Channels" },
+    .discribe = { .str_zh_CN = "6.声道互换", .str_en_US = "6.Swap Channels" },
     .menuType = wCheckBox,
     .menuPar.wCheckBox_Par = {
         .pstr = &g_app_ui_audio_swap,
@@ -53,7 +53,7 @@ static menu_t s_play_sound_swap = {
 static menu_t s_play_sound_mono = {
     .nextMenu = &s_play_sound_swap,
     .titel = { .str_zh_CN = "单声道", .str_en_US = "Mono" },
-    .discribe = { .str_zh_CN = "4.单声道", .str_en_US = "4.Mono" },
+    .discribe = { .str_zh_CN = "5.单声道", .str_en_US = "5.Mono" },
     .menuType = wCheckBox,
     .menuPar.wCheckBox_Par = {
         .pstr = &g_app_ui_audio_mono,
@@ -61,7 +61,7 @@ static menu_t s_play_sound_mono = {
     },
 };
 
-/* EQ 菜单需要可写的父菜单，其余控件的定义可保存在 Flash。 */
+/* 两个入口共用音量模式和 EQ 子页，父菜单在进入时绑定。 */
 static struct menu_t s_play_sound_eq;
 static menu_t s_eq_custom;
 
@@ -139,7 +139,7 @@ static struct menu_t s_play_sound_eq = {
     .subMenu = &s_eq_boost,
     .nextMenu = &s_play_sound_mono,
     .titel = { .str_zh_CN = "均衡器", .str_en_US = "Equalizer" },
-    .discribe = { .str_zh_CN = "3.均衡器", .str_en_US = "3.Equalizer" },
+    .discribe = { .str_zh_CN = "4.均衡器", .str_en_US = "4.Equalizer" },
     .menuType = mList,
     .menuPar.mList_Par = { .begin_fun = eq_begin },
 };
@@ -157,7 +157,7 @@ void app_ui_eq_compare_side(char side)
 static menu_t s_play_sound_stereo = {
     .nextMenu = &s_play_sound_eq,
     .titel = { .str_zh_CN = "立体声增强", .str_en_US = "Stereo Boost" },
-    .discribe = { .str_zh_CN = "2.立体声增强", .str_en_US = "2.Stereo Boost" },
+    .discribe = { .str_zh_CN = "3.立体声增强", .str_en_US = "3.Stereo Boost" },
     .menuType = wSlider,
     .menuPar.wSliderTip_Par = {
         .min = 0,
@@ -170,8 +170,47 @@ static menu_t s_play_sound_stereo = {
     },
 };
 
-static menu_t s_play_sound_volume = {
+static uint8_t s_volume_mode_checked[AUDIO_VOLUME_MODE_COUNT];
+
+static void volume_mode_sync(void)
+{
+    const audio_volume_mode_t selected = audio_svc_get_volume_mode();
+    for (unsigned i = 0u; i < AUDIO_VOLUME_MODE_COUNT; i++)
+        s_volume_mode_checked[i] = i == (unsigned)selected;
+}
+
+/* 复用复选框绘制单选项，重复点击或保存失败时恢复原选中项。 */
+#define VOLUME_MODE_ITEM(name, next, mode, zh, en) \
+    static void name##_select(void) \
+    { \
+        app_ui_audio_select_volume_mode(mode); \
+        volume_mode_sync(); \
+    } \
+    static menu_t name = { \
+        .nextMenu = (next), \
+        .discribe = { .str_zh_CN = (zh), .str_en_US = (en) }, \
+        .menuType = wCheckBox, \
+        .menuPar.wCheckBox_Par = { .pstr = &s_volume_mode_checked[(mode)], \
+                                   .Change_Value = name##_select }, \
+    }
+
+VOLUME_MODE_ITEM(s_vol_hybrid, NULL, AUDIO_VOLUME_HYBRID, "混合调节", "Hybrid");
+VOLUME_MODE_ITEM(s_vol_digital, &s_vol_hybrid, AUDIO_VOLUME_DIGITAL, "数字调节", "Digital");
+VOLUME_MODE_ITEM(s_vol_analog, &s_vol_digital, AUDIO_VOLUME_ANALOG, "模拟调节", "Analog");
+
+#undef VOLUME_MODE_ITEM
+
+static struct menu_t s_play_sound_mode = {
+    .subMenu = &s_vol_analog,
     .nextMenu = &s_play_sound_stereo,
+    .titel = { .str_zh_CN = "音量模式", .str_en_US = "Volume Mode" },
+    .discribe = { .str_zh_CN = "2.音量模式", .str_en_US = "2.Volume Mode" },
+    .menuType = mList,
+    .menuPar.mList_Par = { .begin_fun = volume_mode_sync },
+};
+
+static menu_t s_play_sound_volume = {
+    .nextMenu = &s_play_sound_mode,
     .titel = { .str_zh_CN = "设备音量", .str_en_US = "Volume" },
     .discribe = { .str_zh_CN = "1.设备音量", .str_en_US = "1.Volume" },
     .menuType = wSlider,
@@ -187,9 +226,10 @@ static menu_t s_play_sound_volume = {
     },
 };
 
-/* 滑条和开关在当前页操作，EQ 子页需要返回本次打开的入口。 */
+/* 子页返回本次打开的入口。 */
 static void play_sound_begin(void)
 {
+    s_play_sound_mode.fatherMenu = wegui.menu;
     s_play_sound_eq.fatherMenu = wegui.menu;
     app_ui_audio_stereo_sync();
 }

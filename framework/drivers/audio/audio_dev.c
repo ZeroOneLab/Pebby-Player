@@ -77,11 +77,11 @@ int audio_dev_enable(audio_dev_base_t *dev, uint8_t on)
 }
 
 /* 设置音量：状态校验 → 转发到驱动层（范围校验由驱动实现） */
-int audio_dev_set_volume(audio_dev_base_t *dev, uint8_t vol)
+int audio_dev_set_volume(audio_dev_base_t *dev, uint8_t vol, audio_volume_mode_t mode)
 {
     if (!dev || !dev->ops || !dev->ops->set_volume) return ERR_PARAM;
     if (dev->status != AUDIO_DEV_STAT_READY)         return ERR_NOT_READY;
-    return dev->ops->set_volume(dev, vol);
+    return dev->ops->set_volume(dev, vol, mode);
 }
 
 /* 提交 PCM，异步输出在消费结束前保留缓冲引用。 */
