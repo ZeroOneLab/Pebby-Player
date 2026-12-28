@@ -1,293 +1,89 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta name="referrer" content="no-referrer"><title>Pebby-Player · 零壹实验室</title>
-<style>*{box-sizing:border-box}
-:root{--ink:#142f36;--accent:#006964;--muted:#476267;--fine:#d7e3df;--paper:#f6f8f5;--body:#25464c;--tint:#e5f2ee;--warm:#a84925;--edge:clamp(20px,5vw,70px)}
-html{scroll-padding-top:25px}body{margin:0;background:var(--paper);color:var(--body);font:16px/1.9 "Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
-a{color:var(--accent);text-underline-offset:4px;text-decoration-thickness:1px;text-decoration-color:#9ec6bc}a:hover{text-decoration-color:currentColor;color:#003f42}button,input,textarea{font:inherit}
-button{border:0;cursor:pointer;font-weight:650;font-size:14px;line-height:1.6;background:var(--accent);color:white;border-radius:10px;padding:10px 18px;transition:background .2s,transform .2s}
-button:not(:disabled):hover{background:#044a4d}button:disabled{opacity:.5;cursor:default}.quiet{background:transparent;color:var(--ink)}.quiet:not(:disabled):hover{background:var(--tint)}*:focus-visible{outline:3px solid #cf6438;outline-offset:5px}img{max-width:100%;height:auto;vertical-align:middle}strong,b{color:var(--ink);font-weight:700}img[role=button]{cursor:zoom-in}a,code,p,li,td,th{overflow-wrap:anywhere}
-.tools,main{max-width:1112px;width:calc(100% - 72px);margin-inline:auto}
-.tools{display:flex;justify-content:space-between;align-items:center;padding:22px 5px;gap:8px}
-.brand{display:flex;gap:12px;align-items:center;text-decoration:none;font-size:16px;font-weight:700;letter-spacing:.04em;color:var(--ink)}
-.brand small{font-size:14px;margin-left:6px;font-weight:500;color:var(--muted);letter-spacing:0}
-.tools>div{display:flex;gap:6px;align-items:center}
-main{margin-bottom:72px}
-article{background:white;border:1px solid var(--fine);border-radius:24px;overflow:clip;box-shadow:0 16px 48px rgba(12,52,51,.035)}
-.hero{display:grid;grid-template-columns:46fr 54fr;align-items:center;background:#e7f3ef;isolation:isolate}
-.intro{padding:clamp(32px,4.5vw,62px) clamp(26px,3vw,46px) clamp(32px,4.5vw,62px) var(--edge)}
-h1{font:750 clamp(36px,4.7vw,62px)/1.08 "Segoe UI",Arial,sans-serif;letter-spacing:-.062em;margin:0 0 22px;color:#0a3a3b}
-p{margin:14px 0}h1+p{font-size:clamp(16px,1.64vw,21px);margin:0;letter-spacing:.005em;line-height:1.6}h1+p strong{color:#006761}
-.intro p:last-child{margin:15px 0 0;line-height:1.9;color:#36595d;font-size:16px}
-.product,.product p{height:100%;margin:0;min-height:0}.product img{width:100%;height:100%;display:block;object-fit:cover;object-position:50% 50%}
-nav{padding:22px var(--edge);border-bottom:1px solid var(--fine);background:#f4f9f7}
-nav p{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:0;margin:0;gap:12px 15px}
-nav a{color:#075c59;font-size:15px;text-decoration:none;font-weight:650;white-space:nowrap}
-nav a:after{display:inline-block;content:" ↘";margin-left:6px;color:#398177;font-family:Arial;font-weight:400}
-nav a:first-child:after{content:" ↗"}nav a:nth-last-of-type(2){color:var(--warm)}nav a:nth-last-of-type(2):after{color:inherit}
-section{padding:clamp(33px,4.8vw,64px) 0;margin:0 var(--edge);border-bottom:1px solid var(--fine);counter-increment:chapter}
-section>:last-child{margin-bottom:0}
-h2{font-size:clamp(23px,2.6vw,32px);line-height:1.36;letter-spacing:-.02em;font-weight:740;color:var(--ink);margin:0 0 20px;display:flex;align-items:baseline;gap:16px}
-h2:before{content:counter(chapter,decimal-leading-zero);font:600 15px/1.35 Consolas,monospace;color:var(--warm);letter-spacing:.03em}
-h3{font-size:20px;line-height:1.4;color:var(--ink);margin:36px 0 16px}
-code{background:#eef4f2;color:#174c4c;padding:2px 6px;border-radius:5px;font:90%/1.5 "Cascadia Mono",Consolas,monospace}
-.gallery{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin:26px 0 22px}
-.gallery.g2{grid-template-columns:repeat(2,minmax(0,1fr))}
-figure{margin:0}
-.gallery figure{border-radius:16px;overflow:hidden;background:#f4f6f3}
-.gallery .frame{position:relative;background:#e9efed;isolation:isolate}
-.gallery img{width:100%;display:block;object-fit:cover;aspect-ratio:296/415;object-position:50% 50%}
-.gallery.g2 .frame{background:#e9efed}
-.gallery.g2 img{object-fit:contain;aspect-ratio:1.65/1}
-figcaption{padding:21px 23px 24px;line-height:1.72}
-figcaption b{display:block;line-height:1.43;font-size:18px;margin-bottom:6px}
-figcaption span{display:block;color:var(--muted);font-size:15px}
-blockquote{margin:24px 0 0;padding:0 0 0 14px;border-left:3px solid #a2bcb7;color:var(--muted);font-size:14px}
-ol{list-style:none;margin:14px 0 18px;counter-reset:steps;padding:0}
-li{position:relative;counter-increment:steps;padding:16px 0 16px 50px}
-li+li{border-top:1px dashed var(--fine)}
-li:before{content:counter(steps);position:absolute;top:16px;left:0;background:var(--tint);color:var(--accent);width:31px;height:31px;border-radius:50%;font-weight:650;text-align:center}
-.inside{display:grid;grid-template-columns:1.45fr 1fr;align-items:center;margin:24px 0;border-radius:16px;background:#f1f6f4;overflow:hidden}
-.inside div:first-child{background:black;align-self:stretch;display:flex;align-items:center}
-.inside div:nth-child(2){padding:clamp(22px,3.1vw,38px)}
-.inside p{margin:0}
-.facts{margin:22px 0;border:1px solid var(--fine);border-radius:12px;overflow-x:auto}
-table{width:100%;border-collapse:collapse;font-size:15px;font-variant-numeric:tabular-nums;text-align:left;line-height:1.76}
-th{color:#164e4a;background:#ebf4f1;text-align:left}
-td,th{padding:14px 20px}
-td{border-top:1px solid var(--fine)}
-
-.upgrade td:first-child{font-weight:700;white-space:nowrap}
-.upgrade th:first-child{width:17%}.upgrade th:nth-child(2){width:34%}
-.build .facts+p,.upgrade .facts+p{font-size:15px;color:var(--muted)}
-.shop{background:#e5f2ee;padding:clamp(30px,5vw,58px) var(--edge);margin:0;border-bottom:none}
-.shop p:last-child{font-size:14px;padding-top:20px;border-top:1px solid #c3dcd6;margin-top:24px}
-.shop p:nth-child(2)>a:first-child{font-weight:bold;color:#914222;text-decoration-color:#c48f78}
-dialog{border:none;padding:0;color:var(--body);border-radius:19px;width:min(650px,94vw);max-height:92vh;box-shadow:0 24px 90px #08292a44}
-dialog::backdrop{background:rgba(10,28,32,.68)}
-.dialogbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px;background:#fff;position:sticky;top:0;z-index:5;border-bottom:1px solid var(--fine)}
-.dialogbar button{font-size:22px;line-height:1;padding:9px 12px}
-#light{width:fit-content;max-width:96vw;background:white}#light img{display:block;margin:auto;max-width:96vw;max-height:77vh;object-fit:contain}
-#light .dialogbar{font-size:14px}
-#publishing .content{padding:6px 26px 25px;font-size:15px}#publishing h3{font-size:17px;margin:20px 0 4px}
-#publishing p{margin:8px 0 14px}
-textarea{display:block;background:#f5f8f7;border-radius:8px;border:1px solid #b1c9c5;padding:12px;width:100%;font-size:14px;resize:vertical}
-#status{color:var(--accent);font-weight:600;min-height:1.6em}
-#status.error{color:#a73310}summary{cursor:pointer;color:var(--accent)}
-#map{padding:6px 0}#map label[hidden]{display:none}#map label{display:block;color:var(--body);margin:6px 0 10px}
-#map input{width:100%;font-size:13px;padding:6px;border:1px solid #c0d3cf;border-radius:6px}
-#publish-actions{display:flex;flex-wrap:wrap;gap:10px}
-#toTop{position:fixed;bottom:22px;right:14px;border:1px solid var(--fine);color:var(--accent);background:white;box-shadow:0 4px 12px #253d3b20;font-size:18px;border-radius:50%;padding:0;width:42px;height:42px}
-@media(max-width:1020px){.tools,main{width:calc(100% - 40px)}:root{--edge:34px}.intro{padding:32px}.intro p:last-child{font-size:15px}.gallery{gap:15px}figcaption{padding:18px}.inside{grid-template-columns:1.2fr 1fr}nav{padding-block:18px}}
-@media(max-width:845px){.hero{grid-template-columns:1fr}.intro{padding:35px var(--edge) 28px}h1{font-size:46px;margin-bottom:15px}.product img{aspect-ratio:1.65;object-position:center 43%;height:auto}.product{height:auto}.inside{display:block}.inside img{width:100%}.inside div:nth-child(2){padding:20px 23px}td,th{padding:12px}nav p{justify-content:flex-start;gap:12px 24px}.frame+figcaption b{font-size:16px}.frame+figcaption span{font-size:14px}}
-@media(max-width:620px){:root{--edge:20px}body{font-size:15px;line-height:1.86}.tools,main{width:calc(100% - 20px)}.tools{padding:15px 4px}.brand{font-size:14px;gap:9px}.brand svg{width:30px;height:30px}.brand small,#print{display:none}.tools button{padding:8px 12px;font-size:13px}main{margin-bottom:20px}article{border-radius:17px}h1{font-size:clamp(33px,10vw,43px)}.intro{padding:28px var(--edge) 23px}.intro p:last-child{margin-top:10px;font-size:15px}.product img{aspect-ratio:auto}nav p{gap:8px 17px}nav a{font-size:14px}nav a:after{font-size:12px;margin-left:3px}h2{gap:10px;margin-bottom:14px}h2:before{font-size:13px}.gallery,.gallery.g2{grid-template-columns:1fr;gap:14px;margin:18px 0}.gallery.g3 figure{display:grid;grid-template-columns:45fr 55fr;align-items:center}.gallery.g3 .frame{align-self:stretch}.gallery.g3 img{height:100%;object-fit:cover}.gallery figcaption{padding:16px}.gallery.g2 img{aspect-ratio:1.6}.frame+figcaption span{line-height:1.72}li{padding:13px 0 13px 39px}li:before{top:15px;width:26px;height:26px;line-height:26px}.inside div:nth-child(2){padding:15px 17px}.inside{margin:18px 0}table{font-size:13px}td,th{padding:10px 8px}.build td:first-child{width:27%}#toTop{bottom:12px;right:8px;width:34px;height:34px}#publishing .content{padding-inline:16px}}
-@media(max-width:365px){.gallery.g3 figure{grid-template-columns:43fr 57fr}.gallery figcaption{padding:12px}.gallery.g3 .frame{align-self:center}.gallery.g3 img{height:auto}.tools{flex-wrap:wrap}:root{--edge:16px}}
-@media print{@page{margin:14mm}body{background:white;font-size:10pt}main{width:100%;max-width:none;margin:0}article{border:0;border-radius:0;box-shadow:none}.tools,dialog,#toTop{display:none!important}.hero,.inside{display:grid;grid-template-columns:1fr 1fr}.gallery,.gallery.g3{grid-template-columns:repeat(3,1fr)}.gallery.g2{grid-template-columns:repeat(2,1fr)}.gallery.g3 figure{display:block}section{padding:20px 0;margin:0}.shop{padding:20px}h2,h3{break-after:avoid}figure,table,.gallery,.inside,.hero{break-inside:avoid}*{print-color-adjust:exact}}
-
-.build .facts th:nth-child(2){text-align:right}.music blockquote p{line-height:1.65}.music blockquote{margin-top:16px}
-
-
-/* 正文标题、图组和目录 */
-.brand{white-space:nowrap}.tools>div{gap:5px}.tools button{white-space:nowrap}
-nav a[href^="https:"]:after{content:" ↗"}
-article h3{font-size:22px;color:#133a3d;letter-spacing:-.015em;margin:46px 0 14px}
-article h3:before{content:"";display:inline-block;vertical-align:-.11em;width:4px;height:1.05em;margin-right:12px;background:#3d8e80;border-radius:4px}
-article h2+h3{margin-top:30px}
-article a:hover{text-decoration-color:currentColor}article pre{padding:22px 30px;background:#f2f7f5;color:#164546;border:1px solid #deebe6;border-radius:14px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere}
-article pre code{font:15px/1.8 'Cascadia Mono',Consolas,'Microsoft YaHei',monospace;background:transparent;white-space:pre-wrap;padding:0}
-article ul{padding:0;list-style:none;margin:16px auto}
-article ul li{counter-increment:none;padding:10px 0 10px 25px}
-article ul li:before{background:#268577;content:'';top:1.36em;background-color:#158477;width:7px;height:7px}
-article ul li+li{border-top:0}article .diagram{border-radius:16px;overflow:hidden;margin:25px auto;width:100%;background:#f4f8f6}
-.diagram img{width:100%;height:auto;display:block}.make .diagram img[src*=下单板厚]{background:white;max-width:800px;margin:auto}
-.gallery .frame{overflow:hidden}.gallery .frame img{margin:auto;object-fit:contain}
-.gallery.g3 img,.gallery.tall img{aspect-ratio:296/435;background:#e9efec}
-.gallery.g2.tall,.gallery.g2.photos,.gallery.g2.pcb{margin-inline:auto}
-.gallery.g2.tall{max-width:745px}.gallery.photos{max-width:720px}.gallery.photos img{aspect-ratio:3/4}.gallery.pcb img{aspect-ratio:1664/2160;background:#ccc}
-.gallery.desk img{aspect-ratio:1.62}.gallery.oled img{aspect-ratio:11/6}
-.gallery figcaption{padding:17px 20px 22px}.frame+figcaption b{font-size:17px}
-.make .facts td:first-child,.music .facts td:first-child{font-weight:650;white-space:nowrap}
-.make .facts td:first-child{width:25%}.make .facts:has(th:nth-child(4)) td:first-child{width:21%}
-#floatguide{position:fixed;z-index:3;bottom:77px;right:14px;border-radius:10px;padding:10px;background:#f7fbfa;color:#1b5e56;border:1px solid var(--fine);box-shadow:0 4px 14px #20393216;font-size:13px}
-#floatguide:hover,#toTop:hover{background:var(--tint)}#sections{width:min(94vw,750px)}
-.jump{display:grid;grid-template-columns:1fr 1fr;gap:22px 26px;padding:8px 25px 25px}
-.jump div{align-self:start;display:flex;flex-direction:column;gap:4px}.jump a:not(.chapter){padding-left:16px;color:#355358;font-size:15px}
-.jump .chapter{color:#08645a;background:#e9f6f0;border-radius:7px;font-weight:700;padding:8px 14px}.jump a{text-decoration:none}.jump a:hover{text-decoration:underline}
-.jump small{font:600 13px Consolas;color:#ac5025;margin-right:12px}
-@media(min-width:1180px){.music pre{width:100%;margin-inline:auto}.make .facts td,.make .facts th{padding-inline:14px}.diagram img[src*=SWD接线图]{max-width:950px;margin:auto}}
-@media(max-width:785px){.make .facts td:first-child{white-space:normal}.tools>div button{padding-inline:10px}.brand{letter-spacing:0}.tools .brand small{display:none}}
-@media(max-width:620px){
- article pre{font-size:12px;padding:14px 10px;line-height:1.75}article pre code{font-size:12px}
- article h3{font-size:19px;margin:32px 0 11px}article h3:before{margin-right:8px}
- .gallery .frame+figcaption{padding:15px}.gallery.g3 img,.gallery.tall img,.gallery.photos img{aspect-ratio:296/435;height:auto;object-fit:contain}
- .gallery.g2.tall figure,.gallery.photos figure{display:grid;grid-template-columns:45fr 55fr;align-items:center}
- .gallery.photos img{aspect-ratio:3/4}.gallery.g3 .frame{align-self:center}.gallery .frame+figcaption b{font-size:16px}
- .gallery.pcb{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.gallery.pcb .frame+figcaption{padding:10px}
- .gallery.pcb .frame+figcaption b{font-size:14px}.gallery.pcb .frame+figcaption span{font-size:13px}
- .gallery.oled img{aspect-ratio:11/6}.tools{gap:6px;flex-wrap:wrap}.brand{font-size:14px}.brand svg{width:26px;height:26px}.tools>div{gap:2px}.tools>div button{font-size:13px;padding:7px 8px}
- .jump{grid-template-columns:1fr;padding:0 16px 19px;gap:14px}.jump a:not(.chapter){padding-block:5px}
- #floatguide{bottom:58px;right:7px;padding:8px;font-size:12px}
- article .diagram{margin:18px auto;border-radius:9px}
- .make .facts:has(th:nth-child(4)) table{min-width:490px}
- .make .facts td:nth-child(1){width:29%}.make .facts code{word-break:normal}
- .make .facts:has(th:nth-child(4)) td code{white-space:nowrap}
- .music .facts,.make .facts{scrollbar-width:thin;scrollbar-color:#79a69c #eef4f2}
- .diagram img[src*=下单板厚]{width:100%}
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--canvas:#f5f2eb;--paper:#fffdf8;--ink:#272621;--secondary:#605e57;--muted:#6c685f;--link:#285886;--rule:#dedbd2;--soft:#f5f2eb;--stripe:#fbf8f1;--focus:#2c5c8a}
+html{scroll-padding-top:18px}
+body{background:var(--canvas);color:var(--ink);margin:0;font:16px/1.75 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif}
+a{color:var(--link);text-underline-offset:3px;text-decoration:underline;text-decoration-thickness:1px;text-decoration-color:color-mix(in srgb,var(--link) 45%,transparent)}
+a:hover{text-decoration-color:currentColor}
+a:focus-visible,button:focus-visible,summary:focus-visible,img:focus-visible,textarea:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+.tools,main{width:min(968px,100% - 40px);margin-inline:auto}
+.tools{min-height:62px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 1px;font-size:14px;color:var(--secondary)}
+.tools a{color:inherit;text-decoration:none}.tools a:hover{text-decoration:underline}
+.tools>div{display:flex;align-items:center;gap:16px}.tools small{font-size:13px;margin-left:9px;color:var(--muted)}
+main{padding:32px 52px 56px;background:var(--paper);border:1px solid var(--rule);margin-bottom:60px;overflow-wrap:anywhere}
+h1,h2,h3,h4{font-weight:650;line-height:1.4;color:var(--ink)}
+h1,h2{padding-bottom:.28em;border-bottom:1px solid var(--rule)}
+h1{font-size:32px;margin:0 0 20px}h2{font-size:24px;margin:34px 0 16px}h3{font-size:20px;margin:26px 0 14px}h4{font-size:17px;margin:22px 0 12px}
+p{margin:13px 0}img{max-width:100%;height:auto;vertical-align:middle}img[role=button]{cursor:zoom-in}img[align=right]{float:right;margin:0 0 0 24px}
+.lead{display:flow-root}.lead p{margin:0 0 12px}.lead .cover{margin:0}.lead p:last-child{margin:0}.lead br[clear]{display:none}
+#article>nav{clear:both;margin:17px 0 0}#article>nav p{margin:0}#article>nav a,.lead a{white-space:nowrap}
+ul,ol{margin:12px 0 16px;padding-left:1.55em}li+li{margin-top:6px}li>p{margin:6px 0}
+table{border-collapse:collapse;border-spacing:0;margin:14px 0 18px;width:100%;font-size:15px;line-height:1.68;color:inherit}
+td,th{border:1px solid var(--rule);padding:9px 13px;text-align:left}th{font-weight:650;background:var(--soft)}thead+tbody tr:nth-child(even){background:var(--stripe)}
+td[align=center],th[align=center]{text-align:center}td[align=center]{padding:8px}td[align=right],th[align=right]{text-align:right}td[valign=middle]{vertical-align:middle}
+td p{margin:6px 0}td p:first-child{margin-top:0}td p:last-child{margin-bottom:0}td[width] img{max-width:100%;height:auto}
+table.pair{table-layout:fixed}table.pair td img{max-width:100%}table.versions td:first-child,table.versions th:first-child{white-space:nowrap;width:76px;text-align:center}
+table.versions th:nth-child(2){width:30%}table.downloads td:first-child{width:22%}strong,b{font-weight:650}
+small{color:var(--secondary);font-size:.88em}
+code,pre{font:90%/1.55 Consolas,"Cascadia Mono",monospace;background:var(--soft);border-radius:3px;padding:.13em .32em}pre{padding:1em;overflow:auto}pre code{font:inherit;background:none;padding:0}
+blockquote{margin:16px 0;padding:1px 14px;border-left:3px solid var(--rule);color:var(--secondary)}
+hr,footer{border:0;border-top:1px solid var(--rule)}footer{padding-top:17px;margin-top:36px;font-size:14px;color:var(--secondary)}
+@media(max-width:860px){
+ .tools,main{width:100%;margin:0}main{border-width:1px 0 0;padding:28px 30px 44px}.tools{padding:10px 30px}
 }
-@media(max-width:367px){.brand svg{display:none}.tools>div button{padding-inline:6px}.tools .brand{font-size:13px}.tools{padding-inline:3px}}
-@media print{#sections,#floatguide,#toTop{display:none!important}.diagram,pre{break-inside:avoid}.gallery img,.diagram img{max-height:155mm;object-fit:contain} }
-
-.rangebox{display:grid;gap:4px 13px;grid-template-columns:auto minmax(0,1fr);background:#eef6f3;padding:14px 16px;border-radius:12px;align-items:center}
-.rangebox label{color:#114543;font-weight:700}.rangebox select{max-width:100%;font:inherit;line-height:1.4;background:white;color:#153e42;border:1px solid #c6d9d3;padding:7px;border-radius:7px;cursor:pointer}
-.rangebox small{grid-column:2;line-height:1.6;color:#3d625a}
-#map label[hidden],#pic-fields[hidden]{display:none}
-@media(max-width:500px){.rangebox{display:flex;align-items:stretch;flex-direction:column;gap:6px}.rangebox select{font-size:14px}#publishing .content{padding-inline:16px}}
-
-/* 窄屏收起悬浮按钮，工具栏留在视口上沿，给操作图和接线表让出完整宽度。 */
-@media screen and (max-width:1050px){
- html{scroll-padding-top:84px}
- .tools{width:100%;max-width:none;padding:12px 21px;position:sticky;top:0;background:#f6f8f6;z-index:6;border-bottom:1px solid var(--fine)}
- #toTop,#floatguide{display:none!important}
+@media(max-width:720px){
+ main{padding:22px 17px 40px}.tools{padding:8px 17px;min-height:50px;font-size:13px;gap:8px}.tools small{display:none}.tools>div{gap:11px}
+ body{font-size:15px}h1{font-size:27px;margin:0 0 16px}h2{font-size:22px;margin:27px 0 13px}h3{font-size:18px;margin:22px 0 12px}
+ .lead{display:flex;flex-direction:column}.lead .cover{order:3;margin:14px 0 0}.cover img[align=right]{float:none;display:block;width:min(490px,100%);margin:0 auto}#article>nav{margin-top:12px;font-size:14px}#article>nav p{line-height:2}
+ table{font-size:14px;line-height:1.64}td,th,td[align=center]{padding:7px}td p{margin:5px 0}table.versions td:first-child,table.versions th:first-child{width:56px}
+ table[width],table.pair{table-layout:fixed}table:not([width]):not(.pair){display:block;overflow-x:auto}
+ table[width] tr:first-child td[width]{width:32%}table[width] tr:first-child td[rowspan]{width:34%}
 }
-@media screen and (max-width:620px){
- html{scroll-padding-top:70px}
- .tools{padding:10px 14px;gap:4px}.tools>div{gap:2px}.tools button{line-height:1.5}
-}
-@media screen and (max-width:365px){
- .tools{padding:8px}.tools .brand{font-size:12px}.tools>div button{font-size:12px;padding:7px 5px}
-}
-@media screen and (max-width:500px) and (max-height:360px){.tools{position:static}html{scroll-padding-top:18px}}
-
-/* 白底技术图不套彩色底框。窄屏可点实测图中的任意读数，按像素查看。 */
-article .diagram{background:white;border-radius:0}
-#light .viewActions{display:flex;align-items:center;gap:4px}
-#light .dialogbar{padding:10px 16px;gap:10px}
-#zoom{font-size:14px;line-height:1.35;padding:8px;white-space:nowrap;color:#345976}
-#zoom[aria-pressed=true]{background:#edf2f6}
-#pan{overflow:auto;max-height:76vh;max-width:96vw;overscroll-behavior:contain}
-#pan:focus-visible{outline:2px solid #345976;outline-offset:-2px}
-#light #pan.actual img{max-width:none;max-height:none;cursor:zoom-out!important}
-@media(max-width:620px){
- #light .dialogbar{padding:8px 10px;font-size:12px;line-height:1.5}
- #light #zoom{font-size:12px;padding:6px}
- #light .dialogbar button[data-close]{padding:8px}
- #light #pan{max-height:68vh}#light #pan:not(.actual) img{max-height:68vh}
-}
-/* 首屏保留完整实拍。各页的图宽以 README 的图位为准。 */
-article{overflow-wrap:anywhere;counter-reset:chapter}
-.hero>*{min-width:0}
-.product,.product p{height:auto}
-.product img{height:auto;aspect-ratio:auto;object-fit:contain}
-.intro p:last-child{line-height:1.8}
-article small{font-size:.9em;color:var(--muted)}
-article strong{color:var(--ink)}
-nav p{display:grid;grid-template-columns:repeat(7,auto);font-size:0;gap:8px 15px}
-nav a{line-height:1.65}
-nav a:after{font-size:13px}
-nav p a{width:fit-content}nav p span{display:none}
-.shop p strong a{color:#884120}
-article .diagram img{height:auto}
-@media(min-width:846px){
- .hero{grid-template-columns:1.04fr 1fr;gap:clamp(22px,3vw,46px);padding:clamp(28px,3.2vw,48px) clamp(28px,3vw,44px) clamp(28px,3.2vw,48px) var(--edge)}
- .intro{padding:0}.product img{border-radius:15px}
- .intro h1{font-size:clamp(42px,4.2vw,58px);margin-bottom:16px}
- .intro p:last-child br{display:none}
-}
-@media(max-width:900px){nav p{grid-template-columns:repeat(4,auto);justify-content:start;gap:8px 30px}}
-@media(max-width:620px){
- nav p{gap:9px 4px;justify-content:space-between}
- nav a{font-size:14px}nav a:after{display:none}
- .intro p:last-child{font-size:14px;line-height:1.83}
- .intro p:last-child br{display:none}
- article h3{margin-top:32px;font-size:19px}
- article h2+h3{margin-top:18px}
- article section ul li{padding:5px 0 5px 17px}
- article section ul li:before{top:1.08em;width:6px;height:6px}
- article ul{margin-block:13px}
-}
-@media(max-width:350px){nav a{font-size:13px}}
-/* 音乐采用 2×3，其他实拍每行只有一栏说明。 */
-.demo{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;border:1px solid var(--fine);border-radius:14px;overflow:hidden;color:var(--body)}
-.demo td{vertical-align:middle;border:0;padding:15px 22px}
-.demo tr+tr td{border-top:1px solid var(--fine)}
-.demo td:not([width]){border-left:1px solid var(--fine)}
-.demo td[width]{background:#f1f6f4;padding:12px}
-.demo td img{display:block;margin:auto;height:auto;border-radius:7px}
-.demo strong{font-weight:680;color:#123f40}
-.demo td p{margin:7px 0;line-height:1.7}
-.demo td p:first-child{margin-top:0}
-.demo td p:last-child{margin-bottom:0}
-.demo.player strong{font-size:1.08em}
-.demo.player td{padding:12px 18px}
-.demo.player td[width]{width:31%;padding:12px}
-.demo.usb td[width]{width:32%}
-.demo.usb td[width] img{width:100%;aspect-ratio:auto!important}
-.demo.player+ul li{padding-block:4px}
-.demo.player+ul li:before{top:1em}
-.demo.player+ul+p{font-size:14px}
-.facts table{width:100%;overflow-wrap:anywhere}
-.facts th,.facts td{padding:12px 15px}
-.facts td+td,.facts th+th{border-left:1px solid var(--fine)}
-.versions table{table-layout:fixed}
-.versions th:first-child,.versions td:first-child{width:86px;white-space:nowrap;text-align:center}
-.versions th:nth-child(2){width:32%}
-.downloads th:first-child{width:22%}
-@media(max-width:820px){
- .demo td,.demo.player td{padding:11px 12px}
- .demo.player td[width],.demo td[width]{padding:8px}
- .demo{font-size:14px}
-}
-@media(max-width:620px){
- .music .demo{border-radius:9px;font-size:13px}
- .demo td,.demo.player td{padding:8px 6px}
- .demo.player td[width],.demo td[width]{padding:4px}
- .demo td[width]{width:28%}
- .demo.player td[width]{width:30%}
- .demo.usb,.demo.usb tbody,.demo.usb tr,.demo.usb td{display:block;width:100%}
- .demo.usb td:not([width]){border-left:0;border-top:1px solid var(--fine);padding:9px 13px}
- .demo.usb td[width]{width:100%;padding:10px}
- .demo.usb td img{border-radius:4px;max-width:min(100%,300px)}
- .demo.player td:not([width]) strong{display:block}
- .demo.player td:not([width]) br{display:none}
- .demo.player p{text-wrap:balance}
- .demo.player+ul li{text-wrap:pretty}
- .make .facts td:first-child code{font-size:11px;padding:1px 0}
- .demo.single p{text-wrap:pretty}
- .demo p{line-height:1.6}
- .demo.player strong{font-size:1em}
- .music .demo td p{margin:5px 0;line-height:1.62}
- .music .demo small{font-size:12px}
- .music .facts td:first-child,.make .facts td:first-child,.facts code{white-space:normal;overflow-wrap:anywhere}
- .facts td,.facts th,.make .facts td,.make .facts th{padding:8px 6px;line-height:1.6}
- .facts table{table-layout:fixed}
- .facts th:first-child{width:22%}
- .versions th:first-child,.versions td:first-child{width:57px;padding:8px 4px}
- .make .facts th:first-child{width:34%}
- .make .facts th:nth-child(2){width:35%}
- .downloads th:first-child{width:29%}
- .music .facts th:nth-child(2){width:27%}
- .music .facts code,.make .facts code{font-size:12px;padding:1px 2px}
-}
-@media(max-width:420px){
- :root{--edge:15px}
- .music .demo td p{line-height:1.55}
- .gallery.pcb figcaption b{overflow-wrap:normal}
-}
-@media(max-width:355px){
- :root{--edge:12px}
- .music .demo{font-size:12px}
- .demo.player td:not([width]){padding:6px 4px}
- .facts th,.facts td,.make .facts th,.make .facts td{font-size:12px;padding:6px 4px}
- .make .facts td:first-child code{font-size:10px;letter-spacing:-.25px}
-}
+@media(max-width:380px){main{padding-inline:13px}.tools{padding-inline:13px}.tools>div{gap:8px}table{font-size:13px}th,td,td[align=center]{padding:6px}}
+@media print{@page{margin:14mm}body,main{background:#fff;color:#111;font-size:11pt}main{width:100%;padding:0;margin:0;border:0}.tools,footer,#toTop,#floatguide,dialog{display:none!important}h1,h2,h3{break-after:avoid}img,tr{break-inside:avoid}a{color:#111}table{font-size:10pt}}
+button,select,textarea,input{font:inherit;color:var(--ink)}
+[hidden]{display:none!important}
+button{font-size:14px;color:var(--ink);background:var(--soft);cursor:pointer;border:1px solid #cfcabf;border-radius:5px;padding:6px 13px;line-height:1.6}
+button:hover:not(:disabled){background:#eae6dc}button:disabled{opacity:.48;cursor:default}button.quiet{padding:5px 2px;background:none;border-color:transparent}button.quiet:hover:not(:disabled){background:none;text-decoration:underline;text-underline-offset:4px}
+#prepare{background:var(--paper)}#prepare:hover{background:var(--soft)}
+#toTop,#floatguide{position:fixed;z-index:2;bottom:25px;right:max(12px,(100vw - 1120px)/2);padding:6px 9px;font-size:13px;background:var(--paper)}
+#toTop{width:46px;font-size:16px;line-height:1.35}#floatguide{bottom:69px}
+dialog{margin:auto;position:fixed;color:var(--ink);border:1px solid var(--rule);border-radius:8px;background:var(--paper);padding:0;width:min(710px,94vw);max-height:88vh;overflow:auto;overscroll-behavior:contain}
+dialog::backdrop{background:rgba(24,23,20,.45)}
+.dialogbar{display:flex;align-items:center;justify-content:space-between;gap:20px;position:sticky;top:0;background:var(--paper);padding:12px 22px;z-index:1;border-bottom:1px solid var(--rule)}
+.dialogbar b{font-size:16px;line-height:1.5}.dialogbar [data-close]{font-size:24px;line-height:1.1;padding:0 5px}
+.content{padding:4px 22px 24px;font-size:15px}.content h3{font-size:17px;margin:22px 0 8px}.content p{color:var(--secondary);margin:9px 0 14px}
+.rangebox{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:6px 16px}.rangebox small{grid-column:2}
+select,textarea,input{padding:6px 8px;line-height:1.55;min-width:0;width:100%;border:1px solid #c7c2b7;background:white;border-radius:4px}
+textarea{resize:vertical}details{margin-top:6px}summary{cursor:pointer;color:var(--link)}label{display:block;font-size:14px;margin-top:5px}
+#map{max-height:32vh;overflow:auto;padding:0 10px}#map label{margin:7px 0}
+#publish-actions,.viewActions{display:flex;gap:14px;align-items:center}#status.error{color:#983f21}
+#sections{width:min(850px,94vw)}.jump{padding:18px 23px 30px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}.jump a{color:var(--secondary);display:block;text-decoration:none;font-size:14px;padding:2px 0}.jump a:hover{text-decoration:underline}.jump .chapter{color:var(--ink);font-weight:650;font-size:16px}.jump small{font-weight:400;margin-right:9px}
+#light{width:fit-content;max-width:96vw;max-height:95dvh}.viewActions{flex-shrink:0}
+#pan{overflow:auto;max-height:75vh;max-width:95vw;overscroll-behavior:contain}#pan img{display:block;max-height:74vh;max-width:95vw;width:auto;height:auto;margin:auto}#pan.actual img{max-height:none;max-width:none;cursor:zoom-out}
+@media(max-width:1080px){#floatguide,#toTop{right:8px;bottom:8px;opacity:.94}#floatguide{display:none}#toTop{width:32px;padding:4px;font-size:15px}}
+@media(max-width:720px){.brand{font-size:13px}.tools button{font-size:13px}.tools>div{gap:10px}.tools #prepare{padding:4px 8px}.dialogbar{padding:10px 14px;gap:7px}.dialogbar b{font-size:14px}.viewActions{gap:6px}.jump{padding:13px 15px 23px;grid-template-columns:1fr 1fr;gap:12px}.jump small{display:none}.jump a{font-size:13px}.jump .chapter{font-size:15px}.content{padding:4px 14px 20px}.rangebox{display:flex;flex-direction:column;align-items:stretch}}
+@media(max-width:365px){.tools>div{gap:6px}.tools .brand{font-size:12px}.tools button{font-size:12px}.jump{grid-template-columns:1fr}}
 </style></head>
-<body><header class="tools"><a class="brand" href="#pebby-player"><svg aria-hidden="true" width="34" height="34" viewBox="0 0 36 36" fill="none"><rect x="1" y="1" width="34" height="34" rx="10" fill="#064b4e"/><g stroke="#edffff" stroke-width="2.6" stroke-linecap="round"><path d="M8 16v4m5-9v14m5-17v20m5-16v12m5-9v6"/></g><circle cx="28" cy="9" r="2.3" fill="#FFB977"/></svg><span>零壹实验室 <small>ZeroOneLab</small></span></a><div><button id="guide" class="quiet" type="button">目录</button><button id="print" class="quiet" type="button">打印</button><button id="prepare" type="button">复制图文 <span aria-hidden="true">↗</span></button></div></header><main><article id="article"><div class="hero"><div class="intro"><h1 id="pebby-player">Pebby-Player</h1>
+<body><header class="tools"><a class="brand" href="#pebby-player">零壹实验室<small>ZeroOneLab</small></a><div><button id="guide" class="quiet" type="button">目录</button><button id="print" class="quiet" type="button">打印</button><button id="prepare" type="button">复制图文</button></div></header><main><article id="article">
+<div class="hero">
+<h1 id="pebby-player">Pebby-Player</h1>
+<div class="lead">
+<p class="cover"><img data-n="1" decoding="sync" fetchpriority="high" tabindex="0" role="button" aria-haspopup="dialog" align="right" width="44%" alt="两台白色 Pebby-Player，一台显示时钟，另一台显示歌词和频谱" src="../图片/整机/时钟与播放封面.jpg"></p>
 <p><strong>迷你多功能音乐播放器</strong></p>
-<p>体积小巧，可单手握持，通过五颗实体按键进行操作。<br>
-插入 microSD 卡，接上 3.5 mm 有线耳机，即可离线播放 <a href="#%E9%9F%B3%E9%A2%91%E6%A0%BC%E5%BC%8F%E4%B8%8E%E8%80%B3%E6%9C%BA%E9%80%82%E9%85%8D">MP3、FLAC 和 WAV</a>。<br>
-歌词与频谱同屏，支持收藏和自建歌单。听歌时可读小说、看时钟或玩五款小游戏。<br>
-电脑和支持 OTG 的手机均可<a href="#%E8%BF%9E%E6%8E%A5%E7%94%B5%E8%84%91%E4%B8%8E%E6%89%8B%E6%9C%BA">读写卡内文件</a>。播放器也可用作电脑的 USB 声卡。</p></div><div class="product"><p align="center"><img data-n="1" decoding="async" tabindex="0" role="button" aria-haspopup="dialog" width="490" alt="两台白色 Pebby-Player，一台显示时钟，另一台显示歌词和频谱" src="../图片/整机/时钟与播放封面.jpg"></p></div></div><nav aria-label="正文导航"><p><a href="https://www.bilibili.com/video/BV1cukozQEAB/">实机视频</a><span>　·　</span><a href="#%E5%8A%9F%E8%83%BD%E4%BB%8B%E7%BB%8D">功能介绍</a><span>　·　</span><a href="#%E5%BF%AB%E9%80%9F%E4%B8%8A%E6%89%8B">快速上手</a><span>　·　</span><a href="#%E7%A1%AC%E4%BB%B6%E8%AE%BE%E8%AE%A1%E4%B8%8E%E6%80%A7%E8%83%BD">硬件实测</a><span>　·　</span><a href="#%E5%A4%8D%E5%88%BB%E6%8C%87%E5%8D%97">复刻指南</a><span>　·　</span><a href="#%E8%B4%AD%E4%B9%B0%E4%B8%8E%E4%BA%A4%E6%B5%81">成品购买</a><span>　·　</span><a href="#%E8%B5%84%E6%96%99%E4%B8%8B%E8%BD%BD">资料下载</a></p></nav><section class="music" data-order="01"><h2 id="功能介绍">功能介绍</h2>
+<p>体积小巧，可单手握持，通过五颗实体按键进行操作。
+插入 microSD 卡，接上 3.5 mm 有线耳机，即可离线播放 <a href="#%E9%9F%B3%E9%A2%91%E6%A0%BC%E5%BC%8F%E4%B8%8E%E8%80%B3%E6%9C%BA%E9%80%82%E9%85%8D">MP3、FLAC 和 WAV</a>。
+歌词与频谱同屏，支持收藏和自建歌单。听歌时可读小说、看时钟或玩五款小游戏。
+电脑和支持 OTG 的手机均可<a href="#%E8%BF%9E%E6%8E%A5%E7%94%B5%E8%84%91%E4%B8%8E%E6%89%8B%E6%9C%BA">读写卡内文件</a>。播放器也可用作电脑的 USB 声卡。<br clear="right"></p>
+</div>
+</div>
+<nav aria-label="正文导航"><p><a href="https://www.bilibili.com/video/BV1cukozQEAB/">实机视频</a>　·　<a href="#%E5%8A%9F%E8%83%BD%E4%BB%8B%E7%BB%8D">功能介绍</a>　·　<a href="#%E5%BF%AB%E9%80%9F%E4%B8%8A%E6%89%8B">快速上手</a>　·　<a href="#%E7%A1%AC%E4%BB%B6%E8%AE%BE%E8%AE%A1%E4%B8%8E%E6%80%A7%E8%83%BD">硬件实测</a>　·　<a href="#%E5%A4%8D%E5%88%BB%E6%8C%87%E5%8D%97">复刻指南</a>　·　<a href="#%E8%B4%AD%E4%B9%B0%E4%B8%8E%E4%BA%A4%E6%B5%81">成品购买</a>　·　<a href="#%E8%B5%84%E6%96%99%E4%B8%8B%E8%BD%BD">资料下载</a></p></nav>
+<section class="music" data-order="01">
+<h2 id="功能介绍">功能介绍</h2>
 <h3 id="音乐播放">音乐播放</h3>
-<table class="demo player" width="100%">
+<table class="playback" width="100%">
 <tr>
 <td width="33%" rowspan="3" align="center" valign="middle"><img data-n="2" decoding="async" tabindex="0" role="button" aria-haspopup="dialog" width="248" style="max-width:100%;height:auto" alt="音乐播放实拍，从选歌、快进、收藏和切歌，到查看曲目信息、浏览播放设置、创建歌单并返回时钟" src="../图片/演示/音乐操作实拍.gif" height="256"></td>
 <td valign="middle"><p><strong>歌词与频谱</strong><br>歌词和 16 段频谱同屏</p></td>
@@ -310,7 +106,7 @@ article .diagram img{height:auto}
 </ul>
 <p><a href="../使用指南/使用手册.md">按键速查</a>　·　<a href="../使用指南/菜单树.md">完整菜单</a></p>
 <h3 id="电子书">电子书</h3>
-<table class="demo single" width="100%">
+<table class="single" width="100%">
 <tr>
 <td width="28%" align="center" valign="middle"><img data-n="3" decoding="async" tabindex="0" role="button" aria-haspopup="dialog" width="192" style="max-width:100%;height:auto;aspect-ratio:1;object-fit:contain" alt="电子书实拍，打开 TXT、翻页、查看书籍信息、按章节跳转和切换阅读设置" src="../图片/演示/电子书翻页与选章实拍.gif" height="192"></td>
 <td valign="middle">
@@ -324,7 +120,7 @@ article .diagram img{height:auto}
 </table>
 
 <h3 id="游戏">游戏</h3>
-<table class="demo single" width="100%">
+<table class="single" width="100%">
 <tr>
 <td width="28%" align="center" valign="middle"><img data-n="4" decoding="async" tabindex="0" role="button" aria-haspopup="dialog" width="192" style="max-width:100%;height:auto;aspect-ratio:1;object-fit:contain" alt="游戏实拍，转动播放器操作俄罗斯方块，暂停游戏并查看历史榜单和操作说明" src="../图片/演示/游戏与横握操作实拍.gif" height="192"></td>
 <td valign="middle">
@@ -337,7 +133,7 @@ article .diagram img{height:auto}
 </table>
 
 <h3 id="时钟">时钟</h3>
-<table class="demo single" width="100%">
+<table class="single" width="100%">
 <tr>
 <td width="28%" align="center" valign="middle"><img data-n="5" decoding="async" loading="lazy" tabindex="0" role="button" aria-haspopup="dialog" width="192" style="max-width:100%;height:auto;aspect-ratio:1;object-fit:contain" alt="时钟实拍，设置亮屏闹钟、运行倒计时和秒表、切换时钟显示样式" src="../图片/演示/闹钟倒计时与秒表实拍.gif" height="192"></td>
 <td valign="middle">
@@ -351,7 +147,7 @@ article .diagram img{height:auto}
 </table>
 
 <h3 id="sd-卡">SD 卡</h3>
-<table class="demo single" width="100%">
+<table class="single" width="100%">
 <tr>
 <td width="28%" align="center" valign="middle"><img data-n="6" decoding="async" loading="lazy" tabindex="0" role="button" aria-haspopup="dialog" width="192" style="max-width:100%;height:auto;aspect-ratio:1;object-fit:contain" alt="SD 卡实拍，浏览文件夹和文件，查看挂载状态、总容量和可用空间" src="../图片/演示/SD卡浏览与容量实拍.gif" height="192"></td>
 <td valign="middle">
@@ -365,7 +161,7 @@ article .diagram img{height:auto}
 
 <h3 id="连接电脑与手机">连接电脑与手机</h3>
 <p>电脑和手机传文件都选「连接电脑 → 读卡器」。启用读卡器或声卡会停止本机播放，切换前先关闭当前模式。</p>
-<table class="demo usb" width="100%">
+<table class="usb" width="100%">
 <tr>
 <td width="28%" align="center" valign="middle"><img data-n="7" decoding="async" loading="lazy" tabindex="0" role="button" aria-haspopup="dialog" width="192" style="max-width:100%;height:auto;aspect-ratio:1;object-fit:contain;background:#f5f7f9" alt="USB 读卡器演示，复制歌曲到卡内并安全弹出" src="../图片/演示/读卡器拷歌与弹出.gif" height="121"></td>
 <td valign="middle">
@@ -386,7 +182,7 @@ article .diagram img{height:auto}
 </table>
 
 <h3 id="设置">设置</h3>
-<table class="demo single" width="100%">
+<table class="single" width="100%">
 <tr>
 <td width="28%" align="center" valign="middle"><img data-n="9" decoding="async" loading="lazy" tabindex="0" role="button" aria-haspopup="dialog" width="192" style="max-width:100%;height:auto;aspect-ratio:1;object-fit:contain" alt="设置实拍，浏览显示与休眠、音量与音效、设备信息和调试选项" src="../图片/演示/系统设置与设备信息实拍.gif" height="192"></td>
 <td valign="middle">
@@ -402,7 +198,7 @@ article .diagram img{height:auto}
 <p>低电量、接电、播放失败和插拔卡可分别设置亮屏提醒。「设备信息」可查看版本、电量和电压，扫码获取固件、字库和项目资料。</p>
 <p>支持虚拟串口、性能显示、芯片温度和唯一 ID 查询。恢复出厂设置会清除游戏成绩、进度和累计听歌时间。</p>
 <h3 id="音频格式与耳机适配">音频格式与耳机适配</h3>
-<div class="facts"><table>
+<table class="formats">
 <thead>
 <tr>
 <th>来源</th>
@@ -430,20 +226,21 @@ article .diagram img{height:auto}
 <td>固定 48 kHz</td>
 <td>PCM 16 位，双声道</td>
 </tr>
-</tbody></table></div>
+</tbody></table>
 <p>本机三种音乐格式都支持单声道和双声道，统一以 16 位输出。常见的 44.1 kHz / 16 位文件可以直接播放。遇到不兼容的文件，请先转换编码，单改扩展名无效。</p>
 <p><strong>音频输出</strong>　3.5 mm 立体声接口，可接有线耳机或有源音箱的 AUX 输入。音量 0–30 档，可选模拟、数字或混合调节。无内置扬声器，不支持蓝牙。</p>
 <p><strong>耳机选择</strong>　三段式和<a href="../使用指南/常见问题.md#%E8%80%B3%E6%9C%BA%E4%B8%8E%E5%A3%B0%E9%81%93">常见四段式耳机</a>均可听歌，不支持麦克风和线控按键。</p>
 <p><strong>耳机座</strong>　从插孔向内依次为地（GND）、右声道（R）、左声道（L）。</p>
 </section>
-<section class="start" data-order="02"><h2 id="快速上手">快速上手</h2>
+<section class="start" data-order="02">
+<h2 id="快速上手">快速上手</h2>
 <h3 id="第一次装卡">第一次装卡</h3>
 <ol>
 <li><strong>选卡</strong>　推荐 128 GB 及以内的 microSD 卡（TF 卡），支持 FAT32 和 <a href="#sd-%E5%8D%A1%E5%9B%BA%E4%BB%B6%E5%8D%87%E7%BA%A7">exFAT</a>。</li>
 <li><strong>装字库</strong>　解压<a href="../使用指南/Pebby-Player-SD.zip">字库包</a>，将 <code>PEBBY_SYSTEM</code> 放到卡根目录，用于显示中文歌名、歌词和正文。</li>
 <li><strong>拷歌和书</strong>　歌曲和 TXT 可放在根目录或任意普通文件夹。LRC 歌词推荐与歌曲同目录、同名。可用电脑或开启 OTG 的手机通过<a href="#%E8%BF%9E%E6%8E%A5%E7%94%B5%E8%84%91%E4%B8%8E%E6%89%8B%E6%9C%BA">机内读卡器</a>直接拷入。</li>
 </ol>
-<p class="diagram" style="max-width:534px"><img data-n="10" decoding="async" loading="lazy" tabindex="0" role="button" aria-haspopup="dialog" width="534" alt="歌曲和 TXT 直接放在卡根目录的示例，升级时才需要 UPDATE.BIN" src="../图片/使用/装卡示例.png" height="224"></p>
+<p align="center"><img data-n="10" decoding="async" loading="lazy" tabindex="0" role="button" aria-haspopup="dialog" width="534" alt="歌曲和 TXT 直接放在卡根目录的示例，升级时才需要 UPDATE.BIN" src="../图片/使用/装卡示例.png" height="224"></p>
 
 <p>支持最多 10 层子目录，歌曲和书籍的完整路径最长 255 字节（UTF-8）。</p>
 <p><strong>听歌</strong>　插好卡和耳机，拨动侧面开关开机。在时钟页按中键，选「浏览音乐」，找到歌曲后按中键播放。</p>
@@ -460,14 +257,29 @@ article .diagram img{height:auto}
 </ol>
 <p><strong>能用 exFAT 听歌，却无法升级？</strong> App 从 v1.5.0 起支持日常读写 exFAT，Bootloader 从 v1.1 起支持用 exFAT 卡升级。如果引导较旧，先用 FAT32 卡升级 App，再换回 exFAT 卡听歌。SD 卡升级不会更新引导程序。<a href="../使用指南/装卡与升级.md">换卡与升级排查</a></p>
 </section>
-<section class="build" data-order="03"><h2 id="硬件设计与性能">硬件设计与性能</h2>
+<section class="build" data-order="03">
+<h2 id="硬件设计与性能">硬件设计与性能</h2>
 <h3 id="机身尺寸与主板设计">机身尺寸与主板设计</h3>
 <p>机身约 <strong>51 × 32 × 13 mm</strong>，不含凸出的键帽。正面配有五颗按键和 0.96 英寸 OLED 屏幕（128 × 64，黑底白字）。侧边设有 3.5 mm 耳机口、卡槽和电源开关，USB-C 用于单节锂电池充电和数据传输。</p>
-<div class="gallery g2 pcb" style="margin-inline:auto;max-width:526px"><figure><div class="frame"><img data-n="11" decoding="async" loading="lazy" tabindex="0" role="button" aria-haspopup="dialog" width="218" alt="V2.0 主板正面 3D 预览，已装 OLED 屏幕，屏幕下方是五颗十字排列的轻触按键" src="../图片/主板/屏幕与按键面-带屏.png" height="283"></div><figcaption><b>V2.0 主板正面</b><span>OLED 屏幕、五颗轻触按键、安装孔</span></figcaption></figure>
-<figure><div class="frame"><img data-n="12" decoding="async" loading="lazy" tabindex="0" role="button" aria-haspopup="dialog" width="218" alt="V2.0 主板背面 3D 预览，电池座、主控、蓝色电源灯和烧录孔" src="../图片/主板/芯片与卡座面.png" height="283"></div><figcaption><b>V2.0 主板背面</b><span>主控、音频芯片、卡座及接口</span></figcaption></figure></div>
+<table class="pair">
+<thead>
+<tr>
+<th align="center">V2.0 主板正面</th>
+<th align="center">V2.0 主板背面</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="center"><img data-n="11" decoding="async" loading="lazy" tabindex="0" role="button" aria-haspopup="dialog" width="218" alt="V2.0 主板正面 3D 预览，已装 OLED 屏幕，屏幕下方是五颗十字排列的轻触按键" src="../图片/主板/屏幕与按键面-带屏.png" height="283"></td>
+<td align="center"><img data-n="12" decoding="async" loading="lazy" tabindex="0" role="button" aria-haspopup="dialog" width="218" alt="V2.0 主板背面 3D 预览，电池座、主控、蓝色电源灯和烧录孔" src="../图片/主板/芯片与卡座面.png" height="283"></td>
+</tr>
+<tr>
+<td align="center">OLED 屏幕、五颗轻触按键、安装孔</td>
+<td align="center">主控、音频芯片、卡座及接口</td>
+</tr>
+</tbody></table>
 <p><strong>STM32F401RET6</strong> 负责读卡、显示和音频解码，其中 MP3 使用 Helix 软件解码。<strong>ES8388</strong> 通过 I²S 接收音频，驱动耳机输出。</p>
 <h3 id="外壳怎样装在一起">外壳怎样装在一起</h3>
-<p class="diagram" style="max-width:478px"><img data-n="13" decoding="async" loading="lazy" tabindex="0" role="button" aria-haspopup="dialog" width="478" alt="V2.0 装配动画，前壳、连体键帽、屏幕垫片、主板和后壳依次展开" src="../图片/复刻/外壳装配顺序.gif" height="266"></p>
+<p align="center"><img data-n="13" decoding="async" loading="lazy" tabindex="0" role="button" aria-haspopup="dialog" width="478" alt="V2.0 装配动画，前壳、连体键帽、屏幕垫片、主板和后壳依次展开" src="../图片/复刻/外壳装配顺序.gif" height="266"></p>
 
 <p>五颗键帽连成一件，对准主板的轻触开关。动画取自 SolidWorks 导出模型，绿色标出屏幕垫片，省略了 OLED 面板、电池和螺丝。打印前请按<a href="#%E7%89%88%E6%9C%AC%E8%AF%B4%E6%98%8E">主板版本</a>选后壳。</p>
 <h3 id="软件设计">软件设计</h3>
@@ -476,16 +288,17 @@ article .diagram img{height:auto}
 <h3 id="亮屏听歌能用多久">亮屏听歌能用多久</h3>
 <p>样机电池标称 <strong>260 mAh</strong>，屏幕亮度 50% 时，实测可连续亮屏播放约 <strong>4 小时</strong>。</p>
 <p>用 15 档音量播放同一段测试音，熄屏后平均电流<strong>降低约 19%</strong>。</p>
-<p class="diagram" style="max-width:632px"><img data-n="14" decoding="async" loading="lazy" tabindex="0" role="button" aria-haspopup="dialog" width="632" alt="V2.0 实测，亮屏与熄屏播放、插卡时钟、休眠及关机电流对照，关机单独以微安计" src="../图片/实测/整机电流对照.png" height="388"></p>
+<p align="center"><img data-n="14" decoding="async" loading="lazy" tabindex="0" role="button" aria-haspopup="dialog" width="632" alt="V2.0 实测，亮屏与熄屏播放、插卡时钟、休眠及关机电流对照，关机单独以微安计" src="../图片/实测/整机电流对照.png" height="388"></p>
 
 <p><a href="../硬件实测/目录说明.md#%E5%85%B3%E6%9C%BA%E5%92%8C%E4%BC%91%E7%9C%A0%E7%9B%B8%E5%B7%AE%E5%A4%9A%E5%B0%91">查看各场景的测量条件和原图</a></p>
 <h3 id="耳机口的低频表现">耳机口的低频表现</h3>
 <p>用同一副耳机，以 20 档音量测量同一声道。<strong>在 20 Hz 处，V2.0 主板的衰减比 V1.0 小约 11 dB</strong>。</p>
-<p class="diagram" style="max-width:632px"><img data-n="15" decoding="async" loading="lazy" tabindex="0" role="button" aria-haspopup="dialog" width="632" alt="两版主板的 21 点耳机口频响曲线，同一负载下低频 −3 dB 点约为 94 Hz 和 18 Hz" src="../图片/实测/耳机口频率响应.png" height="388"></p>
+<p align="center"><img data-n="15" decoding="async" loading="lazy" tabindex="0" role="button" aria-haspopup="dialog" width="632" alt="两版主板的 21 点耳机口频响曲线，同一负载下低频 −3 dB 点约为 94 Hz 和 18 Hz" src="../图片/实测/耳机口频率响应.png" height="388"></p>
 
 <p><a href="../硬件实测/目录说明.md#%E9%A2%91%E5%93%8D%E6%80%8E%E4%B9%88%E6%AF%94">原始波形与条件</a>　·　<a href="../硬件实测/硬件实测对比.html">交互频响曲线</a></p>
 </section>
-<section class="make" data-order="04"><h2 id="复刻指南">复刻指南</h2>
+<section class="make" data-order="04">
+<h2 id="复刻指南">复刻指南</h2>
 <h3 id="选板备料与下单">选板、备料与下单</h3>
 <p>首次制板可选 <a href="../版本与选型.md#%E7%9B%B4%E6%8E%A5%E5%8F%96%E5%AF%B9%E5%BA%94%E7%9A%84%E6%96%87%E4%BB%B6">V2.0 主板与配套外壳</a>。按同版 BOM 备料，电池、打印件和螺丝另备。</p>
 <p><strong>焊接要点</strong>　0402 阻容、ES8388 底部焊盘、30 针 OLED 排线、USB-C 数据脚。<a href="../图片/复刻/焊点与连锡处理.png">焊点图</a></p>
@@ -497,7 +310,7 @@ article .diagram img{height:auto}
 <li><strong>烧录</strong>　ST-Link、<strong>1.27 mm 单排 6 针</strong>排针或转接线。临时固定的排针须断电后取下。</li>
 </ul>
 <p><strong>PCB 下单</strong>　两版 Gerber 压缩包同名，请分目录保存。PCB 约 <strong>30 × 48.54 mm</strong>，成品板厚选 <strong>1.2 mm</strong>，以便按键和接口对齐。</p>
-<p class="diagram" style="max-width:448px"><img data-n="16" decoding="async" loading="lazy" tabindex="0" role="button" aria-haspopup="dialog" width="448" alt="PCB 下单时选择 1.2 mm 成品板厚的示意图" src="../图片/复刻/下单板厚.png" height="215"></p>
+<p align="center"><img data-n="16" decoding="async" loading="lazy" tabindex="0" role="button" aria-haspopup="dialog" width="448" alt="PCB 下单时选择 1.2 mm 成品板厚的示意图" src="../图片/复刻/下单板厚.png" height="215"></p>
 
 <h3 id="焊接与上电检查">焊接与上电检查</h3>
 <ol>
@@ -505,19 +318,19 @@ article .diagram img{height:auto}
 <li><strong>焊芯片和排线</strong>　先焊低矮元件，再装接口。ES8388 底部焊盘锡量过多会顶起芯片，容易让四周引脚虚焊。板子冷却后对齐 OLED 排线的 1 脚，固定两端再逐脚焊。连锡处加少量助焊剂，用吸锡带去除多余焊锡。</li>
 <li><strong>查 USB-C</strong>　焊牢外壳固定脚，再放大检查尾部数据脚。断电测量时，A6 与 B6（D+）应相通，A7 与 B7（D−）也应相通，<strong>D+ 与 D− 之间不能短路</strong>。</li>
 </ol>
-<p class="diagram" style="max-width:592px"><img data-n="17" decoding="async" loading="lazy" tabindex="0" role="button" aria-haspopup="dialog" width="592" alt="主控引脚、USB-C 插座尾部数据脚和 OLED 排线焊盘位置" src="../图片/复刻/焊点与连锡处理.png" height="323"></p>
+<p align="center"><img data-n="17" decoding="async" loading="lazy" tabindex="0" role="button" aria-haspopup="dialog" width="592" alt="主控引脚、USB-C 插座尾部数据脚和 OLED 排线焊盘位置" src="../图片/复刻/焊点与连锡处理.png" height="323"></p>
 
 <p><strong>断电查短路</strong>　断开 USB、烧录器和电池，确认无残余电压后，用万用表通断档分别测板端 3V3、USB 5V、电池座正极与 GND。若持续蜂鸣，改用电阻档复查。阻值持续接近零欧时先别上电。下图测点仅对应 <strong>V2.0</strong>，V1.0 的 CN1 第 1、2 脚与图中相反。</p>
-<p class="diagram" style="max-width:564px"><img data-n="18" decoding="async" loading="lazy" tabindex="0" role="button" aria-haspopup="dialog" width="564" alt="V2.0 板端测点与蓝灯位置，标注 3V3、USB 5V、电池座、GND、U8 和 R28" src="../图片/复刻/断电检查与蓝灯.png" height="374"></p>
+<p align="center"><img data-n="18" decoding="async" loading="lazy" tabindex="0" role="button" aria-haspopup="dialog" width="564" alt="V2.0 板端测点与蓝灯位置，标注 3V3、USB 5V、电池座、GND、U8 和 R28" src="../图片/复刻/断电检查与蓝灯.png" height="374"></p>
 
 <p><strong>首次上电</strong>　先不接电池，用 USB-C 供电并打开开关。装有 U8 和 R28 的板子应亮蓝灯。用直流电压档确认 3V3 对地约为 3.3 V。若已装的灯不亮、电压异常、芯片迅速发热或有异味，立即断电。<a href="../复刻指南.md#2-%E7%84%8A%E6%8E%A5%E5%92%8C%E8%A3%B8%E6%9D%BF%E6%A3%80%E6%9F%A5">测点与排查方法</a></p>
 <h3 id="第一次烧录">第一次烧录</h3>
 <p>使用<a href="#%E8%B5%84%E6%96%99%E4%B8%8B%E8%BD%BD">发行版固件</a>无需安装 Keil 或自行编译。<strong>空板只需用 ST-Link 写入 <code>bootloader.hex</code></strong>，再用 SD 卡安装播放器应用。</p>
 <p><strong>断电取卡，核对 CN1 再接线。</strong> 图中 V2.0 的 1、2 脚依次为 GND、3V3，<strong>V1.0 顺序相反</strong>。用 USB-C 供电时，勿并接烧录器的电源输出。</p>
-<p class="diagram" style="max-width:506px"><img data-n="19" decoding="async" loading="lazy" tabindex="0" role="button" aria-haspopup="dialog" width="506" alt="V2.0 主板 CN1 接线，DIO 接 SWDIO，CLK 接 SWCLK，GND 共地，3V3 仅接目标电压参考输入，SW6 为复位键" src="../图片/复刻/SWD接线图.png" height="351"></p>
+<p align="center"><img data-n="19" decoding="async" loading="lazy" tabindex="0" role="button" aria-haspopup="dialog" width="506" alt="V2.0 主板 CN1 接线，DIO 接 SWDIO，CLK 接 SWCLK，GND 共地，3V3 仅接目标电压参考输入，SW6 为复位键" src="../图片/复刻/SWD接线图.png" height="351"></p>
 
 <p>接好线再供电，按 <a href="https://zhuanlan.zhihu.com/p/448660584">STM32 ST-LINK Utility 图文教程</a> 写入并校验<a href="#%E8%B5%84%E6%96%99%E4%B8%8B%E8%BD%BD">引导程序</a>。本板主控为 <strong>STM32F401RET6</strong>。</p>
-<div class="facts"><table>
+<table class="layout">
 <thead>
 <tr>
 <th>文件或分区</th>
@@ -540,11 +353,25 @@ article .diagram img{height:auto}
 <td><code>0x08010000</code> – <code>0x0807FFFF</code></td>
 <td>无卡时，刷完引导再写应用</td>
 </tr>
-</tbody></table></div>
+</tbody></table>
 <p>HEX 自带地址，<strong>不要全片擦除</strong>。<code>UPDATE.BIN</code> 仅用于 SD 卡升级。</p>
 <p>仅烧录引导时，无卡开机显示 <strong>APP LOST / INSERT SD</strong> 属正常现象。用电脑卡槽或外置读卡器将 <code>UPDATE.BIN</code> 复制到卡根目录。关机插卡，开机自动安装。写入期间勿断电、拔卡或复位。</p>
-<div class="gallery g2 oled" style="margin-inline:auto;max-width:498px"><figure><div class="frame"><img data-n="20" decoding="async" loading="lazy" tabindex="0" role="button" aria-haspopup="dialog" width="204" alt="引导提示 APP LOST 和 INSERT SD" src="../图片/复刻/引导等待插卡.png" height="111"></div><figcaption><b>等待插卡</b><span>引导程序已运行</span></figcaption></figure>
-<figure><div class="frame"><img data-n="21" decoding="async" loading="lazy" tabindex="0" role="button" aria-haspopup="dialog" width="204" alt="安装完成提示 UPDATE DONE 和 SUCCESS" src="../图片/复刻/应用安装成功.png" height="111"></div><figcaption><b>安装成功</b><span>随后进入播放器</span></figcaption></figure></div>
+<table class="pair">
+<thead>
+<tr>
+<th align="center">等待插卡</th>
+<th align="center">安装成功</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="center"><img data-n="20" decoding="async" loading="lazy" tabindex="0" role="button" aria-haspopup="dialog" width="204" alt="引导提示 APP LOST 和 INSERT SD" src="../图片/复刻/引导等待插卡.png" height="111"></td>
+<td align="center"><img data-n="21" decoding="async" loading="lazy" tabindex="0" role="button" aria-haspopup="dialog" width="204" alt="安装完成提示 UPDATE DONE 和 SUCCESS" src="../图片/复刻/应用安装成功.png" height="111"></td>
+</tr>
+<tr>
+<td align="center">引导程序已运行</td>
+<td align="center">随后进入播放器</td>
+</tr>
+</tbody></table>
 <h3 id="合壳前的检查">合壳前的检查</h3>
 <p>先在裸板上低音量试听左右声道，逐个试按五颗键，再收藏一首歌。重启后在「我的收藏」里找回它，然后测试两种 USB 模式。</p>
 <ol>
@@ -553,22 +380,39 @@ article .diagram img{height:auto}
 </ol>
 <h3 id="装配和验收">装配和验收</h3>
 <p>从配套外壳的「打印」目录取四个 STEP。前壳放好按键和屏幕垫片，再装主板。点亮检查窗口四角，断电后试放电池和后壳。下图为早期样机。</p>
-<div class="gallery g2 photos" style="margin-inline:auto;max-width:496px"><figure><div class="frame"><img data-n="22" decoding="async" loading="lazy" tabindex="0" role="button" aria-haspopup="dialog" width="203" alt="装配实拍，OLED 屏幕翻开后的垫片位置与排线焊点" src="../图片/复刻/屏幕与垫片实拍.jpg"></div><figcaption><b>屏幕与垫片</b><span>排线留出弯曲余量，焊点不要顶住屏幕</span></figcaption></figure>
-<figure><div class="frame"><img data-n="23" decoding="async" loading="lazy" tabindex="0" role="button" aria-haspopup="dialog" width="203" alt="装配实拍，电池插头、红黑引线和主板四角安装孔" src="../图片/复刻/电池与走线实拍.jpg"></div><figcaption><b>电池与引线</b><span>断电试放，避开焊点、排针、螺柱和螺丝</span></figcaption></figure></div>
+<table class="pair">
+<thead>
+<tr>
+<th align="center">屏幕与垫片</th>
+<th align="center">电池与引线</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="center"><img data-n="22" decoding="async" loading="lazy" tabindex="0" role="button" aria-haspopup="dialog" width="203" alt="装配实拍，OLED 屏幕翻开后的垫片位置与排线焊点" src="../图片/复刻/屏幕与垫片实拍.jpg"></td>
+<td align="center"><img data-n="23" decoding="async" loading="lazy" tabindex="0" role="button" aria-haspopup="dialog" width="203" alt="装配实拍，电池插头、红黑引线和主板四角安装孔" src="../图片/复刻/电池与走线实拍.jpg"></td>
+</tr>
+<tr>
+<td align="center">排线留出弯曲余量，焊点不要顶住屏幕</td>
+<td align="center">断电试放，避开焊点、排针、螺柱和螺丝</td>
+</tr>
+</tbody></table>
 <p>断开 USB 和烧录器，核对<a href="../复刻指南.md#%E7%94%B5%E6%B1%A0%E6%80%8E%E4%B9%88%E6%8E%A5">电池保护与充电规格</a>。U7 第 1 脚接正极，第 2 脚接负极。直焊只焊主板端的引线，<strong>不要直接焊电芯</strong>。合壳时勿挤压电池。</p>
 <p>合壳后再检查五键回弹、电源拨杆、插卡退卡和两个插头的行程，复测播放、收藏、读卡器和声卡。<a href="../复刻指南.md">物料、打印与装配详解</a></p>
 </section>
-<section class="upgrade" data-order="05"><h2 id="版本说明">版本说明</h2>
+<section class="upgrade" data-order="05">
+<h2 id="版本说明">版本说明</h2>
 <p><strong>V1.0 和 V2.0 主板的软件通用</strong>，升级时都用同一个 <code>UPDATE.BIN</code>。制板或打印外壳时，请按主板丝印和卡座位置选配。</p>
-<div class="facts versions"><table width="100%"><thead><tr><th width="70">主板</th><th width="32%">配套外壳</th><th>识别特征</th></tr></thead><tbody>
+<table class="versions" width="100%">
+<tr><th width="70">主板</th><th width="32%">配套外壳</th><th>识别特征</th></tr>
 <tr><td>V1.0</td><td>V1.0 原壳或整套 V1.1 改进壳</td><td>卡座靠外，后壳为直通卡窗。改进壳增加接缝挡边，键帽更突出。</td></tr>
 <tr><td>V2.0</td><td>V2.0 外壳</td><td>卡座内移，后壳为弧形导向窗。耳机输出每声道一颗 220 µF 电解电容。</td></tr>
-</tbody></table></div>
+</table>
 
 <p><a href="../PCB文件/PCB版本对比.html">PCB 电路对比</a>　·　<a href="../3D外壳模型/外壳版本记录.html">外壳结构与打印记录</a></p>
 </section>
-<section class="downloads" data-order="06"><h2 id="资料下载">资料下载</h2>
-<div class="facts"><table>
+<section class="downloads" data-order="06">
+<h2 id="资料下载">资料下载</h2>
+<table class="downloads">
 <thead>
 <tr>
 <th>要做什么</th>
@@ -591,17 +435,19 @@ article .diagram img{height:auto}
 <td>制板和打印外壳</td>
 <td><a href="../版本与选型.md#%E7%9B%B4%E6%8E%A5%E5%8F%96%E5%AF%B9%E5%BA%94%E7%9A%84%E6%96%87%E4%BB%B6">按主板版本下载</a>原理图、BOM、Gerber 和外壳 STEP，也可打开<a href="https://oshwhub.com/wang_2869902214/project_gnmvcrwa">嘉立创开源工程</a></td>
 </tr>
-</tbody></table></div>
+</tbody></table>
 <p><strong>完整工程</strong>　<a href="https://github.com/ZeroOneLab/Pebby-Player">GitHub</a> 选 <strong>Code → Download ZIP</strong>，或在 <a href="https://gitee.com/ZeroOneLab/Pebby-Player">Gitee</a> 选「克隆/下载 → 下载 ZIP」。源码压缩包不能直接用于升级。</p>
 <p><a href="../README.md">全部资料</a>　·　<a href="../开发记录/构建与烧录.md">编译与打包</a>　·　<a href="https://www.st.com/en/development-tools/stsw-link004.html">ST-LINK Utility 官方下载</a></p>
 </section>
-<section class="shop" data-order="07"><h2 id="购买与交流">购买与交流</h2>
+<section class="shop" data-order="07">
+<h2 id="购买与交流">购买与交流</h2>
 <p><strong><a href="https://www.jlc-yx.com/products/detail/653095632723697665">嘉立创优选购买成品</a></strong>　主机已装好外壳、电池并刷好固件，随附 1 米 USB-C 数据线。自备 <strong>microSD 卡和 <a href="#%E9%9F%B3%E9%A2%91%E6%A0%BC%E5%BC%8F%E4%B8%8E%E8%80%B3%E6%9C%BA%E9%80%82%E9%85%8D">3.5 mm 有线耳机</a></strong>，按<a href="#%E7%AC%AC%E4%B8%80%E6%AC%A1%E8%A3%85%E5%8D%A1">第一次装卡</a>拷入字库和歌曲即可听歌。</p>
 <p>也可以加入 QQ 群 <strong>1063350748</strong>，在群公告中查看闲鱼购买链接，或联系群主。</p>
 <p>欢迎来群里晒晒自己做的播放器。遇到问题，可以附上主板版本、固件版本、操作步骤和屏幕提示，在群里交流或提交 <a href="https://github.com/ZeroOneLab/Pebby-Player/issues">GitHub Issue</a>。</p>
 <p><strong>零壹实验室 · ZeroOneLab</strong>　<a href="https://github.com/ZeroOneLab/Pebby-Player">GitHub</a>　·　<a href="https://gitee.com/ZeroOneLab/Pebby-Player">Gitee</a></p>
 <p><a href="../../LICENSE">自有固件采用 MIT 许可</a>。第三方组件和字库遵循各自的许可。</p>
-</section></article></main><button type="button" id="toTop" aria-label="回到顶部" hidden>↑</button>
+</section>
+</article></main><button type="button" id="toTop" aria-label="回到顶部" hidden>↑</button>
 <dialog id="light" aria-labelledby="caption"><div class="dialogbar"><b id="caption"></b><div class="viewActions"><button id="zoom" class="quiet" type="button" aria-pressed="false" aria-controls="pan" hidden>原尺寸</button><button class="quiet" aria-label="关闭大图" data-close>×</button></div></div><div id="pan" tabindex="0" aria-label="图片区域"></div></dialog>
 <dialog id="publishing" aria-labelledby="drawerTitle"><div class="dialogbar"><b id="drawerTitle">准备立创富文本</b><button class="quiet" aria-label="关闭复制面板" data-close>×</button></div>
 <div class="content">
@@ -736,67 +582,76 @@ function href(s){
 }
 function make(mode){
  const a=article.cloneNode(false);
- if(mode!=='links')a.append(...current().nodes.map(el=>el.cloneNode(true)));
  if(mode==='links'){
-  a.replaceChildren();for(const [label,url] of [['GitHub 源码',repo],['Gitee 国内仓库','https://gitee.com/ZeroOneLab/Pebby-Player'],['固件下载',repo+'/releases'],['立创开源工程','https://oshwhub.com/wang_2869902214/project_gnmvcrwa']]){
+  for(const [label,url] of [['GitHub 源码',repo],['Gitee 国内仓库','https://gitee.com/ZeroOneLab/Pebby-Player'],['固件下载',repo+'/releases'],['立创开源工程','https://oshwhub.com/wang_2869902214/project_gnmvcrwa']]){
    const p=document.createElement('p'),link=document.createElement('a');link.href=url;link.textContent=label+'　'+url;p.append(link);a.append(p)
   }
- }
+ }else a.append(...current().nodes.map(el=>el.cloneNode(true)));
  for(const link of a.querySelectorAll('a'))link.setAttribute('href',href(link.getAttribute('href')));
- [...a.querySelectorAll('img')].forEach(img=>{
-  const i=Number(img.dataset.n)-1;
-  if(mode==='markers'){const m=document.createElement('span');m.textContent='【配图 '+num(i)+' · '+name(img)+'】';m.style.cssText='display:block;text-align:center;padding:12px;background:#f1f6f4;color:#456269';img.replaceWith(m);return}
+ for(const img of [...a.querySelectorAll('img')]){
+  const i=Number(img.dataset.n)-1,cover=!!img.closest('.cover');
+  if(mode==='markers'){
+   const marker=document.createElement('span');marker.textContent='【配图 '+num(i)+' · '+name(img)+'】';
+   marker.style.cssText='display:block;text-align:center;padding:8px 0;background:#f5f2eb;color:#605e57;overflow-wrap:anywhere';
+   img.replaceWith(marker);continue
+  }
   const url=fields[i].value.trim();if(!ok(url))throw Error('第 '+(i+1)+' 张地址无效');
   img.setAttribute('src',url);
-  const width=img.closest('.product')?560:Math.min(760,Number(img.getAttribute('width'))||560);
-  img.width=width;img.style.cssText='display:block;max-width:100%;height:auto;margin:0 auto;border-radius:'+(img.closest('.diagram')?'0':'9px');
- });
- for(const gallery of a.querySelectorAll('.gallery')){
-  const t=document.createElement('table'),tr=t.insertRow();
-  for(const fig of gallery.querySelectorAll('figure')){
-   const td=tr.insertCell();td.append(...fig.querySelector('.frame').childNodes);
-   const cap=fig.querySelector('figcaption');cap.querySelector('b').style.display='block';td.append(...cap.childNodes);
-   td.style.cssText='padding:10px;text-align:center;vertical-align:top;background:#f5f8f6;color:#3d5559;font-size:14px;line-height:1.7;word-break:break-word;width:'+(100/gallery.children.length)+'%';
-  }
-  gallery.replaceWith(t);
+  img.style.cssText=cover?'width:100%;max-width:490px;height:auto;display:block;margin:0 auto;float:none':'display:block;max-width:100%;height:auto;margin:0 auto';
  }
- const css=(q,style)=>a.querySelectorAll(q).forEach(el=>el.style.cssText=style);
- css('p','font-size:16px;line-height:1.9;color:#28464d;margin:12px 0');
- css('h1','font-size:36px;color:#073f40;line-height:1.25;letter-spacing:-1px;margin:0 0 16px');
- css('h2','font-size:23px;line-height:1.45;padding:9px 14px;border-left:4px solid #00736d;background-color:#eaf5f0;color:#153e42;margin:32px 0 16px');
- css('h3','font-size:19px;color:#0b5756;margin:20px 0 12px');
- css('pre','font:14px/1.8 Consolas,monospace;white-space:pre-wrap;word-break:break-all;padding:18px;background:#f2f7f6;border:1px solid #dee9e6;color:#1e4344');
- css('li','margin:8px 0;font-size:16px;line-height:1.85');
- css('a','color:#006762;text-decoration:underline;font-weight:600');
- css('nav p','padding:12px 16px;background:#eff6f4;line-height:2;font-size:15px');
- css('table','width:100%;border-collapse:collapse;margin:18px 0;table-layout:fixed');
- css('.facts td,.facts th','border:1px solid #d4e3df;color:#28464d;vertical-align:top;font-size:14px;padding:10px;line-height:1.75;overflow-wrap:anywhere');
- css('th','background-color:#e5f1ed;border:1px solid #d4e3df;padding:10px;font-weight:700;text-align:left;color:#124d4a');
- // 展示图、版本表和菜单都要能脱离本页 CSS 单独粘贴。
- css('.intro p:last-child','font-size:16px;line-height:1.85;margin:12px 0 16px;color:#28464d');
- css('nav a','color:#006762;text-decoration:underline;font-weight:600;white-space:nowrap');
- css('.demo td','border:1px solid #d4e3df;vertical-align:middle;font-size:14px;line-height:1.65;padding:8px;overflow-wrap:anywhere');
- css('.demo td[width]','border:1px solid #d4e3df;vertical-align:middle;text-align:center;padding:6px;background:#f5f9f8;overflow-wrap:anywhere');
- css('.demo p','font-size:14px;line-height:1.7;margin:5px 0;color:#28464d');
- css('.demo small','font-size:13px;color:#49676a');
- css('.demo strong','color:#123e42;font-weight:700');
- css('.versions td:first-child,.versions th:first-child','width:70px;border:1px solid #d4e3df;background:#eff7f4;font-size:14px;font-weight:700;white-space:nowrap;text-align:center;padding:8px;color:#164e4a');
- css('.versions th:nth-child(2)','width:32%;background:#e5f1ed;border:1px solid #d4e3df;padding:8px;text-align:left;color:#124d4a');
- css('.downloads th:first-child','width:26%;background:#e5f1ed;border:1px solid #d4e3df;padding:8px;text-align:left;color:#124d4a');
- css('.music .facts th:first-child','width:21%;background:#e5f1ed;border:1px solid #d4e3df;padding:8px;text-align:left;color:#124d4a');
- css('.make .facts th:first-child','width:27%;background:#e5f1ed;border:1px solid #d4e3df;padding:8px;text-align:left;color:#124d4a');
- css('blockquote','padding:1px 14px;border-left:3px solid #86b3a8;margin:16px 0 10px');
- css('code','padding:2px 5px;color:#124c4c;background:#edf5f3;font-family:Consolas,monospace');
- css('pre code','font:14px/1.8 Consolas,monospace;white-space:pre-wrap;word-break:break-all;background:transparent;color:#1e4344');
+ const css=(selector,style)=>a.querySelectorAll(selector).forEach(el=>el.style.cssText=style);
+ css('p','font-size:16px;line-height:1.75;margin:13px 0');
+ css('.lead p','font-size:16px;line-height:1.75;margin:0 0 12px');
+ css('.lead .cover','margin:0;padding:0');
+ const intro=a.querySelector('.lead');
+ if(intro){
+  const art=intro.querySelector('.cover'),text=document.createElement('div');
+  for(const p of [...intro.children])if(p!==art)text.append(p);
+  intro.append(text);intro.style.cssText='display:flex;flex-wrap:wrap;gap:14px 24px;align-items:flex-start';
+  text.style.cssText='flex:1 1 calc(56% - 24px);min-width:min(100%,360px)';
+  text.lastElementChild.style.marginBottom='0';
+  art.style.cssText='order:2;flex:1 1 44%;min-width:0;margin:0;text-align:center';
+ }
+ css('nav p','clear:both;line-height:1.8;margin:17px 0 0;overflow-wrap:anywhere;text-wrap:balance');
+ for(const p of a.querySelectorAll('nav p'))for(const el of p.childNodes)if(el.nodeType===Node.TEXT_NODE)el.nodeValue=el.nodeValue.replace(/　·　/g,' · ');
+ css('h1,h2','font-weight:bold;line-height:1.4;border-bottom:1px solid #dedbd2');
+ const h1=a.querySelector('h1');
+ if(h1){h1.style.fontSize='32px';h1.style.margin='0 0 20px';h1.style.paddingBottom='9px'}
+ for(const h of a.querySelectorAll('h2')){h.style.fontSize='24px';h.style.margin='34px 0 16px';h.style.paddingBottom='7px'}
+ css('h3','font-size:20px;font-weight:bold;line-height:1.4;margin:26px 0 14px');
+ css('h4','font-size:17px;font-weight:bold;line-height:1.4;margin:22px 0 12px');
+ css('li','font-size:16px;line-height:1.75;margin:6px 0');
+ css('a','color:#285886;text-decoration:underline');
+ css('nav a,.lead a','color:#285886;text-decoration:underline;white-space:nowrap');
+ css('table','border-collapse:collapse;width:100%;max-width:100%;margin:14px 0 18px;table-layout:fixed');
+ css('td,th','border:1px solid #dedbd2;font-size:15px;line-height:1.68;padding:9px 12px;overflow-wrap:anywhere');
+ for(const cell of a.querySelectorAll('td,th')){
+  cell.style.textAlign=cell.getAttribute('align')||'left';
+  cell.style.verticalAlign=cell.getAttribute('valign')||'middle';
+  if(cell.tagName==='TH')cell.style.backgroundColor='#f5f2eb';
+  if(cell.hasAttribute('width'))cell.style.width=/^\d+$/.test(cell.getAttribute('width'))?cell.getAttribute('width')+'px':cell.getAttribute('width');
+  if(cell.querySelector('img'))cell.style.padding='8px'
+ }
+ css('td p','font-size:15px;line-height:1.68;margin:6px 0');
+ for(const cell of a.querySelectorAll('table.versions tr>*:first-child')){cell.style.whiteSpace='nowrap';cell.style.width='72px';cell.style.textAlign='center'}
+ for(const cell of a.querySelectorAll('table.downloads tr>*:first-child'))cell.style.width='22%';
+ for(const cell of a.querySelectorAll('table.formats tr>*:first-child'))cell.style.width='19%';
+ css('small','font-size:13px;color:#605e57');
+ css('blockquote','padding:1px 14px;border-left:3px solid #dedbd2;margin:16px 0;color:#605e57');
+ css('pre','font:14px/1.65 Consolas,monospace;white-space:pre-wrap;word-break:break-all;padding:12px;background:#f5f2eb');
+ css('code','font:14px/1.55 Consolas,monospace;padding:2px 4px;background:#f5f2eb');
  for(const el of [...a.querySelectorAll('section,nav')]){const div=document.createElement('div');div.append(...el.childNodes);el.replaceWith(div)}
- for(const x of a.querySelectorAll('*'))for(const at of [...x.attributes])if(!['href','src','style','alt','width','align','rowspan','colspan'].includes(at.name))x.removeAttribute(at.name);
- const html='<div style="font-family:Microsoft YaHei,Arial,sans-serif;line-height:1.8;color:#25464c">'+a.innerHTML+'</div>';
+ const keep=new Set(['href','src','style','alt','width','align','valign','rowspan','colspan','clear']);
+ for(const el of a.querySelectorAll('*'))for(const attr of [...el.attributes])if(!keep.has(attr.name))el.removeAttribute(attr.name);
+ const html='<div style="font-family:Segoe UI,Microsoft YaHei,Arial,sans-serif;font-size:16px;line-height:1.75;color:#272621;background-color:#fffdf8">'+a.innerHTML+'</div>';
  if(/(?:file:|blob:|data:image|[A-Z]:\\|<script|<style)/i.test(html)||html.length>154768)throw Error('正文包含本地地址或长度超出预期，已停止复制。');
  const plain=a.cloneNode(true);
  plain.querySelectorAll('br').forEach(el=>el.replaceWith(document.createTextNode('\n')));
- plain.querySelectorAll('li,p,h1,h2,h3,blockquote,pre,td,th,tr,b').forEach(el=>el.append(document.createTextNode('\n')));
+ plain.querySelectorAll('li,p,h1,h2,h3,h4,blockquote,pre,td,th,tr,b').forEach(el=>el.append(document.createTextNode('\n')));
  return {html,text:plain.textContent.trim().replace(/\n{3,}/g,'\n\n')}
 }
+
+
 async function copy(mode){
  try{
   const {html,text}=make(mode);
