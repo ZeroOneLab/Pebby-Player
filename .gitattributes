@@ -1,0 +1,8 @@
+# CAD exports must match the files in the hardware archive byte for byte.
+*.STEP binary
+*.step binary
+*.epro2 binary
+*.BIN binary
+
+# The encoding and line endings of the reader test fixtures are intentional.
+docs/使用指南/电子书测试文件/*.txt -text whitespace=cr-at-eol
