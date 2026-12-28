@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
-<title>Pebby-Player · v1.0 / v1.1 硬件对比测试</title>
+<title>Pebby-Player · V1.0 / V2.0 硬件对比测试</title>
 <style>
 :root{--ink:#172e2a;--muted:#526d66;--accent:#006c58;--lite:#e1f2ec;--paper:#fff;--line:#d8e2dc;--copper:#a24621;--pale:#fff0e4;--mono:Consolas,"SFMono-Regular",monospace}
 *{box-sizing:border-box}
@@ -45,8 +45,8 @@ progress{height:7px;width:100%;appearance:none;border:none;border-radius:5px;ove
 progress::-webkit-progress-bar{background:#d8e3dc}
 progress::-webkit-progress-value{background:var(--color)}
 progress::-moz-progress-bar{background:var(--color)}
-.v0{--color:var(--copper);color:var(--copper)}
-.v1{--color:var(--accent);color:var(--accent)}
+.v0{--color:#646d76;color:#58626b}
+.v1{--color:#345976;color:#345976}
 nav{display:flex;gap:4px;overflow-x:auto;background:#e4ebe5;border-radius:12px;padding:5px}
 nav button{background:transparent;color:#425e55;white-space:nowrap;flex:1;border:0;padding:11px 12px}
 nav button[aria-current]{color:var(--accent);background:white;box-shadow:0 1px 5px #10332016}
@@ -87,8 +87,8 @@ textarea{display:block;width:100%;min-height:72px;resize:vertical;font-size:14px
 table{width:100%;border-collapse:separate;border-spacing:0;text-align:left;font-size:14px}
 th,td{padding:10px 13px;vertical-align:middle;border-bottom:1px solid #e3ebe6}
 th{background:#f0f5f1;font-size:13px;color:#436258;font-weight:650;white-space:nowrap}
-th.v0{background:#fdf1e8}
-th.v1{background:#e1f2ec}
+th.v0{background:#f3f4f5}
+th.v1{background:#edf2f6}
 tr:last-child td{border-bottom:0}
 tbody tr:hover{background:#f5faf7}
 td.id{font:13px var(--mono);color:var(--muted);width:54px}
@@ -108,7 +108,7 @@ td.freqField{white-space:nowrap;width:198px}
 .mini td:first-child{white-space:nowrap}
 .mini{margin:10px 0 0}
 .line{display:inline-block;vertical-align:middle;width:20px;border-top:3px solid currentColor;margin-right:6px}
-.legend{gap:18px;font-size:14px;font-weight:600}
+.legend .v0 .line{border-top-style:dashed}.legend .line{width:32px}.legend{gap:18px;font-size:14px;font-weight:600}
 .graph{width:100%;display:block}
 .plot{overflow:auto}
 .plot .graph{min-width:590px}
@@ -212,7 +212,7 @@ a{text-decoration:none;color:inherit}*{print-color-adjust:exact;-webkit-print-co
 </div></header>
 <div class="wrap">
 <div id="intro">
-<div><h1>v1.0 与 v1.1 硬件对比</h1><p>同一固件 · 同一副耳机 · 电池口 3.70 V 供电</p></div>
+<div><h1>V1.0 与 V2.0 硬件对比</h1><p>同一固件 · 同一副耳机 · 电池口 3.70 V 供电</p></div>
 <div class="tracker" id="tracker" aria-label="各硬件版本已记录的项目数"></div>
 </div>
 <nav id="nav" aria-label="测试步骤"></nav>
@@ -240,20 +240,20 @@ a{text-decoration:none;color:inherit}*{print-color-adjust:exact;-webkit-print-co
 <tr><td>扫频分点</td><td>B02–B21 · 10 Hz 至 20 kHz，均为 −1 dBFS</td><td>15 s</td></tr>
 <tr><td>静音输出</td><td><code>D02_底噪测试_静音.wav</code></td><td>20 s</td></tr>
 </tbody></table>
-<p class="tip">23 个 WAV 均为 48 kHz、16-bit PCM、双声道同相。<a href="./SD卡根目录文件/音频测试文件/" target="_blank" rel="noopener">打开音频文件夹 ↗</a></p>
-<p class="sub">先测电流，再接示波器。每块板单独完成一列。按 Enter 跳到同一硬件的下一项。截图建议命名为「v1.0_B05_20Hz_20档_L.BMP」。</p>
+<p class="tip">请用独立目录测试，完成后移出日常听歌卡，避免全卡随机选中。23 个 WAV 均为 48 kHz、16-bit PCM、双声道同相。<a href="https://github.com/ZeroOneLab/Pebby-Player/releases/download/v2.0.0/Pebby-Player-Test-Audio.zip" target="_blank" rel="noopener">下载测试音 ZIP ↗</a></p>
+<p class="sub">先测电流，再接示波器。每块板单独完成一列。按 Enter 跳到同一硬件的下一项。截图建议命名为「V1.0_B05_20Hz_20档_L.BMP」。</p>
 <p class="sub">“档”是设备音量，dB 是相对增益，dBFS 是音源数字电平。本轮固件 30 档为 0 dB。上限仍显示 33 的机器需要先更新。</p>
 </div>
 </div>
 <div class="card">
 <h3>按编号写入 SD 卡</h3>
 <p>播放器按卡上目录项的顺序切歌。请将文件按名称升序逐个写入新文件夹，避免在旧目录中覆盖。播放范围选「当前文件夹」，模式选「顺序播放」。</p>
-<p class="sub">A09 测功耗，A10 复用同一首。B01 建立参考，B02–B21 依次扫频。音量测试返回 B01。D01 只短接探头，静音测试从 D02 开始。F09 用于采样率切换。</p>
+<p class="sub">A09 测功耗，A10 复用同一首。B01 建立参考，B02–B21 依次扫频。音量测试返回 B01。D01 只短接探头，静音测试从 D02 开始。F09 切换采样率时另备一份 44.1 kHz 文件。</p>
 <details class="noprint"><summary>Windows 按顺序复制的方法</summary>
-<p>在仓库根目录打开 PowerShell，将以下示例的 X 改为 SD 卡盘符再运行。只创建新目录，目标已存在时停止。</p>
+<p>解压测试音包，在包含 <code>docs</code> 的目录打开 PowerShell，将以下示例的 X 改为 SD 卡盘符再运行。只创建新目录，目标已存在时停止。</p>
 <pre id="copyCode">$dest = 'X:\Pebby-Test30'
-$files = Get-ChildItem -LiteralPath '.\docs\SD卡根目录文件\音频测试文件' -File | Sort-Object Name
-if ($files.Count -ne 25) { throw '请检查测试音目录，预期 24 个音频和 1 个歌词文件' }
+$files = Get-ChildItem -LiteralPath '.\docs\硬件实测\测试音' -File -Filter '*.wav' | Sort-Object Name
+if ($files.Count -ne 23) { throw '请检查测试音目录，预期 23 个 WAV 文件' }
 New-Item -ItemType Directory -Path $dest -ErrorAction Stop | Out-Null
 foreach ($file in $files) {
     Copy-Item -LiteralPath $file.FullName -Destination $dest -ErrorAction Stop
@@ -261,7 +261,7 @@ foreach ($file in $files) {
 </details>
 </div>
 <div class="card">
-<h3>本轮记录</h3>
+<h3>本轮记录</h3><p class="tip">这是可填写的复测表。查看已测结果请打开<a href="硬件实测/硬件实测对比.html">实测报告</a>。如需导入<a href="硬件实测/实测记录.json" download>当前记录</a>，请先导出个人数据。A02 的 V2.0 项为 620 kΩ 方案单独复测，29 秒平均 8.344 µA，未另记插卡状态。表内 60 秒为下次采样目标。</p>
 <div class="meta" id="meta"></div>
 <p class="sub">进度只统计测量及观察项。记录留在当前浏览器的本地存储中，文件移动、换浏览器或隐私模式下可能丢失。每完成一块板，点击「备份 JSON」。导入可恢复进度，CSV 用于整理原始数据。</p>
 </div>
@@ -272,13 +272,13 @@ foreach ($file in $files) {
 <div class="grid">
 <div class="card"><h3>固定播放窗口</h3>
 <p>A09 和 A10 共用 <code>A09_功耗测试_1000Hz_-20dBFS.wav</code>，从头播放。亮屏和熄屏各重播一次，均采 <strong>00:15–00:45</strong>。亮屏保持同一播放页，熄屏在前 10 秒内完成。</p>
-<p class="sub">短按操作、切歌和循环边界都留在统计窗口外。《渡口》无需参与。结果代表该 WAV 下的输入电流，不能直接代表 FLAC 续航。</p></div>
+<p class="sub">短按操作、切歌和循环边界都留在统计窗口外。结果代表该 WAV 下的输入电流，不能直接代表 FLAC 续航。</p></div>
 <div class="card"><h3>控制变量</h3>
 <p>仅主菜单和时钟页比较插卡与无卡。无卡组完成后关机插卡，等扫描结束后保持插卡。时钟用同一表盘、起始时间和日期，菜单停在相同光标位置。</p>
-<p class="sub">物理关机看 µA 级读数，低于量程记在备注。休眠需等系统进入 STOP。暂停、停止等待 5 秒再计时，避开自动休眠。关键项重复三次，填均值并在备注记范围。</p></div>
+<p class="sub">物理关机看 µA 级读数，低于量程记在备注。休眠需等系统进入 STOP。暂停、停止等待 5 秒再计时，避开自动休眠。关键项重复三次，在备注里记下范围。卡况、亮度与时长按复测计划列出。已测数据请以备注和原图为准。</p></div>
 </div>
 <div class="tableBox" id="powerTable"></div>
-<p class="tip">差值统一为 v1.1 − v1.0。整机输入功耗约等于 3.70 × 平均电流（mA），结果为 mW。功率列按设定电压估算，已自动换算关机行的 µA。</p>
+<p class="tip">差值统一为 V2.0 − V1.0。整机输入功耗约等于 3.70 × 平均电流（mA），结果为 mW。功率列按设定电压估算，已自动换算关机行的 µA。</p>
 <div class="notes"></div>
 </section>
 
@@ -332,14 +332,14 @@ foreach ($file in $files) {
 <p class="sub">D02–D05 共用 <code>D02_底噪测试_静音.wav</code>，在 20 秒文件中段读数。若仪器显示 µV，除以 1000 再录入 mV。数据仅为当前示波器带宽下的读数，不能用来宣称音频带内信噪比。</p>
 <div class="sectionTitle"><div><h2>切换时的瞬态</h2><p class="lead">先恢复 15 档，耳机放桌面，用示波器观察。必要时选单次触发，先用 20 ms/div、200 mV/div，再按瞬态大小调整。保存异常波形。</p></div></div>
 <div id="popTable" class="tableBox"></div>
-<p class="sub">切换采样率可选任意 44.1 kHz 文件，例如 <code>F09_渡口-蔡琴-测试音频.flac</code>，再切到 48 kHz WAV。USB 声卡单独测，先结束 PowerMini 电流采集，按正常 USB 工作方式连接。未做的项目可以留空。</p>
+<p class="sub">切换采样率请自行准备有权使用的 44.1 kHz 音频，再切到 48 kHz WAV。USB 声卡单独测，先结束 PowerMini 电流采集，按正常 USB 工作方式连接。未做的项目可以留空。</p>
 <div class="notes"></div>
 </section>
 
 <section id="result" data-title="对比结果">
-<div class="sectionTitle"><div><h2>两代硬件的实测差异</h2><p class="lead">只显示本次录入的数据。差值为 v1.1 − v1.0。若差别接近重复测试的波动范围，建议保留原始读数。</p></div></div>
+<div class="sectionTitle"><div><h2>两代硬件的实测差异</h2><p class="lead">只显示本次录入的数据。差值为 V2.0 − V1.0。若差别接近重复测试的波动范围，建议保留原始读数。</p></div></div>
 <div class="card">
-<div class="sectionTitle"><h3>相对电平 / dB</h3><div class="legend"><span class="v0"><i class="line"></i>v1.0</span><span class="v1"><i class="line"></i>v1.1</span></div></div>
+<div class="sectionTitle"><h3>相对电平 / dB</h3><div class="legend"><span class="v0"><i class="line"></i>V1.0</span><span class="v1"><i class="line"></i>V2.0</span></div></div>
 <div class="plot" id="chart"></div>
 <p class="sub" id="plotNote"></p>
 </div>
@@ -350,16 +350,16 @@ foreach ($file in $files) {
 </section>
 </main>
 <div class="end"><button id="prev">上一步</button><button id="next" class="primary">下一步</button></div>
-<footer>参考资料　<a href="../framework/drivers/audio/es8388/es8388.c" target="_blank" rel="noopener">ES8388 增益映射</a><a href="https://www.keysight.com/used/ae/en/knowledge/guides/how-to-use-an-oscilloscope" target="_blank" rel="noopener">Keysight 示波器设置</a><a href="https://www.ti.com/lit/an/sloa068a/sloa068a.pdf" target="_blank" rel="noopener">TI 输出功率测量</a><a href="https://www.who.int/news-room/questions-and-answers/item/deafness-and-hearing-loss-safe-listening" target="_blank" rel="noopener">WHO 安全聆听</a></footer>
+<footer>参考资料　<a href="../framework/drivers/audio/es8388/es8388.c" target="_blank" rel="noopener">ES8388 增益映射</a><a href="https://www.tek.com/tw/documents/poster/oscilloscope-fundamentals-capturing-your-signal" target="_blank" rel="noopener">泰克示波器设置</a><a href="https://www.ti.com/lit/an/sloa068a/sloa068a.pdf" target="_blank" rel="noopener">TI 输出功率测量</a><a href="https://www.who.int/news-room/questions-and-answers/item/deafness-and-hearing-loss-safe-listening" target="_blank" rel="noopener">WHO 安全聆听</a></footer>
 </div>
 
 <script>
 'use strict';
 const $=id=>document.getElementById(id), all=s=>Array.from(document.querySelectorAll(s));
-const boards=['v1.0','v1.1'], panels=all('main section'), rows=[], calculations=[], inputs=[[],[]];
+const boards=['V1.0','V2.0'], panels=all('main section'), rows=[], calculations=[], inputs=[[],[]];
 const meta=[
  ['date','测试日期','date',''],['firmware','App 固件 / 校验值','text','填写 30 档测试固件的版本或 CRC'],['sd','SD 卡型号及容量','text','两块板共用一张卡'],
- ['hp','耳机型号','text','同一副耳机，标称 32 Ω'],['dc','耳机直流电阻 L / R','text','单位 Ω，分开填写'],['led','U8 电源灯焊接状态','text','v1.0 / v1.1 分别注明']
+ ['hp','耳机型号','text','同一副耳机，标称 32 Ω'],['dc','耳机直流电阻 L / R','text','单位 Ω，分开填写'],['led','U8 电源灯焊接状态','text','V1.0 / V2.0 分别注明']
 ];
 const checks=[
  '两块板刷同一份 App，串口调试关闭。核对电源指示灯 U8 的装配状态。',
@@ -418,13 +418,13 @@ const power=[
  ['A14','停止播放','插卡','熄屏',30]
 ];
 const powerOrder=[0,2,1,3,6,7,8,9,10,11,12,5,4];
-table('powerTable','<th>编号</th><th>场景</th><th>SD 卡</th><th>屏幕</th><th>采集</th>'+hdr('AvgCur')+'<th>电流差</th><th>输入 mW<span class="unit">v1.0 / v1.1</span></th>',
+table('powerTable','<th>编号</th><th>场景</th><th>计划卡况</th><th>屏幕</th><th>目标时长</th>'+hdr('AvgCur')+'<th>电流差</th><th>输入 mW<span class="unit">V1.0 / V2.0</span></th>',
  powerOrder.map(k=>{
   const [id,t,sd,light,sec]=power[k],off=id==='A02',unit=off?'µA':'mA';
   const watts=i=>number(id,i)===null?null:number(id,i)*3.7/(off?1000:1);
   return `<tr><td class="id">${id}</td><td><strong>${t}</strong><span class="sub">填 ${unit}</span></td><td>${sd}</td><td>${light}</td><td>${sec} s</td>`+
    fields(id,`${t} ${sd} ${light}`,unit,`${sec} s · 3.70 V${['A09','A10'].includes(id)?' · A09_功耗测试_1000Hz_-20dBFS.wav · 15 档':''}`,{metric:'输入 mW',compute:watts})+
-   cell(id+'d',()=>format(delta(number(id,0),number(id,1)),off?1:3,true))+
+   cell(id+'d',()=>format(delta(number(id,0),number(id,1)),3,true))+
    cell(id+'w',()=>boards.map((_,i)=>format(watts(i),off?3:2)).join(' / '))+'</tr>';
  }).join(''));
 const freq=[1000,10,15,18,20,25,30,40,50,60,70,80,100,150,200,500,2000,5000,10000,15000,20000];
@@ -439,7 +439,7 @@ function wav(f){
  return `${fid(f)}_${prefix}_${f}Hz_-1dBFS.wav`;
 }
 function timebase(f){const t=times[freq.indexOf(f)];return t>=1000?(t/1000)+' ms':t+' µs'}
-table('freqTable','<th>编号</th><th>频率 / WAV 文件</th><th>时基 / 格</th><th>mV / 格<span class="unit">v1.0 / v1.1</span></th>'+hdr('mV RMS　 ·　 dB')+'<th>差值 dB</th>',
+table('freqTable','<th>编号</th><th>频率 / WAV 文件</th><th>时基 / 格</th><th>mV / 格<span class="unit">V1.0 / V2.0</span></th>'+hdr('mV RMS　 ·　 dB')+'<th>差值 dB</th>',
  freq.map(f=>{
   const id=fid(f),details=`${wav(f)} · 20 档 L · ${timebase(f)}/格 · ${volts(f)} mV/格`;
   return `<tr class="${f===1000?'ref':''}"><td class="id">${id}</td><td><strong>${displayHz(f)}${f===1000?'　参考':''}</strong><span class="sub file">${wav(f)}</span></td><td class="nowrap">${timebase(f)}</td><td class="nowrap">${volts(f)}</td>`+
@@ -449,7 +449,7 @@ table('freqTable','<th>编号</th><th>频率 / WAV 文件</th><th>时基 / 格</
 const levels=[10,15,20,24,25,28,30];
 const ranges=[20,50,100,200,200,200,500];
 const gain=v=>(v-30)*1.5;
-table('volumeTable','<th>编号</th><th>音量</th><th>增益</th><th>mV / 格</th>'+hdr('mV RMS · L')+'<th>v1.1 − v1.0</th>',
+table('volumeTable','<th>编号</th><th>音量</th><th>增益</th><th>mV / 格</th>'+hdr('mV RMS · L')+'<th>V2.0 − V1.0</th>',
  levels.map((v,k)=>{
   const id=v===20?'B01':'C'+pad(k+1);
   const inputsOrRef=v===20?both(i=>cell('ref20'+i,()=>format(number(id,i)))):fields(id,v+' 档左声道','mV RMS',`B01_输出功率_1000Hz_-1dBFS.wav · ${gain(v)} dB · 500 µs/格 · ${ranges[k]} mV/格`);
@@ -460,7 +460,7 @@ const clipping=['未见削顶','疑似削顶','明显削顶'];
 table('clipTable','<th>编号</th><th>1 kHz · 左声道</th>'+hdr('观察 / 读数'),
  [30].map(v=>`<tr><td class="id">V${v}</td><td>${v} 档峰峰值（mVpp）</td>`+fields('V'+v,`${v} 档左声道峰峰值`,'mVpp','1 kHz −1 dBFS')+'</tr>'+
  `<tr><td class="id">K${v}</td><td>${v} 档波形</td>`+fields('K'+v,`${v} 档削顶观察`,'现象','1 kHz −1 dBFS',{options:clipping})+'</tr>').join(''));
-table('rightTable','<th>编号</th><th>频率 / 音量</th><th>时基 / 格</th><th>mV / 格<span class="unit">v1.0 / v1.1</span></th>'+hdr('mV RMS · R')+'<th>R / L，dB<span class="unit">v1.0 / v1.1</span></th>',
+table('rightTable','<th>编号</th><th>频率 / 音量</th><th>时基 / 格</th><th>mV / 格<span class="unit">V1.0 / V2.0</span></th>'+hdr('mV RMS · R')+'<th>R / L，dB<span class="unit">V1.0 / V2.0</span></th>',
  [20,40,100,1000,1000].map((f,k)=>{
   const id='E'+pad(k+1),v=k===4?30:20,source=v===30?'C07':fid(f),read=i=>db(number(id,i),number(source,i));
   return `<tr><td class="id">${id}</td><td>${displayHz(f)} · ${v} 档</td><td>${timebase(f)}</td><td>${v===30?'500 / 500':volts(f)}</td>`+
@@ -468,7 +468,7 @@ table('rightTable','<th>编号</th><th>频率 / 音量</th><th>时基 / 格</th>
    cell(id+'d',()=>boards.map((_,i)=>format(read(i),2,true)).join(' / '))+'</tr>';
  }).join(''));
 const outputMW=i=>number('W01',i)===null?null:number('W01',i)**2/33000;
-table('wattTable','<th>测试条件</th>'+hdr('mV RMS')+'<th>输出 mW · v1.0 / v1.1</th>',
+table('wattTable','<th>测试条件</th>'+hdr('mV RMS')+'<th>输出 mW · V1.0 / V2.0</th>',
  '<tr><td>W01 · 33 Ω 单声道</td>'+fields('W01','33 Ω 负载左声道','mV RMS','30 档 · 1 kHz −1 dBFS',{optional:true,metric:'单声道 mW',compute:outputMW})+
  cell('watts',()=>boards.map((_,i)=>format(outputMW(i))).join(' / '))+'</tr>');
 const noises=['探头短接基线','静音 WAV · 0 档','静音 WAV · 15 档','静音 WAV · 20 档','静音 WAV · 30 档','暂停 5 秒 · 20 档','停止 5 秒 · 20 档','系统休眠 STOP'];
@@ -479,7 +479,7 @@ table('noiseTable','<th>编号</th><th>状态</th>'+hdr('mV RMS')+'<th>差值 mV
 const transitions=['插耳机后拨动开关开机','开机后首次播放','播放中暂停','暂停 10 秒后继续','暂停 1 分钟后继续','停止后重新播放','上一首 / 下一首','快进 / 快退','44.1 与 48 kHz 互切','进入系统休眠','唤醒后播放','拨动开关关机','USB 声卡开启 / 关闭'];
 table('popTable','<th>编号</th><th>操作</th>'+hdr('瞬态观察'),transitions.map((s,k)=>{
  const id='F'+pad(k+1);
- return `<tr><td class="id">${id}</td><td>${s}</td>`+fields(id,s,'现象',k===8?'F09_渡口-蔡琴-测试音频.flac ↔ 48 kHz WAV':'切换瞬态',{options:['未见异常','轻微','明显','待复核']})+'</tr>';
+ return `<tr><td class="id">${id}</td><td>${s}</td>`+fields(id,s,'现象',k===8?'自备 44.1 kHz 音频 ↔ 48 kHz WAV':'切换瞬态',{options:['未见异常','轻微','明显','待复核']})+'</tr>';
 }).join(''));
 function scope(mode){
  const configs=[
@@ -501,32 +501,32 @@ function chart(){
  let lo=Math.min(-15,Math.floor(Math.min(...values)/3)*3),hi=Math.max(3,Math.ceil(Math.max(...values)/3)*3);
  const x=f=>58+914*Math.log10(f/10)/Math.log10(2000),y=v=>22+238*(hi-v)/(hi-lo);
  const step=3*Math.ceil((hi-lo)/27);
- let svg='<svg class="graph" viewBox="0 0 1020 308" role="img" aria-label="以 1 kHz 为基准的实测频响对比，横轴按频率对数排列"><rect x="58" y="22" width="914" height="238" fill="#f6f9f6"/><g font-size="14" fill="#526d66" font-family="Consolas,monospace">';
+ let svg='<svg class="graph" viewBox="0 0 1020 308" role="img" aria-label="以 1 kHz 为基准的实测频响对比，横轴按频率对数排列"><rect x="58" y="22" width="914" height="238" fill="#ffffff"/><g font-size="14" fill="#505861" font-family="Consolas,monospace">';
  for(let d=0;d>=lo;d-=step)tick(d);
  for(let d=step;d<=hi;d+=step)tick(d);
  function tick(d){
-  svg+=`<path d="M58 ${y(d)}H972" stroke="${d===0?'#749786':'#d6e3db'}"/><text x="48" y="${y(d)+5}" text-anchor="end">${d}</text>`;
+  svg+=`<path d="M58 ${y(d)}H972" stroke="${d===0?'#96a0a8':'#e1e5e8'}"/><text x="48" y="${y(d)+5}" text-anchor="end">${d}</text>`;
  }
  for(const f of [10,20,50,100,200,500,1000,2000,5000,10000,20000]){
-  svg+=`<path d="M${x(f)} 22V260" stroke="#d6e3db"/><text x="${x(f)}" y="283" text-anchor="middle">${f>=1000?f/1000+'k':f}</text>`;
+  svg+=`<path d="M${x(f)} 22V260" stroke="#e1e5e8"/><text x="${x(f)}" y="283" text-anchor="middle">${f>=1000?f/1000+'k':f}</text>`;
  }
- svg+=`<text x="998" y="283">Hz</text><path d="M58 ${y(-3)}H972" stroke="#94734a" stroke-dasharray="6 4"/><text x="978" y="${y(-3)+4}" fill="#875f32">−3</text></g>`;
+ svg+=`<text x="998" y="283">Hz</text><path d="M58 ${y(-3)}H972" stroke="#9da5ac" stroke-dasharray="6 4"/><text x="978" y="${y(-3)+4}" fill="#505861">−3</text></g>`;
  pts.forEach((set,i)=>{
   let join=false,dots='',line='';
-  const color=i?'#006c58':'#a24621';
+  const color=i?'#345976':'#646d76';
   for(const [f,v] of set){
    if(v===null||!isFinite(v)){join=false;continue}
    line+=(join?' L':' M')+x(f)+' '+y(v);join=true;
    dots+=`<circle cx="${x(f)}" cy="${y(v)}" r="${i?3.5:5.4}" fill="${i?color:'white'}" stroke="${color}" stroke-width="2"><title>${boards[i]} · ${displayHz(f)} · ${format(v)} dB</title></circle>`;
   }
-  if(line)svg+=`<path d="${line}" fill="none" stroke-width="2.4" stroke="${color}"/>`+dots;
+  if(line)svg+=`<path d="${line}" fill="none" stroke-width="2.4" stroke="${color}" ${i?'':'stroke-dasharray="9 5"'}/>`+dots;
  });
- if(!values.length)svg+='<rect x="296" y="116" width="440" height="50" rx="8" fill="#fff" stroke="#c8d9ce"/><text x="516" y="148" text-anchor="middle" fill="#365e50" font-size="18">在频响页填入 1 kHz 和各频点的电压</text>';
+ if(!values.length)svg+='<rect x="296" y="116" width="440" height="50" rx="8" fill="#fff" stroke="#c3c9ce"/><text x="516" y="148" text-anchor="middle" fill="#505861" font-size="18">在频响页填入 1 kHz 和各频点的电压</text>';
  $('chart').innerHTML=svg+'</svg>';
- $('plotNote').textContent=boards.map((v,i)=>v+' 已归一化 '+pts[i].filter(p=>p[1]!==null).length+'/21 点').join('　·　')+'。横轴为对数频率，虚线为 −3 dB，缺测点不连线。';
+ $('plotNote').textContent=boards.map((v,i)=>v+' 已归一化 '+pts[i].filter(p=>p[1]!==null).length+'/21 点').join('　·　')+'。横轴为对数频率，空心点为 V1.0，实心点为 V2.0。水平虚线标出 −3 dB，缺测点不连线。';
 }
 const metrics=[
- ...powerOrder.map(k=>{const [id,t,sd,light]=power[k];return [t+' · '+sd+' · '+light,id==='A02'?'µA':'mA',i=>number(id,i),3]}),
+ ...powerOrder.map(k=>{const [id,t,sd,light]=power[k];return [id==='A02'?t:t+' · '+sd+' · '+light,id==='A02'?'µA':'mA',i=>number(id,i),3]}),
  ['菜单插卡增加量','mA',i=>delta(number('A05',i),number('A06',i)),3],
  ['时钟插卡增加量','mA',i=>delta(number('A19',i),number('A20',i)),3],
  ['播放熄屏节省电流','mA',i=>delta(number('A10',i),number('A09',i)),3],
@@ -535,7 +535,7 @@ const metrics=[
  ['20 档静音 WAV · L','mV RMS',i=>number('D04',i),3],
  ['30 档电阻输出 · L（选测）','mW',outputMW,2]
 ];
-table('summary','<th>指标</th><th>单位</th>'+hdr('')+'<th>v1.1 − v1.0</th>',
+table('summary','<th>指标</th><th>单位</th>'+hdr('')+'<th>V2.0 − V1.0</th>',
  metrics.map(([t,u,fn,n],k)=>`<tr><td>${t}</td><td>${u}</td>`+both(i=>cell('m'+k+'_'+i,()=>format(fn(i),n)))+cell('m'+k+'d',()=>format(delta(fn(0),fn(1)),n,true))+'</tr>').join(''));
 const counted=rows.filter(r=>!r.optional);
 $('tracker').innerHTML=both(i=>`<label class="v${i}">${boards[i]}<progress max="${counted.length}" value="0" id="p${i}"></progress><span id="pc${i}"></span></label>`);
@@ -545,7 +545,9 @@ const defaults=()=>Object.fromEntries(controls.map(e=>[e.id,e.type==='checkbox'?
 function read(){
  return Object.fromEntries(controls.map(e=>[e.id,e.type==='checkbox'?e.checked:e.value]));
 }
-function apply(values){
+let imported=null;
+function apply(values,record){
+ imported=record;
  for(const e of controls){
   if(e.type==='checkbox')e.checked=values[e.id]===true;
   else e.value=values[e.id]??'';
@@ -562,7 +564,19 @@ function validate(data){
  }
  return data.values;
 }
-function snapshot(){return {schema:storageKey,saved:new Date().toISOString(),values:read()}}
+function snapshot(){
+ const values=read(),data={schema:storageKey,saved:new Date().toISOString(),values};
+ if(!imported)return data;
+ // 只在读数没有变化时保留原始证据，避免把另一块样机的图与新数值绑定。
+ const same=id=>values[id]===imported.values[id];
+ const sameMeasurements=rows.every(r=>same(r.id+'_0')&&same(r.id+'_1'));
+ if(sameMeasurements&&imported.measurementDates)data.measurementDates=imported.measurementDates;
+ if(same('A02_1')&&values.A02_1&&imported.A02_1_source){
+  data.A02_1_source=imported.A02_1_source;
+  if(!sameMeasurements&&imported.measurementDates?.A02_1)data.measurementDates={A02_1:imported.measurementDates.A02_1};
+ }
+ return data;
+}
 function status(t,error=false){$('status').textContent=t;$('status').classList.toggle('fail',error)}
 function save(){
  if(controls.some(e=>!e.validity.valid)){status('有无效读数，暂未保存',true);return}
@@ -606,7 +620,7 @@ document.querySelector('main').addEventListener('keydown',e=>{
 function download(type,body,ext){
  const link=document.createElement('a');
  link.href=URL.createObjectURL(new Blob([body],{type}));
- link.download='Pebby-v1.0-v1.1-'+new Date().toISOString().replace(/[:.]/g,'-')+'.'+ext;
+ link.download='Pebby-V1.0-V2.0-'+new Date().toISOString().replace(/[:.]/g,'-')+'.'+ext;
  document.body.appendChild(link);link.click();link.remove();
  setTimeout(()=>URL.revokeObjectURL(link.href),10000);
 }
@@ -621,9 +635,9 @@ $('file').onchange=async e=>{
  const f=e.target.files[0];if(!f)return;
  try{
   if(f.size>2000000)throw Error('备份文件过大');
-  const values=validate(JSON.parse(await f.text()));
+  const record=JSON.parse(await f.text()),values=validate(record);
   if(JSON.stringify(read())!==JSON.stringify(defaults())&&!confirm('导入会覆盖当前两块板的读数。已备份并继续吗？'))return;
-  apply(values);refresh();save();
+  apply(values,record);refresh();save();
  }catch(err){alert('未导入。'+err.message)}
  finally{e.target.value=''}
 };
@@ -634,13 +648,18 @@ function csvCell(x){
 }
 $('csv').onclick=()=>{
  if(!valid())return;
- const lines=[['编号','项目','条件','原始单位','v1.0','v1.1','差值 v1.1−v1.0','派生指标','v1.0 派生值','v1.1 派生值']];
+ const saved=snapshot();
+ const lines=[['编号','项目与计划设置','计划条件（实测见备注）','原始单位','V1.0','V2.0','差值 V2.0−V1.0','派生指标','V1.0 派生值','V2.0 派生值']];
  for(const r of rows){
   const raw=boards.map((_,i)=>$(r.id+'_'+i).value);
   const diff=raw.includes('')||r.options?'':Number((+raw[1]-raw[0]).toFixed(6));
   const derived=boards.map((_,i)=>{const v=r.compute?.(i);return Number.isFinite(v)?Number(v.toFixed(6)):''});
-  lines.push([r.id,r.title,r.detail,r.unit,...raw,diff,r.metric||'',...derived]);
+  const src=r.id==='A02'&&saved.A02_1_source;
+  const title=src?'拨动开关关机':r.title;
+  const detail=src?['V2.0 实测',Number.isFinite(src.duration_s)&&src.duration_s+' s',Number.isFinite(src.supply_V)&&src.supply_V.toFixed(2)+' V',Number.isFinite(src.rtc_ohm_each)&&src.rtc_ohm_each/1000+' kΩ','卡况见备注'].filter(Boolean).join(' · '):r.detail;
+  lines.push([r.id,title,detail,r.unit,...raw,diff,r.metric||'',...derived]);
  }
+ if(saved.A02_1_source?.path)lines.push([],['V2.0 A02 原始波形',saved.A02_1_source.path,saved.measurementDates?.A02_1||'']);
  lines.push([],['条件','内容'],...meta.map(([id,title])=>[title,$(id).value]));
  panels.slice(1).forEach(p=>lines.push([p.dataset.title+'备注',$(p.id+'Note').value]));
  download('text/csv;charset=utf-8','\ufeff'+lines.map(r=>r.map(csvCell).join(',')).join('\r\n'),'csv');
@@ -650,7 +669,7 @@ window.addEventListener('beforeprint',()=>{scope(0);all('textarea').forEach(e=>{
 window.addEventListener('afterprint',()=>all('textarea').forEach(e=>e.style.height=''));
 try{
  const prior=localStorage.getItem(storageKey);
- if(prior){apply(validate(JSON.parse(prior)));status('已恢复本机记录')}
+ if(prior){const record=JSON.parse(prior);apply(validate(record),record);status('已恢复本机记录')}
  else status('填写后自动保存');
 }catch{status('本机记录不可用，请备份',true)}
 refresh();show(0,false);

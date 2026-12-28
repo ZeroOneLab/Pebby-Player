@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Pebby-Player · 外壳版本记录</title>
+<style>
+:root{--ink:#183732;--fg:#294741;--sub:#516c66;--teal:#006b59;--soft:#e0f3ea;--light:#f3f7f4;--line:#d5e1db;--rust:#934316;--warm:#fff0df;--mono:Consolas,"SFMono-Regular",monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--light);color:var(--fg);font:15px/1.75 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+h1,h2,h3,p,ul,ol,figure,dl,dd{margin:0}
+h1,h2,h3,strong,b{color:var(--ink);font-weight:650}
+h1,h2,h3{line-height:1.4;letter-spacing:-.02em}
+#final article{scroll-margin-top:20px;background:var(--light);padding:16px 18px;border-radius:10px}
+#final article .heading{margin:0 0 6px}
+#final article p{font-size:14px;margin-bottom:10px}
+#final .filegroup{grid-template-columns:98px minmax(0,1fr)}
+@media(max-width:520px){#final article{padding:12px}#final .filegroup{grid-template-columns:1fr}}
+h1{font-size:clamp(29px,3.55vw,44px)}h2{font-size:clamp(21px,2.5vw,26px)}h3{font-size:17px}
+a{color:var(--teal);text-underline-offset:4px;text-decoration-thickness:1px}
+a:hover{color:#004137}
+button{font:inherit;font-size:14px;font-weight:600;border:1px solid #c6d9d0;color:var(--teal);background:#fff;padding:8px 14px;border-radius:8px;cursor:pointer;line-height:1.55;min-height:40px}
+button:hover{background:var(--soft)}
+button.primary{color:white;background:var(--teal);border-color:var(--teal)}
+button.primary:hover{background:#005445}
+:focus-visible{outline:3px solid #dc8e3b;outline-offset:3px}
+.container{max-width:1196px;padding:0 30px;margin:auto}
+.row,.links,.tools,.heading{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.row,.heading{justify-content:space-between}
+.mast{background:#fff;border-bottom:1px solid var(--line)}
+.mast .row{min-height:68px;padding-block:12px}
+.brand{display:flex;align-items:center;gap:10px;color:var(--ink);font-size:19px;letter-spacing:-.6px;font-weight:700}
+.brand svg{width:29px;height:29px}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) 280px;align-items:center;gap:24px;padding-block:27px 23px}
+.eyebrow,.meta{font-size:13px;color:var(--sub)}
+.eyebrow{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;letter-spacing:.03em}
+.eyebrow span{color:var(--teal);font-weight:600}
+.hero h1{margin:7px 0 10px}
+.hero p{max-width:690px;font-size:16px}
+.hero svg{display:block;width:100%}
+.layout{display:grid;grid-template-columns:190px minmax(0,1fr);gap:28px;align-items:start;padding-bottom:48px}
+aside{position:sticky;top:24px}
+aside h2{color:var(--sub);font-size:13px;margin:10px 12px}
+nav{display:grid;gap:3px}
+nav a{text-decoration:none;display:flex;align-items:baseline;gap:12px;padding:9px 12px;color:var(--fg);border-radius:8px;font-size:14px}
+nav a span{color:var(--sub);font:13px var(--mono)}
+nav a:hover,nav a[aria-current]{background:#dcefe6;color:#075947;font-weight:600}
+aside p{margin:18px 12px 0;border-top:1px solid #cddfd6;padding-top:16px;font-size:13px;color:var(--sub)}
+main{display:grid;gap:18px;min-width:0}
+section{min-width:0;background:#fff;padding:26px 30px;border:1px solid var(--line);border-radius:15px;scroll-margin-top:20px}
+section>*+*{margin-top:14px}
+.heading{margin-bottom:16px}
+.state{font-size:13px;line-height:1.6;border-radius:6px;background:#eef2f1;color:#405c55;padding:4px 10px;font-weight:600}
+.pass{color:#065941;background:var(--soft)}
+.lab{background:var(--warm);color:var(--rust)}
+.highlight{color:var(--teal);font-weight:650}
+.flag{border-left:3px solid #cc7835;background:#ffF7ed;padding:12px 16px;border-radius:0 8px 8px 0}
+.flag strong{color:var(--rust)}
+.note{font-size:14px;color:var(--sub)}
+ul,ol{padding-left:1.4em}li+li{margin-top:5px}li::marker{color:var(--teal);font-weight:650}
+.links{display:grid;gap:6px;padding-top:12px;border-top:1px solid var(--line);font-size:14px}
+.filegroup{display:grid;grid-template-columns:90px minmax(0,1fr);align-items:baseline;gap:4px 12px}
+.filegroup>span{font-weight:600;color:var(--sub);font-size:13px}
+.filegroup>div{display:flex;flex-wrap:wrap;gap:4px 18px}
+.filegroup a:first-child{font-weight:600}
+.compare th:first-child{width:17%}.compare td{width:27.66%}.compare tr.fit td{font-weight:600;color:var(--teal)}.compare tr.fit td:nth-child(2){color:var(--rust)}
+.compare thead a{color:inherit;text-decoration-style:dotted}
+code{font:0.94em var(--mono);color:var(--ink)}
+@media(max-width:520px){.filegroup{grid-template-columns:1fr;gap:2px}.links{gap:10px}.filegroup>div{gap:3px 14px}}
+table{width:100%;text-align:left;border-collapse:collapse;font-size:14px;line-height:1.6}
+th,td{vertical-align:top;padding:10px 11px;border-bottom:1px solid #e0eae4}
+th{color:var(--ink);font-weight:600}
+thead th{background:#f2f6f4}
+thead th:first-child{border-radius:7px 0 0 0}thead th:last-child{border-radius:0 7px 0 0}
+tbody tr:last-child>*{border:0}
+.specs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 24px}
+.specs dt{font-weight:650;color:var(--ink);margin-bottom:3px}
+.specs dd{font-size:14px}
+.figs{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+figure{border-radius:10px;border:1px solid var(--line);background:#f8fbf9;padding:13px 12px 9px;text-align:center}
+figcaption{font-size:14px;font-weight:600;color:var(--ink)}
+figure svg{display:block;width:100%;max-width:350px;margin:auto}
+figure text{font:13px "Segoe UI","Microsoft YaHei",sans-serif;fill:#1d4139}
+.face{fill:#c0e5d7;stroke:#147863;stroke-width:1.2}.back{fill:#f8dcb9;stroke:#b2602e;stroke-width:1.2}
+.guide{fill:none;stroke:#566e68;stroke-width:1.1}
+.block{padding:16px 18px;border-radius:10px;background:#f4f8f6}
+.block .heading{margin:0 0 8px}.block p{font-size:14px;white-space:pre-line}
+.block+.block{margin-top:12px}
+.status{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:9px 18px;border-radius:8px;max-width:92%;font-size:14px;z-index:3}
+.status:empty{display:none}
+footer{padding:2px 4px;color:var(--sub);font-size:13px}
+@media(max-width:910px){
+ .container{padding-inline:22px}.layout{display:block}.hero{grid-template-columns:minmax(0,1fr) 205px}
+ aside{position:static;margin-bottom:14px}aside h2,aside p{display:none}
+ nav{display:flex;flex-wrap:wrap;gap:4px}nav a{padding:7px 11px}nav a span{display:none}
+}
+@media(max-width:680px){
+ .container{padding-inline:14px}.hero{display:block;padding-block:24px 18px}.hero svg{display:none}.hero p{font-size:15px}
+ .tools{gap:6px}.brand{font-size:17px}.brand svg{width:24px}.mast .row{min-height:0}
+ button{min-height:42px;padding:7px 11px;font-size:13px}
+ section{padding:19px 15px;border-radius:12px}.heading{gap:6px}
+ .figs,.specs{grid-template-columns:1fr}.figs{gap:9px}main{gap:14px}
+ .block{padding:12px}
+ .compare,.compare tbody,.compare tr,.compare th,.compare td{display:block;width:100%!important}
+ .compare thead{display:none}
+ .compare tbody tr{border-top:1px solid var(--line);padding:9px 0}
+ .compare tbody tr>*{border:none;padding:4px 7px;border-radius:4px}
+ .compare tbody th{padding-bottom:6px;font-size:15px}
+ .compare td{display:grid;grid-template-columns:47px 1fr;gap:5px}
+ .compare td:before{content:attr(data-v);font:13px/1.8 var(--mono);color:var(--sub)}
+ .stage{font-size:13px}.stage th,.stage td{padding:8px 5px}.links{gap:8px 15px}
+ nav a{padding:7px 9px}
+}
+@media print{
+ @page{size:A4;margin:13mm 15mm}
+ html,body{background:white;color:#142e29;font-size:10.5pt;line-height:1.55}
+ .container{max-width:none;padding:0}.layout,main{display:block}
+ .mast,aside,button,.status,footer{display:none!important}
+ .hero{padding:0 0 14px;grid-template-columns:1fr 175px}.hero h1{font-size:24pt}.hero p{font-size:11pt}
+ section{padding:0;border:0;margin:0 0 14pt;break-inside:avoid}
+ section>*+*{margin-top:8px}h2{font-size:16pt}h3{font-size:12pt}
+ .heading{margin-bottom:8px}th,td{padding:6px 8px}table,.note,.specs dd,.block p,.links{font-size:10pt}
+ .links{padding-top:7px}a{color:inherit;text-decoration:none}
+ #structure{break-before:page}.figs{grid-template-columns:1fr 1fr}.figs svg{max-height:152px}
+ .block{padding:9px 12px}.block+.block{margin-top:8px}
+ *{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+}
+</style>
+</head>
+<body>
+<header class="mast"><div class="container row">
+ <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#006b59"/><path d="M7 13v6m6-12v18m6-15v12m6-9v6" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg>Pebby-Player</div>
+ <div class="tools"><button type="button" id="print">打印 / PDF</button><button type="button" data-copy="selection" class="primary">复制选型说明</button></div>
+</div></header>
+<div class="container">
+ <div class="hero">
+  <div>
+   <div class="eyebrow"><span>机械设计 · 外壳与硬件适配</span><time datetime="2026-12-24">更新于 2026-12-24</time></div>
+   <h1>外壳版本记录</h1>
+   <p><strong>按 PCB 版本选外壳。</strong>卡座靠外的 PCB V1.0 推荐 <a href="#v11">V1.1 直通窗</a>，卡座内缩的 PCB V2.0 使用 <a href="#v20">V2.0 弧形导向窗</a>。补打最初版本的零件时，请用 <a href="#v10">V1.0 原版</a>。</p>
+  </div>
+  <svg viewBox="0 0 280 176" role="img" aria-label="播放器前壳和按键背面示意图，五个键的底板各有一个圆窝">
+   <defs>
+    <pattern id="dots" width="11" height="11" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".85" fill="#b9d1c6"/></pattern>
+    <g id="key"><circle r="7.85" fill="#e0f3ea" stroke="#176956"/><circle r="6.7" fill="#f6fbf7" stroke="#388774"/></g>
+    <g id="pocket"><circle r="13.6" fill="#d3ebdf" stroke="#2a7762"/><circle r="8" fill="#fcf8ee" stroke="#ac5522" stroke-width="1.4"/></g>
+   </defs>
+   <rect width="280" height="176" fill="url(#dots)"/>
+   <g transform="translate(20 12)">
+    <rect x="4" y="4" width="97" height="153" rx="10" fill="#bddbce" stroke="#418c75"/>
+    <rect width="97" height="153" rx="10" fill="#fff" stroke="#146854" stroke-width="1.5"/>
+    <rect x="14.4" y="18" width="68.3" height="35.4" rx="1.2" fill="#183f36"/>
+    <path d="M26 36h7l4-6 6 13 5-21 5 26 5-18 5 6h8" stroke="#9ad7bf" stroke-width="1.5" fill="none"/>
+    <use href="#key" x="48.6" y="86.2"/><use href="#key" x="48.6" y="110.5"/><use href="#key" x="48.6" y="134.6"/><use href="#key" x="20.7" y="110.9"/><use href="#key" x="76.5" y="110.9"/>
+   </g>
+   <g transform="translate(205 77)">
+    <path d="M-37 0h74M0-33v65" stroke="#2a7762" stroke-width="8"/>
+    <path d="M-37 0h74M0-33v65" stroke="#d3ebdf" stroke-width="6"/>
+    <use href="#pocket" x="-37"/><use href="#pocket" x="37"/><use href="#pocket" y="-33"/><use href="#pocket" y="32"/><use href="#pocket"/>
+    <path d="M8 32h37v26" fill="none" stroke="#ac5522"/>
+    <text y="76" text-anchor="middle" fill="#8a411d" font-size="13">5 × Ø4 mm 圆窝</text>
+   </g>
+  </svg>
+ </div>
+ <div class="layout">
+  <aside>
+   <h2>本页目录</h2>
+   <nav aria-label="版本导航">
+    <a href="#overview" aria-current="location"><span>01</span>版本对照</a>
+    <a href="#v11"><span>02</span>V1.1 原板改进版</a>
+    <a href="#v20"><span>03</span>V2.0 内缩卡座版</a>
+    <a href="#settings"><span>04</span>拓竹打印</a>
+    <a href="#structure"><span>05</span>共用结构与试装</a>
+    <a href="#v10"><span>06</span>V1.0 原版存档</a>
+    <a href="#reuse"><span>07</span>选型与下载</a>
+   </nav>
+   <p>外壳和硬件分别编号，固件独立编号。<br><a href="../PCB文件/PCB版本对比.html">查看 PCB 版本对比 ↗</a></p>
+  </aside>
+  <main>
+   <section id="overview">
+    <div class="heading"><h2>版本对照</h2><span class="meta">壳体总厚不含键帽</span></div>
+    <table class="compare" aria-label="三款外壳的适配与结构">
+     <thead><tr><th scope="col">项目</th><th scope="col"><a href="#v10">V1.0</a></th><th scope="col"><a href="#v11">V1.1</a></th><th scope="col"><a href="#v20">V2.0</a></th></tr></thead>
+     <tbody>
+      <tr><th scope="row">适用 PCB</th><td data-v="V1.0">V1.0</td><td data-v="V1.1">V1.0</td><td data-v="V2.0">V2.0</td></tr>
+      <tr><th scope="row">用途</th><td data-v="V1.0">原版补件</td><td data-v="V1.1">原板改进版</td><td data-v="V2.0">内缩卡座版</td></tr>
+      <tr><th scope="row">SD 卡口</th><td data-v="V1.0">直通窗</td><td data-v="V1.1">直通窗</td><td data-v="V2.0">弧形导向窗</td></tr>
+      <tr><th scope="row">壳体总厚</th><td data-v="V1.0">12.60 mm</td><td data-v="V1.1">13.00 mm</td><td data-v="V2.0">13.00 mm</td></tr>
+      <tr><th scope="row">四边接缝</th><td data-v="V1.0">平面对接</td><td data-v="V1.1">12 段挡边</td><td data-v="V2.0">12 段挡边</td></tr>
+      <tr><th scope="row">打印格式</th><td data-v="V1.0">STEP AP203</td><td data-v="V1.1">STEP AP214</td><td data-v="V2.0">STEP AP214</td></tr>
+      <tr class="fit"><th scope="row">实体干涉</th><td data-v="V1.0">原设计 2 处</td><td data-v="V1.1">0 处</td><td data-v="V2.0">0 处</td></tr>
+     </tbody>
+    </table>
+    <p class="note">完整解压 <a href="https://github.com/ZeroOneLab/Pebby-Player/releases/download/v2.0.0/Pebby-Player-CAD.zip">CAD 包</a>，在对应版本的「模型」目录打开 <code>PCB外壳.SLDASM</code>。各版零件同名，切换版本前请关闭上一套总成和零件。三套总成均含各自的 PCB、前壳、后壳、按键和屏幕垫片。</p>
+   </section>
+   <section id="final">
+    <div class="heading"><h2>定版模型与打印文件</h2><span class="state pass">SolidWorks 2022 SP5 · 两套装配均无实体干涉</span></div>
+    <article id="v11" data-version="V1.1" data-status="final">
+     <div class="heading"><h3>V1.1　原板改进版</h3><span class="state">配 PCB V1.0</span></div>
+     <p>SD 卡座靠外，后壳采用 15.55 × 2.30 mm 直通窗，下两角 R0.41。窗外侧保持平整，内侧没有导向台。由原版升级时，前后壳和按键请成套使用。</p>
+    <div class="links" aria-label="V1.1 文件">
+     <div class="filegroup"><span>SolidWorks</span><div><a href="https://github.com/ZeroOneLab/Pebby-Player/releases/download/v2.0.0/Pebby-Player-CAD.zip">下载 CAD 包</a>　V1.1/模型/PCB外壳.SLDASM</div></div>
+     <div class="filegroup"><span>STEP AP214</span><div><a href="V1.1/打印/前壳.STEP">前壳</a><a href="V1.1/打印/后壳.STEP">后壳</a><a href="V1.1/打印/按键.STEP">按键</a><a href="V1.1/打印/屏幕垫片.STEP">屏幕垫片</a></div></div>
+    </div>
+    </article>
+    <article id="v20" data-version="V2.0" data-status="final">
+     <div class="heading"><h3>V2.0　内缩卡座版</h3><span class="state">配 PCB V2.0</span></div>
+     <p>SD 卡座向内移动约 1.78 mm，后壳保留弧形内凹和导向台，便于按压和退出存储卡。与 V1.1 共用前壳、按键和屏幕垫片，后壳仅 SD 卡口区域有差异。</p>
+    <div class="links" aria-label="V2.0 文件">
+     <div class="filegroup"><span>SolidWorks</span><div><a href="https://github.com/ZeroOneLab/Pebby-Player/releases/download/v2.0.0/Pebby-Player-CAD.zip">下载 CAD 包</a>　V2.0/模型/PCB外壳.SLDASM</div></div>
+     <div class="filegroup"><span>STEP AP214</span><div><a href="V2.0/打印/前壳.STEP">前壳</a><a href="V2.0/打印/后壳.STEP">后壳</a><a href="V2.0/打印/按键.STEP">按键</a><a href="V2.0/打印/屏幕垫片.STEP">屏幕垫片</a></div></div>
+    </div>
+    </article>
+    <p class="note">两版的「打印」目录各有四个 STEP AP214，均由 SolidWorks 从原生零件直接另存。本次仅取消前、后壳接缝外缘各 0.12 mm 的倒角，接触平面延伸至外缘。按键与屏幕垫片可沿用。</p>
+   </section>
+   <section id="settings">
+    <div class="heading"><h2>拓竹打印</h2><span class="state lab">接缝外缘无倒角 · 待实物试印</span></div>
+    <p>请在 Bambu Studio 新建项目，重新导入本版前壳和后壳 STEP，选择对应的默认工艺。旧 3MF 中仍是带倒角的模型。此前的打印配置为 A1、0.4 mm 喷嘴、PLA Basic 和纹理 PEI 板。</p>
+    <dl class="specs">
+     <div><dt>前壳和后壳</dt><dd>前壳正面贴板，螺丝柱朝上。后壳背面贴板，开口朝上。前壳已能正常粘板，避免额外加 Brim，以减少撕边毛刺。</dd></div>
+     <div><dt>按键和屏幕垫片</dt><dd>按键圆窝向下、键帽向上。垫片大平面贴板。只有按键粘不住时，再单独给它加外侧 Brim，避免影响前壳。</dd></div>
+    </dl>
+   </section>
+   <section id="structure">
+    <div class="heading"><h2>共用结构与试装</h2><span class="meta">适用于 V1.1 和 V2.0</span></div>
+    <div class="figs">
+     <figure>
+      <figcaption>前壳正面透视示意 · 共 12 段挡边</figcaption>
+      <svg viewBox="0 0 320 226" role="img" aria-label="屏幕在上，左右上半段各有两条绿色挡边，其余八条为灰色">
+       <rect x="99" y="10" width="122" height="192" rx="12" fill="white" stroke="#50726c" stroke-width="1.6"/>
+       <g fill="#e0f3ea" stroke="#75a299"><rect x="117" y="33" width="86" height="44" rx="2"/>
+        <circle cx="160" cy="118" r="9"/><circle cx="160" cy="149" r="9"/><circle cx="160" cy="179" r="9"/><circle cx="125" cy="149" r="9"/><circle cx="195" cy="149" r="9"/></g>
+       <path stroke="#94a9a5" stroke-width="4" d="M104 117v22m0 17v19M216 117v22m0 17v19M146 15h23m9 0h19M125 197h23m24 0h23"/>
+       <path stroke="#00735b" stroke-width="5" d="M104 41v26m0 14v24M216 41v26m0 14v24"/>
+       <path class="guide" d="M45 85H99M221 54H239M221 93H239"/>
+       <text x="12" y="77">SD 卡侧</text><text x="245" y="58">USB-C</text><text x="245" y="97">耳机孔</text>
+       <text x="160" y="60" text-anchor="middle">屏幕</text><text x="160" y="221" text-anchor="middle">绿色标出屏幕两侧的四段挡边</text>
+      </svg>
+     </figure>
+     <figure>
+      <figcaption>单键侧视 · 静置时高出前壳的尺寸</figcaption>
+      <svg viewBox="0 0 320 226" role="img" aria-label="加高前 键帽高出面板一毫米，定版 高出一点四毫米，圆窝和底板位置不变">
+       <g stroke="#577971" fill="#d8e4e1"><path d="M5 103H22V117H5ZM134 103H153V117H134ZM167 103H186V117H167ZM298 103H315V117H298Z"/></g>
+       <path d="M7 117H26V103A22 22 0 0 1 48 81H108A22 22 0 0 1 130 103V117H149V135H122V130H34V135H7Z" fill="#d7e3e1" stroke="#516c66"/>
+       <path d="M171 117H190V94A22 22 0 0 1 212 72H272A22 22 0 0 1 294 94V117H313V135H286V130H198V135H171Z" fill="#bbecdc" stroke="#006b59"/>
+       <path stroke="#546b65" stroke-dasharray="4 3" fill="none" d="M5 103H315M192 81H292"/>
+       <path class="guide" d="M78 78V60M242 69V51M160 103V161"/>
+       <g text-anchor="middle"><text x="78" y="29">加高前</text><text x="242" y="29">定版</text><text x="78" y="54">1.00 mm</text><text x="242" y="45">1.40 mm</text><text x="160" y="178">面板基准</text><text x="160" y="213">底板和圆窝位置不变</text></g>
+      </svg>
+     </figure>
+    </div>
+    <dl class="specs">
+     <div><dt>壳体与接缝</dt><dd>约 50.91 × 32.37 × 13.00 mm，不含键帽。接缝外缘平齐，前壳四边共 12 段挡边，每段厚 0.80 mm，搭接高 0.60 mm，单侧间隙 0.10 mm。后壳背面四角 R0.60。</dd></div>
+     <div><dt>按键与垫片</dt><dd>底板厚 0.80 mm，背面五个圆窝直径 4 mm、深 0.20 mm。键帽加高 0.40 mm，静置时高出面板 1.40 mm。按键总高 2.80 mm，屏幕垫片厚 1.60 mm。</dd></div>
+    </dl>
+    <p><strong>接口检查</strong>　两版共用 Type-C 和 3.5 mm 耳机孔。模型中 Type-C 座与后壳的最小间隙约 0.20 mm，耳机座约 0.10 mm。合壳后检查插头能否插到底、SD 卡能否弹出、五个按键能否回弹。</p>
+    <p class="note">装配检查以各自的 1.20 mm PCB 为准。贴合面不计为干涉，检查范围不含未建模的胶带、焊锡、布线或打印误差。</p>
+   </section>
+   <section id="v10" data-version="V1.0" data-status="archive">
+    <div class="heading"><h2>V1.0 · 原始外壳</h2><span class="state">原设计存档</span></div>
+    <p>这版保留 2026-11-19 原版 PCB 和最初的外壳设计。卡座靠外，后壳留出 15.55 × 2.30 mm 直通大窗。四角使用锥形沉头孔，按键底板厚 0.80 mm，背面平整。总厚 12.60 mm。</p>
+    <p>总成默认显示爆炸视图。检查时收拢五个组件，左右按键旁的支承点各压入 PCB 0.01 mm，每处重叠体积为 0.0448 mm³。原始结构和爆炸视图均保留，修正见 <a href="#v11">V1.1</a>。存档版的模型和打印件均保留原文件。</p>
+    <div class="links" aria-label="V1.0 文件">
+     <div class="filegroup"><span>SolidWorks</span><div><a href="https://github.com/ZeroOneLab/Pebby-Player/releases/download/v2.0.0/Pebby-Player-CAD.zip">下载 CAD 包</a>　V1.0/模型/PCB外壳.SLDASM</div></div>
+     <div class="filegroup"><span>STEP AP203</span><div><a href="V1.0/打印/前壳.STEP">前壳</a><a href="V1.0/打印/后壳.STEP">后壳</a><a href="V1.0/打印/按键.STEP">按键</a><a href="V1.0/打印/屏幕垫片.STEP">屏幕垫片</a></div></div>
+     <div class="filegroup"><span>装配参考</span><div><a href="https://github.com/ZeroOneLab/Pebby-Player/releases/download/v2.0.0/Pebby-Player-CAD.zip">V1.0 主板 STEP（CAD 包）</a></div></div>
+    </div>
+   </section>
+   <section id="reuse">
+    <div class="heading"><h2>选型与下载</h2></div>
+    <div class="block">
+     <div class="heading"><h3>外壳与主板</h3><button type="button" data-copy="selection">复制选型说明</button></div>
+     <p id="selection">V1.0 主板补件用 V1.0 原壳，整套重打可选 V1.1 直通窗改进壳。V2.0 主板的卡座内移，使用 V2.0 弧形导向窗外壳。
+前壳、后壳、按键和屏幕垫片按同一套下载。装配前核对按键、卡窗与拨杆位置。</p>
+    </div>
+    <div class="block">
+     <h3>按用途取文件</h3>
+     <p><a href="https://github.com/ZeroOneLab/Pebby-Player/releases/download/v2.0.0/Pebby-Player-Hardware.zip">制板与打印包</a>　按主板选取原理图、BOM、Gerber 和嘉立创工程。外壳在各版的「打印」目录。</p>
+     <p><a href="https://github.com/ZeroOneLab/Pebby-Player/releases/download/v2.0.0/Pebby-Player-CAD.zip">CAD 包</a>　每套含 PCB外壳.SLDASM、PCB、前壳、后壳、按键和屏幕垫片。保留同版装配文件的相对位置。PCB 的 STEP 在 docs/PCB文件/ 对应的主板目录中。</p>
+    </div>
+   </section>
+   <footer>文件位置　docs/3D外壳模型/外壳版本记录.html　·　依据结构模型和试印反馈整理。</footer>
+  </main>
+ </div>
+</div>
+<div class="status" role="status" aria-live="polite"></div>
+<script>
+const statusLine=document.querySelector('.status');
+let timeout;
+function notify(text){
+ statusLine.textContent=text;
+ clearTimeout(timeout);
+ timeout=setTimeout(()=>{statusLine.textContent=''},3300);
+}
+for(const button of document.querySelectorAll('[data-copy]')){
+ button.addEventListener('click',async()=>{
+  const entry=document.getElementById(button.dataset.copy);
+  const text=entry.textContent.trim();
+  const ok='已复制选型说明';
+  try{
+   await navigator.clipboard.writeText(text);
+   notify(ok);
+  }catch{
+   const selection=window.getSelection(),range=document.createRange();
+   range.selectNodeContents(entry);
+   selection.removeAllRanges();selection.addRange(range);
+   let copied=false;
+   try{copied=document.execCommand('copy')}catch{}
+   if(copied){selection.removeAllRanges();notify(ok)}
+   else{entry.scrollIntoView({block:'center'});notify('已选中文字，请手动复制。')}
+  }
+ });
+}
+document.getElementById('print').addEventListener('click',()=>window.print());
+const links=Array.from(document.querySelectorAll('nav a'));
+const sections=links.map(link=>document.getElementById(link.hash.slice(1)));
+function updateNav(){
+ let i=0;
+ sections.forEach((s,k)=>{if(s.getBoundingClientRect().top<window.innerHeight*.28)i=k});
+ if(window.innerHeight+window.scrollY>=document.documentElement.scrollHeight-2)i=sections.length-1;
+ links.forEach((a,k)=>{if(k===i)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current')});
+}
+window.addEventListener('scroll',updateNav,{passive:true});
+window.addEventListener('resize',updateNav);
+updateNav();
+</script>
+</body>
+</html>

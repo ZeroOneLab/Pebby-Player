@@ -1,7 +1,30 @@
-请将整个 PEBBY_SYSTEM 文件夹复制到 SD 卡根目录。
-中文字库的完整路径应为 PEBBY_SYSTEM/FONT/FONT12.BIN。
-已有字库可继续使用。片内字模的压缩不影响 SD 卡上的 FONT12.BIN。
+Pebby-Player　装卡说明
 
-按正式发行版本划分，App v1.5.0 起可读取 FAT32 和 exFAT 卡，此前只支持 FAT32。
-Bootloader v1.1 起可从 FAT32 和 exFAT 卡升级 App，此前升级仍需 FAT32 卡。
-仅在升级 App 时将 UPDATE.BIN 放到卡根目录。升级期间请保持供电，勿拔卡。
+第一次使用
+1. 推荐 128 GB 及以内的 microSD 卡（含 128 GB），使用 FAT32 或 exFAT。先备份已有文件，无需为了装字库格式化。
+2. 只把本目录里的 PEBBY_SYSTEM 文件夹复制到卡的最外层。
+   正确位置是 PEBBY_SYSTEM/FONT/FONT12.BIN，外面不要再套一层“SD卡根目录文件”。
+3. 歌曲、LRC 和 TXT 可直接拷到卡根目录，也可放在自建文件夹中。不要放进系统目录。
+   下面的歌曲和歌词直接放在卡根目录。“小说”文件夹可随意改名或省略。
+
+   卡根目录/
+     PEBBY_SYSTEM/FONT/FONT12.BIN
+     散步.flac
+     散步.lrc
+     小说/随笔.txt
+
+音乐和电子书浏览会跳过根目录的 PEBBY_SYSTEM。里面的 MUSIC 用于收藏和歌单，
+BOOKS 用于进度、最近阅读和索引，均由设备按需创建。不要把媒体放进这两个目录。
+从「音乐 → 浏览音乐」「电子书 → 浏览书籍」打开内容。测试音无需拷到日常卡。
+
+已有设备
+已有可用的 FONT12.BIN 可以继续用。先备份卡上整个 PEBBY_SYSTEM。
+如只更新字库，请合并 FONT 子目录并保留字体许可，保留原来的 MUSIC 和 BOOKS。
+长路径歌曲加入收藏或歌单后，旧固件可能读不了该列表。回退前请保留备份。
+
+升级固件
+平常不需要 UPDATE.BIN。升级时将发布包里的 UPDATE.BIN 放在卡最外层，
+与 PEBBY_SYSTEM 并列，保持供电并重启。写入、校验期间不要拔卡或断电。
+进入时钟页后在「设置 → 设备信息」核对 App 版本，成功后可移走升级文件。
+App v1.5.0 起支持日常使用 exFAT，Bootloader v1.1 起支持从 exFAT 升级。
+不确定旧机的 Bootloader 版本时，建议使用 FAT32 卡升级。更新 App 不会更新 Bootloader。
