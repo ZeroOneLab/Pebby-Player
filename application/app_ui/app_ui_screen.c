@@ -30,6 +30,8 @@
 #endif
 #include "lcd_driver.h"
 #include "lcd_wegui_driver.h"
+#include "lcd_wegui_ext_fb.h"
+#include "app_ui.h"
 #include "os_svc.h"
 #include "wegui_4key_port.h"
 
@@ -51,6 +53,7 @@
 #define SCREEN_EVENT_COUNTDOWN 0x10u
 #define SCREEN_EVENT_USB_EJECT 0x20u
 #define SCREEN_EVENT_ALARM     0x40u
+#define SCREEN_EVENT_USB_ERROR 0x80u
 #define SCREEN_WAKE_HOLD_MS     800u
 #define SCREEN_GUARD_PREVIEW_MS 4000u
 #define SCREEN_LIGHT_MS         60000u
@@ -60,7 +63,7 @@ uint8_t g_app_screen_wake_external = APP_UI_WAKE_EXTERNAL_DEFAULT;
 uint8_t g_app_screen_wake_player = APP_UI_WAKE_PLAYER_DEFAULT;
 uint8_t g_app_screen_wake_sd = APP_UI_WAKE_SD_DEFAULT;
 uint8_t g_app_screen_manual_guard;
-int16_t g_app_screen_sleep_minutes;
+int16_t g_app_screen_sleep_minutes = APP_UI_SLEEP_MINUTES_DEFAULT;
 uint8_t g_app_screen_timer_sleep;
 
 typedef enum {
@@ -112,7 +115,9 @@ static uint32_t s_sd_candidate_ms;
 #endif
 #if APP_PLAYER_EN
 static uint32_t s_failure_sequence;
+#if APP_UI_EN && APP_POWER_EN && APP_IDLE_LOW_POWER_EN
 static uint8_t s_timer_sleep_due;
+#endif
 #endif
 
 /* 保存低电提醒开关。 */
@@ -131,6 +136,7 @@ void app_ui_screen_edit_sleep(void)
 {
     s_sleep_edit_initial = g_app_screen_sleep_minutes;
     wegui.tip.change_way = VALUE_DONE_AND_UPDATE;
+    wegui.tip.cancel_on_down = 1u;
 }
 
 void app_ui_screen_save_sleep(void)
@@ -139,6 +145,10 @@ void app_ui_screen_save_sleep(void)
         g_app_screen_sleep_minutes = s_sleep_edit_initial;
         wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
                               "保存失败" : "Save failed", SCREEN_EVENT_TIP_MS);
+    } else if (g_app_screen_sleep_minutes && (!g_app_sys_off_minutes ||
+               g_app_screen_sleep_minutes < g_app_sys_off_minutes)) {
+        wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
+            "熄屏后才能休眠" : "Sleep after off", 2000u);
     }
     s_last_input_ms = os_svc_get_tick_ms();
 }
@@ -159,10 +169,68 @@ void app_ui_screen_save_manual_guard(void)
             wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
                 "手动熄屏后\n长按中键唤醒" : "After Screen Off\nHold center to wake", 2500);
     } else {
+        g_app_screen_manual_guard ^= 1u;
         wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
             "保存失败" : "Save failed", 2000);
     }
 }
+
+#if WEGUI_FONT_CHINESE_EN == 2
+/* 暂时盖在原页之上，不退出阅读、播放或文件浏览，也不改菜单历史。 */
+enum { FONT_NONE, FONT_MISSING, FONT_BROKEN, FONT_QR, FONT_STEPS };
+static uint8_t s_font_overlay;
+static uint32_t s_font_since;
+
+static void screen_font_poll(uint32_t now)
+{
+    int rc;
+    if (s_font_overlay) {
+        if (s_font_overlay < FONT_QR && now - s_font_since >= 8000u) {
+            s_font_overlay = FONT_NONE;
+            wegui.redraw = 1u;
+        }
+        return;
+    }
+    if (!fb_is_active() && wegui.menu != &m_ebook_read
+#if APP_PLAYER_EN
+        && wegui.menu != &m_music_play
+#endif
+    ) return;
+    rc = fb_font_take_notice();
+    if (rc == ERR_OK) return;
+    if (rc == ERR_NOT_FOUND || rc == ERR_FS_NOENT) s_font_overlay = FONT_MISSING;
+    else if (rc == ERR_FS_CORRUPT) s_font_overlay = FONT_BROKEN;
+    else {
+        wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
+            "字库读取失败\n请检查SD卡" : "Font read failed\nCheck SD card", 2200u);
+        return;
+    }
+    s_font_since = now;
+    wegui.redraw = 1u;
+}
+
+static void screen_draw_font_guide(void)
+{
+    uint8_t zh = wegui.setting.language == zh_CN;
+    if (s_font_overlay == FONT_QR) {
+        app_sys_draw_font_page();
+        return;
+    }
+    lcd_clear_gram();
+    lcd_set_driver_mode(write_1);
+    if (s_font_overlay == FONT_STEPS) {
+        app_ui_draw_text_row(0, zh ? "<返回" : "<Back", zh ? "安装字库" : "Install", NULL);
+        lcd_draw_utf8_string(4, 14, app_sys_font_steps());
+        return;
+    }
+    app_ui_draw_centered_text(0, s_font_overlay == FONT_BROKEN ?
+        (zh ? "字库损坏" : "Invalid font file") : (zh ? "缺少字库" : "Font file missing"));
+    app_ui_draw_centered_text(13, zh ? "部分中文无法显示" : "Some text is missing");
+    app_ui_draw_centered_text(26, zh ? "设置 > 设备信息" : "Settings > Device");
+    app_ui_draw_centered_text(39, zh ? "选择字库下载" : "Choose Get Fonts");
+    app_ui_draw_text_row(52, zh ? "<稍后" : "<Later", NULL, zh ? "下载>" : "Download>");
+}
+#endif
 
 /* 叠加预提示，保留原消息和滑条的内容、编辑值及回调。 */
 static uint8_t screen_draw_notice(void)
@@ -170,6 +238,12 @@ static uint8_t screen_draw_notice(void)
     char *text;
     int16_t width, height, x, y;
 
+#if WEGUI_FONT_CHINESE_EN == 2
+    if (s_font_overlay && s_state <= SCREEN_DIMMED && wegui.tip.state == FREE) {
+        screen_draw_font_guide();
+        return 1u;
+    }
+#endif
     if (s_state != SCREEN_NOTICE) return 0u;
     if (wegui.setting.language == zh_CN)
         text = s_notice_late ? "即将熄屏\n按任意键取消\n熄屏后任意键点亮" :
@@ -229,6 +303,9 @@ static void screen_dim(void)
 
 static void screen_off(void)
 {
+#if WEGUI_FONT_CHINESE_EN == 2
+    s_font_overlay = FONT_NONE;
+#endif
     /* 清除面板中的预提示，避免唤醒时短暂显示上一轮提示。 */
     if (s_state == SCREEN_NOTICE) {
         lcd_clear_gram();
@@ -269,6 +346,7 @@ static uint8_t screen_input_gate(uint8_t pressed)
         app_ui_screen_tick(now_ms);
         return 1u;
     }
+    /* 调暗、熄屏预告和熄屏共用唤醒门禁。按键端口会清空检测状态并等到全部松手。 */
     if (s_state != SCREEN_ACTIVE) {
         if (!any_pressed) {
             s_prev_any = 0u;
@@ -284,15 +362,30 @@ static uint8_t screen_input_gate(uint8_t pressed)
     }
 
     if (any_pressed) s_last_input_ms = now_ms;
-    s_prev_any = any_pressed ? 1u : 0u;
-    /* 新事件提示支持五键关闭，关闭动作不继续派发到滑条、菜单或游戏。 */
-    if (any_pressed && wegui.tip.state != FREE && wegui.tip.state != EXITING &&
+#if WEGUI_FONT_CHINESE_EN == 2
+    if (s_font_overlay && any_pressed && wegui.tip.state == FREE) {
+        /* 输入门禁在等待松手之前运行，按住右键也只能前进一步。 */
+        if (!s_prev_any) {
+            if (s_font_overlay == FONT_STEPS) s_font_overlay = FONT_QR;
+            else if (pressed & WEGUI_INPUT_RIGHT)
+                s_font_overlay = s_font_overlay == FONT_QR ? FONT_STEPS : FONT_QR;
+            else s_font_overlay = FONT_NONE;
+            wegui.redraw = 1u;
+        }
+        s_prev_any = 1u;
+        return 1u;
+    }
+#endif
+    /* 门禁先于端口的松键等待执行，唤醒后持续按住也不能顺带关闭事件提示。 */
+    if (any_pressed && !s_prev_any && wegui.tip.state != FREE && wegui.tip.state != EXITING &&
         wegui.tip.type == message && wegui.tip.string == s_event_text) {
+        s_prev_any = 1u;
         wegui.tip.state = EXITING;
         wegui.redraw = 1u;
         app_ui_screen_tick(now_ms);
         return 1u;
     }
+    s_prev_any = any_pressed;
     /* 先记录本轮按键活动，再判断截止时间，避免临界点先熄再亮。 */
     app_ui_screen_tick(now_ms);
     return 0u;
@@ -331,6 +424,12 @@ uint8_t app_ui_screen_is_on(void)
     return s_state != SCREEN_OFF ? 1u : 0u;
 }
 
+/* 页面循环先于按键分发。首帧看屏幕状态，恢复亮度后沿用按键端口的松手等待。 */
+uint8_t app_ui_screen_can_poll_keys(void)
+{
+    return s_state == SCREEN_ACTIVE && !s_manual_guard && !wegui_key_release_pending();
+}
+
 uint8_t app_ui_screen_take_wake(void)
 {
     uint8_t wake = s_wake_pending;
@@ -357,7 +456,7 @@ void app_ui_screen_off_now(void)
 /* 事件只重置一次空闲起点；与按键恢复共用显示状态，不合成按键事件。 */
 static void screen_event_wake(uint32_t now_ms)
 {
-#if APP_PLAYER_EN
+#if APP_PLAYER_EN && APP_UI_EN && APP_POWER_EN && APP_IDLE_LOW_POWER_EN
     s_timer_sleep_due = 0u;
 #endif
     if (s_state != SCREEN_ACTIVE) wegui_wait_key_release();
@@ -452,10 +551,11 @@ void app_ui_screen_notify_alarm(uint32_t now_ms)
 }
 
 #if APP_USB_MSC_EN
-void app_ui_screen_notify_usb_ejected(void)
+void app_ui_screen_notify_usb_ejected(uint8_t resume_failed)
 {
     /* 手动熄屏锁开启时保留提示，等用户解锁后显示。 */
-    s_event_pending |= SCREEN_EVENT_USB_EJECT;
+    s_event_pending &= (uint8_t)~(SCREEN_EVENT_USB_EJECT | SCREEN_EVENT_USB_ERROR);
+    s_event_pending |= resume_failed ? SCREEN_EVENT_USB_ERROR : SCREEN_EVENT_USB_EJECT;
     if (!s_manual_guard) screen_event_wake(os_svc_get_tick_ms());
 }
 #endif
@@ -621,9 +721,11 @@ void app_ui_screen_events_poll(uint32_t now_ms)
     }
 #endif
 #if APP_USB_MSC_EN
-    if (!text && !s_manual_guard && (s_event_pending & SCREEN_EVENT_USB_EJECT)) {
-        text = chinese ? "U盘已弹出" : "USB drive ejected";
-        event = SCREEN_EVENT_USB_EJECT;
+    if (!text && !s_manual_guard && (s_event_pending & (SCREEN_EVENT_USB_EJECT | SCREEN_EVENT_USB_ERROR))) {
+        text = (s_event_pending & SCREEN_EVENT_USB_ERROR) ?
+            (chinese ? "已弹出\nSD卡未恢复\n请重新插卡" : "Ejected\nSD unavailable\nReinsert card") :
+            (chinese ? "U盘已弹出" : "USB drive ejected");
+        event = SCREEN_EVENT_USB_EJECT | SCREEN_EVENT_USB_ERROR;
     }
 #endif
 #if APP_SD0_DEV_EN
@@ -656,7 +758,12 @@ void app_ui_screen_events_poll(uint32_t now_ms)
         text = chinese ? "电量低\n请及时充电" : "Low battery\nPlease charge";
         event = SCREEN_EVENT_LOW;
     }
-    if (!text) return;
+    if (!text) {
+#if WEGUI_FONT_CHINESE_EN == 2
+        screen_font_poll(now_ms);
+#endif
+        return;
+    }
     s_event_text = text;
     s_event_pending &= (uint8_t)~event;
     wegui_push_message_tip(0, s_event_text, SCREEN_EVENT_TIP_MS);

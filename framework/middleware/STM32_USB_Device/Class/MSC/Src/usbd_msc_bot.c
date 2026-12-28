@@ -122,6 +122,15 @@ void MSC_BOT_Init(USBD_HandleTypeDef *pdev)
   (void)USBD_LL_FlushEP(pdev, MSCOutEpAdd);
   (void)USBD_LL_FlushEP(pdev, MSCInEpAdd);
 
+#if defined(USBD_MSC_DEFER_FIRST_CBW) && (USBD_MSC_DEFER_FIRST_CBW == 1U)
+  /* Let SET_CONFIGURATION complete. Bulk OUT NAKs until the application
+     arms it, so a fast host need not retry its first media probe. */
+  if (USBD_MSC_MediaPreparing(0U))
+  {
+    hmsc->bot_state = USBD_BOT_WAIT_MEDIA;
+    return;
+  }
+#endif
   /* Prepare EP to Receive First BOT Cmd */
   (void)USBD_LL_PrepareReceive(pdev, MSCOutEpAdd, (uint8_t *)&hmsc->cbw,
                                USBD_BOT_CBW_LENGTH);

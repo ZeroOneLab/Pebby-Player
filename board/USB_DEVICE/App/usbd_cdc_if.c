@@ -22,7 +22,7 @@ static os_mutex_handle_t s_tx_mutex;
 static void (*volatile s_rx_notify)(void);
 static volatile uint8_t s_initialized;
 static volatile uint8_t s_active;
-static volatile uint8_t s_enabled = 1u;
+static volatile uint8_t s_enabled = APP_USB_CDC_DEFAULT;
 static volatile uint8_t s_tx_inflight;
 static volatile uint8_t s_rx_armed;
 static volatile uint8_t s_control_lines;

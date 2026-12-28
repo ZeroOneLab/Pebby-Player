@@ -24,30 +24,25 @@
 #define USBD_AUDIO_CONFIG_STRING   "USB Audio"
 #endif
 #define USBD_AUDIO_STRING          "USB Audio"
-#if APP_USB_VCP_EN && APP_USB_MSC_EN
-#define USBD_FUNCTION_STRING       "CDC + SD Reader"
-#elif APP_USB_VCP_EN
-#define USBD_FUNCTION_STRING       "CDC ACM"
-#else
-#define USBD_FUNCTION_STRING       "SD Reader"
-#endif
-#ifdef USE_USBD_COMPOSITE
-#define USBD_DEVICE_CLASS          0xefu, 0x02u, 0x01u  /* IAD 复合设备 */
-#elif APP_USB_VCP_EN
-#define USBD_DEVICE_CLASS          0x02u, 0x02u, 0x00u
-#else
-#define USBD_DEVICE_CLASS          0x00u, 0x00u, 0x00u
-#endif
+#define USBD_READER_STRING         "SD Reader"
+#define USBD_CONSOLE_STRING        "CDC ACM"
 
+static const uint8_t s_reader_class[] = { 0x00u, 0x00u, 0x00u };
+#if APP_USB_VCP_EN
+#ifdef USE_USBD_COMPOSITE
+static const uint8_t s_console_class[] = { 0xefu, 0x02u, 0x01u }; /* CDC IAD */
+#else
+static const uint8_t s_console_class[] = { 0x02u, 0x02u, 0x00u };
+#endif
+#endif
 #if APP_USB_AUDIO_EN
-static const uint8_t s_data_class[] = { USBD_DEVICE_CLASS };
 static const uint8_t s_audio_class[] = { USBD_AUDIO_CLASS };
 #endif
 
 static uint8_t s_device_desc[USB_LEN_DEV_DESC] = {
     USB_LEN_DEV_DESC, USB_DESC_TYPE_DEVICE,
     0x00u, 0x02u,                 /* USB 2.0 */
-    USBD_DEVICE_CLASS,
+    0x00u, 0x00u, 0x00u,
     USB_MAX_EP0_SIZE,
     LOBYTE(USBD_VID), HIBYTE(USBD_VID),
     LOBYTE(USBD_PID), HIBYTE(USBD_PID),
@@ -63,18 +58,21 @@ static uint8_t s_string_desc[USBD_MAX_STR_DESC_SIZ];
 
 static uint8_t *device_desc(USBD_SpeedTypeDef speed, uint16_t *len)
 {
+    const uint8_t *device_class = s_reader_class;
+    uint16_t pid = USBD_PID;
     (void)speed;
 #if APP_USB_AUDIO_EN
     if (usb_device_mode() == USB_DEVICE_MODE_AUDIO) {
-        memcpy(&s_device_desc[4], s_audio_class, sizeof(s_audio_class));
-        s_device_desc[10] = LOBYTE(USBD_AUDIO_PID);
-        s_device_desc[11] = HIBYTE(USBD_AUDIO_PID);
-    } else {
-        memcpy(&s_device_desc[4], s_data_class, sizeof(s_data_class));
-        s_device_desc[10] = LOBYTE(USBD_PID);
-        s_device_desc[11] = HIBYTE(USBD_PID);
+        device_class = s_audio_class;
+        pid = USBD_AUDIO_PID;
     }
 #endif
+#if APP_USB_VCP_EN
+    if (usb_device_mode() == USB_DEVICE_MODE_CONSOLE) device_class = s_console_class;
+#endif
+    memcpy(&s_device_desc[4], device_class, sizeof(s_reader_class));
+    s_device_desc[10] = LOBYTE(pid);
+    s_device_desc[11] = HIBYTE(pid);
     *len = sizeof(s_device_desc);
     return s_device_desc;
 }
@@ -101,12 +99,25 @@ static uint8_t *product_desc(USBD_SpeedTypeDef speed, uint16_t *len)
     if (usb_device_mode() == USB_DEVICE_MODE_AUDIO)
         return string_desc(APP_PRODUCT_MODEL " " USBD_AUDIO_STRING, len);
 #endif
-    return string_desc(APP_PRODUCT_MODEL " " USBD_FUNCTION_STRING, len);
+#if APP_USB_VCP_EN
+    if (usb_device_mode() == USB_DEVICE_MODE_CONSOLE)
+        return string_desc(APP_PRODUCT_MODEL " " USBD_CONSOLE_STRING, len);
+#endif
+    return string_desc(APP_PRODUCT_MODEL " " USBD_READER_STRING, len);
 }
 static uint8_t *serial_desc(USBD_SpeedTypeDef speed, uint16_t *len)
 {
     (void)speed;
-    return string_desc(bsp_system_get_chip_id(), len);
+    string_desc(bsp_system_get_chip_id(), len);
+#if APP_USB_VCP_EN && APP_USB_MSC_EN
+    /* 两种数据会话共用开发 PID。串口加后缀，避免主机复用读卡器的设备实例。 */
+    if (usb_device_mode() == USB_DEVICE_MODE_CONSOLE && *len + 4u <= sizeof(s_string_desc)) {
+        memcpy(&s_string_desc[*len], "-\0C", 4u);
+        *len += 4u;
+        s_string_desc[0] = (uint8_t)*len;
+    }
+#endif
+    return s_string_desc;
 }
 static uint8_t *configuration_desc(USBD_SpeedTypeDef speed, uint16_t *len)
 {
@@ -115,7 +126,11 @@ static uint8_t *configuration_desc(USBD_SpeedTypeDef speed, uint16_t *len)
     if (usb_device_mode() == USB_DEVICE_MODE_AUDIO)
         return string_desc(USBD_AUDIO_CONFIG_STRING, len);
 #endif
-    return string_desc(USBD_FUNCTION_STRING, len);
+#if APP_USB_VCP_EN
+    if (usb_device_mode() == USB_DEVICE_MODE_CONSOLE)
+        return string_desc(USBD_CONSOLE_STRING, len);
+#endif
+    return string_desc(USBD_READER_STRING, len);
 }
 static uint8_t *interface_desc(USBD_SpeedTypeDef speed, uint16_t *len)
 {

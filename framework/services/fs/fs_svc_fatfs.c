@@ -960,6 +960,97 @@ int fs_svc_dir_walk(const char *path, fs_dir_visit_fn_t visit, void *user_data)
     return rc;
 }
 
+/* 每个目录只打开一次。解码任务切曲时临时借用目录栈，遍历完立即归还。
+ * 不把整张卡的一次扫描变成长时间的文件锁，也不在重新挂载后使用旧 DIR。 */
+int fs_svc_tree_walk(char *path, uint32_t capacity, uint8_t max_depth, uint32_t generation,
+                     fs_tree_visit_fn_t visit, void *user)
+{
+    DIR *dirs;
+    FILINFO info;
+    fs_vol_t *vol;
+    uint32_t start, len, root;
+    uint16_t opened = 0u;
+    FRESULT fr;
+    int rc = ERR_NOT_READY;
+
+    if (!path || !visit || !generation || !max_depth) return ERR_PARAM;
+    root = len = (uint32_t)strlen(path);
+    if (root != 2u || path[1] != ':' || capacity <= root + 1u) return ERR_PARAM;
+    if (!s_file_mutex) return ERR_NOT_READY;
+    dirs = os_svc_malloc((max_depth + 1u) * sizeof(*dirs));
+    if (!dirs) return ERR_NO_MEM;
+    if (os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER) != ERR_OK) {
+        rc = ERR_BUSY;
+        goto done;
+    }
+    vol = vol_from_path(path);
+    if (!vol || !vol->mounted || vol->generation != generation) goto unlock;
+    rc = fr_to_err(f_opendir(&dirs[0], path));
+    if (rc != ERR_OK) goto unlock;
+    opened = 1u;
+    start = os_svc_get_tick_ms();
+    while (opened) {
+        uint8_t attributes = 0u;
+        uint8_t directory;
+        uint32_t n;
+        if (os_svc_get_tick_ms() - start >= 8u) {
+            os_svc_mutex_unlock(s_file_mutex);
+            os_svc_task_delay(1u);
+            if (os_svc_mutex_lock(s_file_mutex, OS_WAIT_FOREVER) != ERR_OK) {
+                rc = ERR_BUSY;
+                goto done;
+            }
+            vol = vol_from_path(path);
+            if (!vol || !vol->mounted || vol->generation != generation) {
+                rc = ERR_NOT_READY;
+                goto unlock; /* 卷已卸载，旧 DIR 内的文件系统指针已失效 */
+            }
+            start = os_svc_get_tick_ms();
+        }
+        fr = f_readdir(&dirs[opened - 1u], &info);
+        if (fr != FR_OK) { rc = fr_to_err(fr); break; }
+        if (!info.fname[0]) {
+            f_closedir(&dirs[--opened]);
+            if (opened) {
+                (void)fs_svc_path_parent(path);
+                len = (uint32_t)strlen(path);
+            }
+            continue;
+        }
+        directory = (info.fattrib & AM_DIR) != 0u;
+        if (info.fattrib & AM_HID) attributes |= FS_DIR_ATTR_HIDDEN;
+        if (info.fattrib & AM_SYS) attributes |= FS_DIR_ATTR_SYSTEM;
+        n = (uint32_t)strlen(info.fname);
+        if (n + 1u >= capacity - len || (directory && opened > max_depth)) continue;
+        path[len] = '/';
+        memcpy(path + len + 1u, info.fname, n + 1u);
+        rc = visit(path, directory, attributes, user);
+        if (rc < 0) break;
+        if (rc > 0 && directory) {
+            fr = f_opendir(&dirs[opened], path);
+            if (fr == FR_OK) {
+                opened++;
+                len += n + 1u;
+                rc = ERR_OK;
+                continue;
+            }
+            if (fr != FR_NO_PATH && fr != FR_NO_FILE && fr != FR_DENIED) {
+                rc = fr_to_err(fr);
+                break;
+            }
+        }
+        path[len] = '\0';
+        rc = ERR_OK;
+    }
+    while (opened) f_closedir(&dirs[--opened]);
+unlock:
+    os_svc_mutex_unlock(s_file_mutex);
+done:
+    path[root] = '\0';
+    os_svc_free(dirs);
+    return rc;
+}
+
 int fs_svc_dir_count(const char *path)
 {
     fs_vol_t *vol;
@@ -1037,7 +1128,7 @@ int fs_svc_dir_get_index(const char *path, const char *name)
             fr = f_readdir(&dir, &info);
             if (fr != FR_OK || !info.fname[0]) break;
             index++;
-            if (strcmp(info.fname, name) == 0) { found = index; break; }
+            if (fs_svc_path_equal(info.fname, name)) { found = index; break; }
         }
         f_closedir(&dir);
     }

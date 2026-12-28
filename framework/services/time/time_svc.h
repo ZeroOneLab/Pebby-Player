@@ -75,6 +75,9 @@ int time_svc_set_time(uint8_t hours, uint8_t minutes, uint8_t seconds);
  */
 int time_svc_get_date(uint16_t *year, uint8_t *month, uint8_t *day, uint8_t *weekday);
 
+/** 返回指定年月的天数，月份无效时返回 0。 */
+uint8_t time_svc_month_days(uint16_t year, uint8_t month);
+
 /**
  * @brief   设置当前真实日期（星期由日期自动计算）
  * @param   [in] year:    完整年份（2000-2099）
@@ -87,6 +90,32 @@ int time_svc_get_date(uint16_t *year, uint8_t *month, uint8_t *day, uint8_t *wee
  * @retval  ERR_HW       RTC 读取或写入失败
  */
 int time_svc_set_date(uint16_t year, uint8_t month, uint8_t day);
+
+#define TIME_YEAR_MIN     2000u
+#define TIME_YEAR_MAX     2099u
+
+typedef struct {
+    uint16_t year;
+    uint8_t month, day, hour, minute, second;
+    uint8_t weekday;  /**< 按日期计算，周一为 1，周日为 7 */
+} time_calendar_t;
+
+typedef enum {
+    TIME_FIELD_YEAR, TIME_FIELD_MONTH, TIME_FIELD_DAY,
+    TIME_FIELD_HOUR, TIME_FIELD_MINUTE, TIME_FIELD_SECOND,
+    TIME_FIELD_COUNT
+} time_field_t;
+
+#define TIME_FIELD_BIT(field) (1u << (field))
+
+/** 从同一个 RTC 时间戳取得年月日、时分秒和星期。 */
+int time_svc_get_calendar(time_calendar_t *calendar);
+
+/** 在内存中合并编辑值。切到短月时显示该月最后一天，保留原始草稿。 */
+int time_svc_merge_calendar(time_calendar_t *calendar, const time_calendar_t *edit, uint8_t fields);
+
+/** 在同一次加锁期间读改写 RTC，只有 changed 标记的字段采用编辑值。 */
+int time_svc_update_calendar(const time_calendar_t *calendar, uint8_t changed);
 
 /* ================================================================
  *  Unix 时间戳（HTTP 鉴权 / 网络时间同步）

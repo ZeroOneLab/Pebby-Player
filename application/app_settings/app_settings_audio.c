@@ -8,6 +8,7 @@
 
 #if APP_AUDIO_EN
 static const audio_eq_gains_t s_eq_presets[APP_EQ_PRESET_COUNT] = {
+    [APP_EQ_FLAT]        = { .db = {  0, 0,  0 } },
     [APP_EQ_BASS_BOOST]  = { .db = {  4, 0,  0 } },
     [APP_EQ_VOCALS]      = { .db = { -1, 3,  0 } },
     [APP_EQ_SOFT_TREBLE] = { .db = {  0, 0, -2 } },
@@ -19,6 +20,7 @@ typedef struct {
     app_eq_preset_t preset;
 } eq_settings_t;
 
+static const eq_settings_t s_flat = { .preset = APP_EQ_FLAT };
 static eq_settings_t s_eq;
 
 #if APP_STORAGE_PARAM_EN
@@ -81,7 +83,7 @@ static uint8_t read_volume(void)
 /* 新记录同时保存启用的预设和自定义档位，兼容旧记录中单独保存的曲线。 */
 static eq_settings_t read_eq(void)
 {
-    eq_settings_t settings = {0};
+    eq_settings_t settings = s_flat;
     uint32_t packed;
 
     if (nvs_svc_get_u32(s_store, AUDIO_EQ_KEY, &packed, 0u) != ERR_OK) return settings;
@@ -98,10 +100,11 @@ static eq_settings_t read_eq(void)
     if (packed >> used_bits) return settings;
     for (unsigned i = 0u; i < AUDIO_EQ_BANDS; i++) {
         const int gain = (int)(packed & mask) + min_db;
-        if (gain > max_db) return (eq_settings_t){0};
+        if (gain > max_db) return s_flat;
         settings.custom.db[i] = (int8_t)gain;
         packed >>= bits;
     }
+    settings.preset = APP_EQ_CUSTOM;
     if (packed >= APP_EQ_BASS_BOOST && packed < APP_EQ_PRESET_COUNT) {
         if (has_custom) {
             settings.preset = (app_eq_preset_t)packed;
@@ -119,7 +122,7 @@ int app_settings_audio_init(void)
     uint8_t volume = APP_AUDIO_VOLUME_DEFAULT;
     audio_volume_mode_t volume_mode = AUDIO_VOLUME_MODE_DEFAULT;
     audio_dev_output_effects_t effects = {0};
-    s_eq = (eq_settings_t){0};
+    s_eq = s_flat;
 
 #if APP_STORAGE_PARAM_EN
     s_store = nvs_svc_store_open(APP_STORAGE_PARAM_STORE_NAME, APP_STORAGE_PARAM_PARTITION);
@@ -267,7 +270,7 @@ int app_settings_audio_reset(void)
     if (rc == ERR_OK)
         rc = audio_svc_set_volume_config(APP_AUDIO_VOLUME_DEFAULT, AUDIO_VOLUME_MODE_DEFAULT);
     if (rc != ERR_OK) return rc;
-    s_eq = (eq_settings_t){0};
+    s_eq = s_flat;
     return app_settings_audio_apply_eq();
 }
 #endif /* APP_AUDIO_EN */

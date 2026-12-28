@@ -12,6 +12,14 @@
 #endif
 
 #if APP_USB_EN
+#if APP_USB_MSC_EN || APP_USB_AUDIO_EN
+typedef enum { APP_USB_READER, APP_USB_SOUND } app_usb_target_t;
+
+/** 只读检查，不启动 USB、不接管介质、不停止播放。ERR_NO_DEVICE 表示缺少外供，
+ *  ERR_NODEV 表示无 SD 卡，ERR_AGAIN 表示电源或主机状态待确认。 */
+int app_usb_check_enable(app_usb_target_t target);
+#endif
+
 /** @brief 加载 USB 设置、创建生命周期锁并处理冷启动请求。 */
 void app_usb_init(void);
 
@@ -82,10 +90,10 @@ uint8_t app_usb_is_active(void);
 /**
  * @brief   UI 任务周期处理读卡器枚举和主机弹出；无 UI 构建由主任务处理
  * @param   无
- * @retval  1 本次轮询因主机弹出而关闭读卡器；0 无弹出处理
+ * @retval  1 主机已弹出并交还本地卷；0 未弹出；负值表示已弹出但本地卷恢复失败
  * @note    无请求或未枚举时立即返回；交接时沿用卷卸载的清理等待。
  *          不在 ISR 中执行；未编译 USB/MSC 时不做操作。
  */
-uint8_t app_usb_reader_poll(void);
+int app_usb_reader_poll(void);
 
 #endif

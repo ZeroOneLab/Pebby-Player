@@ -14,6 +14,8 @@
 #define LOG_TAG "app_ui_player"
 #include "log_svc.h"
 #include "app_config.h"
+#include "app_media.h"
+#include "app_usb.h"
 #include "app_main.h"
 #include "app_player.h"
 #include "app_settings_player.h"
@@ -21,6 +23,7 @@
 #include "app_lyric.h"
 #include "app_power.h"
 #include "app_ui.h"
+#include "app_ui_workspace.h"
 #include "app_ui_menu.h"
 #include "app_ui_screen.h"
 #include "app_ui_system.h"
@@ -44,6 +47,10 @@
 
 #if APP_UI_EN && APP_PLAYER_EN
 
+#if FB_PATH_LEN != APP_MUSIC_PATH_BYTES
+#error "File browser and player must use the same full path capacity"
+#endif
+
 #if APP_SHELL_EN
 typedef enum {
     PLAYER_SHELL_NONE,
@@ -57,7 +64,7 @@ typedef enum {
 static uint8_t s_shell_audio_ready;
 static player_shell_action_t s_shell_audio_action;
 static union {
-    char path[FB_PATH_LEN];
+    char path[APP_MUSIC_PATH_BYTES];
     uint32_t value;
 } s_shell_audio_arg;
 
@@ -370,9 +377,11 @@ static app_power_status_t s_power;
 static int s_power_result = ERR_NOT_READY;
 #endif
 static app_player_snapshot_t s_view; /**< 当前帧状态副本 */
-static char s_title[APP_PLAYER_NAME_LEN]; /**< 歌名或文件名，末尾含格式 */
-static char s_heading[APP_PLAYER_NAME_LEN + 64u + 3u]; /**< 同行歌名、歌手及格式 */
-static char s_artist[64];
+static char s_view_path[APP_MUSIC_PATH_BYTES]; /**< 播放页和浏览页互斥，换曲或切换页面时重新取路径 */
+static uint32_t s_marker_track;
+static uint32_t s_marker_tick;
+#define s_heading (g_app_ui_workspace.music.heading)
+#define s_artist  (g_app_ui_workspace.music.artist)
 
 typedef enum {
     PLAYER_LYRIC_SYNCED,
@@ -397,7 +406,11 @@ static uint32_t s_title_scroll_start;  /**< 标题滚动计时基准，使用 UI
 static uint32_t s_artist_scroll_start; /**< 歌手滚动起点，使用 UI tick */
 static uint8_t s_title_first_scroll;   /**< 当前曲目尚未完成首轮往返 */
 static uint8_t s_browser_started;   /**< 浏览器已初始化 */
-static uint8_t s_browser_blocked;   /**< 进入时读卡器占用，保留空页供手动返回 */
+static uint32_t s_browser_generation;
+/* 信息页、定位和移出确认互斥。存储任务在提交时复制完整路径。 */
+#define s_browser_action_path (g_app_ui_workspace.music.action_path)
+static uint32_t s_remove_generation;
+static uint8_t s_remove_missing, s_remove_confirm;
 static uint8_t s_resume_browser;    /**< 恢复挂起的目录 */
 static uint8_t s_reveal_track;      /**< 浏览器就绪后定位选中的曲目 */
 static uint8_t s_open_player;       /**< 浏览回调已接受播放 */
@@ -419,11 +432,13 @@ enum { PLAYER_BROWSER_FILES, PLAYER_BROWSER_FAVORITES, PLAYER_BROWSER_CATALOG,
        PLAYER_BROWSER_TRACKS, PLAYER_BROWSER_ADD, PLAYER_BROWSER_REMOVE };
 enum { PLAYER_PLAYLIST_STAY, PLAYER_PLAYLIST_OPEN, PLAYER_PLAYLIST_PICK,
        PLAYER_PLAYLIST_OPEN_REMOVE, PLAYER_PLAYLIST_CONFIRM_REMOVE, PLAYER_PLAYLIST_CONFIRM_DELETE };
-enum {
-    PLAYER_PLAYLIST_ADD_ROW = 1,
-    PLAYER_PLAYLIST_REMOVE_ROW,
-    PLAYER_PLAYLIST_ACTION_ROWS = PLAYER_PLAYLIST_REMOVE_ROW
-};
+/* 第 1 行添加，之后 N 行是曲目，最后两行分别移出和删除。 */
+enum { PLAYER_PLAYLIST_ADD_ROW = 1u, PLAYER_PLAYLIST_ACTION_ROWS = 3u };
+
+static uint16_t player_remove_row(void)
+{
+    return (uint16_t)(s_playlist_track_count + 2u);
+}
 
 static const wegui_string_t s_playlist_names[APP_PLAYLIST_MAX] = {
     {.str_zh_CN = "歌单 01", .str_en_US = "Playlist 01"},
@@ -437,9 +452,18 @@ static const wegui_string_t s_playlist_names[APP_PLAYLIST_MAX] = {
 };
 static uint8_t s_favorite_selected;
 static uint32_t s_favorite_track_id;
+static uint32_t s_favorite_request_id;  /* 异步完成时，不能把上一首的反馈显示在当前曲目上。 */
 #if APP_STORAGE_PARAM_EN
 static uint8_t s_play_volume_dirty;
+static uint32_t s_volume_changed_ms;
 #endif
+static uint32_t s_feedback_ms;
+static const char *s_feedback;
+static uint8_t s_actions_learned;
+static uint8_t s_source_changed;
+static uint8_t s_hint_shown;
+static uint8_t s_info_page;
+static uint32_t s_info_started_ms;
 static uint8_t s_favorite_refresh;
 static uint16_t s_favorite_cursor = 1u;
 static uint32_t s_center_click_ms;
@@ -450,7 +474,7 @@ static uint8_t s_center_second;
 static uint8_t s_play_actions_open;
 static uint8_t s_play_action;
 
-enum { PLAYER_ACTION_CONTINUE, PLAYER_ACTION_BACK, PLAYER_ACTION_SCREEN_OFF };
+enum { PLAYER_ACTION_CANCEL, PLAYER_ACTION_BACK, PLAYER_ACTION_SCREEN_OFF };
 
 #define PLAYER_UI_DOUBLE_CLICK_MS 300u
 
@@ -483,13 +507,24 @@ static char *player_playlist_error(int rc)
     }
 }
 
+/* 顺序与播放显示的前四个方框一致，同行开关独立保存。 */
+static const uint8_t s_display_modes[] = {
+    APP_PLAYER_DISPLAY_LYRIC, APP_PLAYER_DISPLAY_SPECTRUM, APP_PLAYER_DISPLAY_CONTENT, 0u
+};
+#define PLAYER_DISPLAY_COUNT (sizeof(s_display_modes) / sizeof(s_display_modes[0]))
+
 uint8_t g_app_player_mode_selected[APP_PLAYER_MODE_COUNT];
 uint8_t g_app_player_scope_selected[APP_PLAYER_SCOPE_COUNT];
+uint8_t g_app_player_display_selected[PLAYER_DISPLAY_COUNT];
 uint8_t g_app_player_inline_selected;
-uint8_t g_app_player_lyric_selected;
-uint8_t g_app_player_spectrum_selected;
+char g_app_player_inline_label[20];
+static const char *s_scope_note;
+static const char *player_scope_text(void);
+char g_app_player_random_label[18];
 int16_t g_app_player_lyric_offset;
 int16_t g_app_player_timer_minutes;
+char g_app_player_timer_text[12];
+static uint32_t s_timer_summary_tick;
 uint8_t g_app_player_finish_track;
 static int16_t s_timer_edit_initial; /**< 打开滑条时的剩余时间 */
 static uint8_t s_timer_edit_changed; /**< 用户实际操作过滑条 */
@@ -520,27 +555,92 @@ static void player_scope_controls(app_player_scope_t scope)
 
 static void player_display_controls(uint8_t flags)
 {
-    g_app_player_inline_selected = (flags & APP_PLAYER_DISPLAY_INLINE) != 0u;
-    g_app_player_lyric_selected = (flags & APP_PLAYER_DISPLAY_LYRIC) != 0u;
-    g_app_player_spectrum_selected = (flags & APP_PLAYER_DISPLAY_SPECTRUM) != 0u;
+    const uint8_t content = flags & APP_PLAYER_DISPLAY_CONTENT;
+
+    for (unsigned i = 0u; i < PLAYER_DISPLAY_COUNT; i++)
+        g_app_player_display_selected[i] = s_display_modes[i] == content;
+    /* 双显时只强制实际布局，用户原来的偏好仍在 flags 中。 */
+    strcpy(g_app_player_inline_label, content == APP_PLAYER_DISPLAY_CONTENT ?
+        (wegui.setting.language == zh_CN ? "同行 自动" : "Layout: Auto") :
+        (wegui.setting.language == zh_CN ? "歌名歌手同行" : "Title/Artist"));
+    g_app_player_inline_selected = content == APP_PLAYER_DISPLAY_CONTENT ||
+                                   (flags & APP_PLAYER_DISPLAY_INLINE) != 0u;
+}
+
+/* 从音乐入口重新进入时恢复普通返回路径。子页之间切换不改变来源。 */
+void app_player_ui_music_begin(void)
+{
+    m_music_settings.fatherMenu = &m_music;
+    m_music_settings.titel = (wegui_string_t){ .str_zh_CN = "播放设置", .str_en_US = "Playback" };
+    m_music_settings.menuPar.mList_Par.back_fun = NULL;
+}
+
+static uint8_t player_list_playback(void)
+{
+    return app_player_is_busy() && app_player_get_snapshot(&s_view) == ERR_OK &&
+           (s_view.favorites || s_view.playlist_id);
+}
+
+void app_player_ui_draw_scope_hint(void)
+{
+    if (s_scope_note && app_player_is_busy())
+        app_ui_info_row(3u, wegui.setting.language == zh_CN ? "本次" : "Now", s_scope_note, 0u);
+    else if (g_app_player_mode_selected[APP_PLAYER_MODE_SINGLE_LOOP])
+        app_ui_draw_centered_text(52, wegui.setting.language == zh_CN ? "手动切歌按此范围" : "Applies to skips");
+}
+
+/* 上级只展示真实计时器的摘要，不读取滑条正在编辑的临时值。 */
+static void player_timer_summary(void)
+{
+    app_player_timer_t timer;
+    uint8_t zh = wegui.setting.language == zh_CN;
+    s_timer_summary_tick = os_svc_get_tick_ms();
+    if (app_player_get_stop_timer(&timer) != ERR_OK) {
+        g_app_player_timer_text[0] = '\0';
+    } else if (timer.expired) {
+        strcpy(g_app_player_timer_text, timer.finish_track ? (zh ? "本曲后" : "End") : (zh ? "已到时" : "Due"));
+    } else if (timer.minutes) {
+        snprintf(g_app_player_timer_text, sizeof(g_app_player_timer_text),
+                 zh ? "%u分" : "%um", (unsigned)timer.minutes);
+    } else {
+        strcpy(g_app_player_timer_text, zh ? "关" : "Off");
+    }
+}
+
+void app_player_ui_settings_loop(void)
+{
+    if (os_svc_get_tick_ms() - s_timer_summary_tick >= 1000u) player_timer_summary();
 }
 
 void app_player_ui_settings_begin(void)
 {
     app_player_mode_t mode = (app_player_mode_t)APP_PLAYER_MODE_DEFAULT;
     app_player_scope_t scope = (app_player_scope_t)APP_PLAYER_SCOPE_DEFAULT;
-    uint8_t display = APP_PLAYER_DISPLAY_LYRIC;
+    uint8_t display = APP_PLAYER_DISPLAY_DEFAULT;
     int rc;
 
+    if (wegui.menu == &m_music_settings) player_timer_summary();
     rc = app_player_get_mode(&mode);
     player_mode_controls(mode);
     player_settings_error("read play mode", rc);
     rc = app_player_get_scope(&scope);
     player_scope_controls(scope);
     player_settings_error("read play scope", rc);
+    if (wegui.menu == &m_music_scope)
+        s_scope_note = player_list_playback() ? player_scope_text() : NULL;
+    if (wegui.menu == &m_music_mode) {
+        const uint8_t chinese = wegui.setting.language == zh_CN;
+        strcpy(g_app_player_random_label, player_list_playback() ?
+               (chinese ? "列表随机" : "List shuffle") : (chinese ? "随机播放" : "Shuffle"));
+    }
     rc = app_player_get_display_flags(&display);
     player_display_controls(display);
     player_settings_error("read display mode", rc);
+    if (wegui.menu == &m_music_display) {
+        for (uint8_t i = 0u; i < PLAYER_DISPLAY_COUNT; i++) {
+            if (g_app_player_display_selected[i]) wegui_mlist_set_cursor_id(i + 1u);
+        }
+    }
     rc = app_player_get_lyric_offset(&g_app_player_lyric_offset);
     player_settings_error("read lyric offset", rc);
 }
@@ -594,19 +694,11 @@ void app_player_ui_mode_change(void)
     player_mode_controls(rc == ERR_OK ? target : mode);
     player_settings_error("set play mode", rc);
     if (rc == ERR_OK && target != mode) {
-        app_player_scope_t scope;
-
-        if (target == APP_PLAYER_MODE_RANDOM &&
-            app_player_get_scope(&scope) == ERR_OK &&
-            scope == APP_PLAYER_SCOPE_RECURSIVE)
-            wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
-                                   "随机仅当前文件夹" : "Random mode:\ncurrent folder only",
-                                   PLAYER_UI_TIP_MS);
         app_player_ui_settings_save();
     }
 }
 
-/* 保留所选范围；随机仅在当前文件夹内选歌。 */
+/* 播放范围对所有文件夹模式有效，收藏和歌单仍限定在所选列表。 */
 void app_player_ui_scope_change(void)
 {
     app_player_scope_t scope = (app_player_scope_t)APP_PLAYER_SCOPE_DEFAULT;
@@ -630,53 +722,52 @@ void app_player_ui_scope_change(void)
     player_scope_controls(rc == ERR_OK ? target : scope);
     player_settings_error("set play scope", rc);
     if (rc == ERR_OK && target != scope) {
-        app_player_mode_t mode;
-
-        if (target == APP_PLAYER_SCOPE_RECURSIVE &&
-            app_player_get_mode(&mode) == ERR_OK &&
-            mode == APP_PLAYER_MODE_RANDOM)
+        if (player_list_playback())
             wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
-                                   "随机仅当前文件夹" : "Random mode:\ncurrent folder only",
-                                   PLAYER_UI_TIP_MS);
+                "当前仅播放列表\n文件夹偏好已改" : "List playback only\nFolder pref changed", PLAYER_UI_TIP_MS);
         app_player_ui_settings_save();
     }
 }
 
+static void player_apply_display(uint8_t previous, uint8_t target)
+{
+    int rc = app_player_set_display_flags(target);
+    player_display_controls(rc == ERR_OK ? target : previous);
+    player_settings_error("set display flags", rc);
+    if (rc == ERR_OK && target != previous) app_player_ui_settings_save();
+}
+
 void app_player_ui_display_change(void)
 {
-    uint8_t previous = APP_PLAYER_DISPLAY_LYRIC;
-    uint8_t target;
-    uint8_t reduced = 0u;
+    const unsigned row = wegui_mlist_get_cursor_id();
+    uint8_t previous = APP_PLAYER_DISPLAY_DEFAULT;
     int rc = app_player_get_display_flags(&previous);
 
-    if (rc != ERR_OK) {
+    if (rc != ERR_OK || row == 0u || row > PLAYER_DISPLAY_COUNT) {
         player_display_controls(previous);
         player_settings_error("read display flags", rc);
         return;
     }
-    target = (g_app_player_inline_selected ? APP_PLAYER_DISPLAY_INLINE : 0u) |
-             (g_app_player_lyric_selected ? APP_PLAYER_DISPLAY_LYRIC : 0u) |
-             (g_app_player_spectrum_selected ? APP_PLAYER_DISPLAY_SPECTRUM : 0u);
-    if (!(target & APP_PLAYER_DISPLAY_INLINE) &&
-        (target & APP_PLAYER_DISPLAY_LYRIC) && (target & APP_PLAYER_DISPLAY_SPECTRUM)) {
-        if (previous & APP_PLAYER_DISPLAY_INLINE) {
-            target &= (uint8_t)~APP_PLAYER_DISPLAY_SPECTRUM;
-            reduced = 1u;
-        } else if (!(previous & APP_PLAYER_DISPLAY_SPECTRUM)) {
-            target &= (uint8_t)~APP_PLAYER_DISPLAY_LYRIC;
-        } else {
-            target &= (uint8_t)~APP_PLAYER_DISPLAY_SPECTRUM;
-        }
+    player_apply_display(previous, (previous & APP_PLAYER_DISPLAY_INLINE) | s_display_modes[row - 1u]);
+}
+
+void app_player_ui_inline_change(void)
+{
+    uint8_t flags;
+    int rc = app_player_get_display_flags(&flags);
+
+    if (rc != ERR_OK) {
+        g_app_player_inline_selected = !g_app_player_inline_selected;
+        player_settings_error("read display flags", rc);
+        return;
     }
-    rc = app_player_set_display_flags(target);
-    player_display_controls(rc == ERR_OK ? target : previous);
-    player_settings_error("set display flags", rc);
-    if (rc == ERR_OK && target != previous) {
-        if (reduced)
-            wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
-                                   "已关闭频谱" : "Spectrum disabled", PLAYER_UI_TIP_MS);
-        app_player_ui_settings_save();
+    if ((flags & APP_PLAYER_DISPLAY_CONTENT) == APP_PLAYER_DISPLAY_CONTENT) {
+        g_app_player_inline_selected = 1u;
+        wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
+                               "歌词+频谱\n自动同行" : "Lyrics + bars\nAuto title layout", PLAYER_UI_TIP_MS);
+        return;
     }
+    player_apply_display(flags, flags ^ APP_PLAYER_DISPLAY_INLINE);
 }
 
 void app_player_ui_lyric_offset_change(void)
@@ -748,11 +839,12 @@ void app_player_ui_results_update(void)
         if (result != ERR_OK) {
             LOG_W("favorite update failed: %d", result);
             wegui_push_message_tip(0, player_favorite_error(result), PLAYER_UI_TIP_MS);
-        } else {
-            wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
-                (pending ? "已收藏" : "取消收藏") :
-                (pending ? "Added to favorites" : "Favorite removed"), PLAYER_UI_TIP_MS);
+        } else if (wegui.menu == &m_music_play && s_view.track_id == s_favorite_request_id) {
+            s_feedback = pending ? (wegui.setting.language == zh_CN ? "已收藏" : "Added") :
+                                   (wegui.setting.language == zh_CN ? "已移出" : "Removed");
+            s_feedback_ms = os_svc_get_tick_ms();
         }
+        s_favorite_request_id = 0u;
     }
     if (app_playlist_result(&id, &action, &result) == ERR_OK) {
         uint8_t chinese = wegui.setting.language == zh_CN;
@@ -763,14 +855,23 @@ void app_player_ui_results_update(void)
             refresh = wegui.menu == &m_music_playlists;
         else if (action == APP_PLAYLIST_ADD || action == APP_PLAYLIST_REMOVE) {
             s_playlist_track_write_pending = 0u;
-            refresh = s_playlist_id == id && (wegui.menu == &m_music_playlist_tracks ||
-                                              wegui.menu == &m_music_playlist_remove);
+            if (id == APP_PLAYLIST_FAVORITES) {
+                s_favorite_track_id = 0u;
+                s_favorite_refresh = 1u;
+                tip = player_favorite_error(result);
+            } else {
+                refresh = s_playlist_id == id && (wegui.menu == &m_music_playlist_tracks ||
+                                                   wegui.menu == &m_music_playlist_remove);
+            }
         }
         if (result == ERR_OK) {
             switch (action) {
             case APP_PLAYLIST_CREATE: tip = chinese ? "歌单已建立" : "Playlist created"; break;
             case APP_PLAYLIST_DELETE: tip = chinese ? "歌单已删除" : "Playlist deleted"; break;
-            case APP_PLAYLIST_REMOVE: tip = chinese ? "已移出歌单" : "Track removed"; break;
+            case APP_PLAYLIST_REMOVE:
+                tip = id == APP_PLAYLIST_FAVORITES ? (chinese ? "已移出收藏" : "Favorite removed") :
+                                                     (chinese ? "已移出歌单" : "Track removed");
+                break;
             default: tip = chinese ? "已加入歌单" : "Track added"; break;
             }
         } else if (result == ERR_FULL && action == APP_PLAYLIST_CREATE)
@@ -780,12 +881,19 @@ void app_player_ui_results_update(void)
             if (fb_is_active()) {
                 if (wegui.menu == &m_music_playlists) s_catalog_cursor = fb_get_index();
                 else if (wegui.menu == &m_music_playlist_remove) s_playlist_remove_cursor = fb_get_index();
-                else s_playlist_cursor = fb_get_index();
+                else {
+                    s_playlist_cursor = fb_get_index();
+                    /* 从曲目行长按移出最后一首时，避免落到管理操作行。 */
+                    if (action == APP_PLAYLIST_REMOVE && result == ERR_OK &&
+                        s_playlist_cursor == s_playlist_track_count + PLAYER_PLAYLIST_ADD_ROW &&
+                        s_playlist_cursor > PLAYER_PLAYLIST_ADD_ROW)
+                        s_playlist_cursor--;
+                }
             }
             s_browser_started = 0u;
             app_player_ui_browser_loop();
         }
-        wegui_push_message_tip(0, tip, action == APP_PLAYLIST_ADD && result == ERR_OK ?
+        wegui_push_message_tip(0, tip, (action == APP_PLAYLIST_ADD || action == APP_PLAYLIST_REMOVE) && result == ERR_OK ?
                                500u : PLAYER_UI_TIP_MS);
     }
     player_poll_stop_notice();
@@ -802,9 +910,11 @@ void app_player_ui_timer_begin(void)
     g_app_player_timer_minutes = (int16_t)timer.minutes;
     g_app_player_finish_track = timer.finish_track;
     m_music_timer_remaining.discribe.str_zh_CN = timer.expired ?
-        (timer.finish_track ? "1.播完本曲" : "1.已到时") : "1.剩余分钟";
+        (timer.finish_track ? "播完本曲" : "已到时") :
+        timer.running ? "剩余分钟" : (timer.minutes ? "开播后(分)" : "定时(分)");
     m_music_timer_remaining.discribe.str_en_US = timer.expired ?
-        (timer.finish_track ? "1.Finishing" : "1.Timer Expired") : "1.Minutes Left";
+        (timer.finish_track ? "Finishing" : "Timer Expired") :
+        timer.running ? "Minutes Left" : (timer.minutes ? "On Play (min)" : "Timer (min)");
     player_settings_error("read stop timer", rc);
 }
 
@@ -821,6 +931,7 @@ void app_player_ui_timer_edit_begin(void)
     s_timer_edit_changed = 0u;
     wegui.tip.show_Value = g_app_player_timer_minutes;
     wegui.tip.change_way = VALUE_DONE_AND_UPDATE;
+    wegui.tip.cancel_on_down = 1u;
 }
 
 void app_player_ui_timer_edit_change(void)
@@ -979,9 +1090,28 @@ static void player_file_selected(const char *path)
     uint32_t size;
     app_player_failure_t failure;
     uint32_t previous_failure = app_player_get_failure(&failure) == ERR_OK ? failure.sequence : 0u;
-    int rc = favorites || playlist ? fs_svc_stat(path, &size) : ERR_OK;
+    uint32_t generation;
+    int rc = fs_svc_get_generation(APP_SD0_DRIVE, &generation);
+    if (rc == ERR_OK && generation != s_browser_generation) rc = ERR_NOT_READY;
+    if (rc == ERR_OK && (favorites || playlist)) {
+        if (s_playlist_track_write_pending) rc = ERR_BUSY;
+        else rc = fs_svc_stat(path, &size);
+        /* 只有确实找不到文件或目录才给出清理入口。I/O 错误或换卡不能当成失效。 */
+        if (rc == ERR_NOT_FOUND || rc == ERR_FS_NOENT) {
+            strcpy(s_browser_action_path, path);
+            s_remove_missing = 1u;
+            s_playlist_navigation = PLAYER_PLAYLIST_CONFIRM_REMOVE;
+            return;
+        }
+    }
 
+    s_source_changed = 0u;
     if (rc == ERR_OK) {
+        if (app_player_is_busy() && app_player_get_snapshot(&s_view) == ERR_OK &&
+            (s_view.favorites != favorites || s_view.playlist_id != (playlist ? s_playlist_id : 0u)) &&
+            app_player_copy_track_path(s_browser_action_path, sizeof(s_browser_action_path),
+                                       s_view.track_id) == ERR_OK)
+            s_source_changed = app_playlist_same_path(path, s_browser_action_path);
         if (playlist) rc = app_player_play_playlist(path, s_playlist_id, s_playlist_generation);
         else rc = favorites ? app_player_play_favorite(path) : app_player_play(path);
     }
@@ -995,6 +1125,19 @@ static void player_file_selected(const char *path)
     if (favorites) s_favorite_cursor = fb_get_index();
     m_music_play.fatherMenu = wegui.menu;
     s_open_player = 1u;
+}
+
+void app_player_ui_music_back(void)
+{
+    /* 从首页直接进入音乐时没有上层主菜单。 */
+    if (!wegui.menuHistoryRing.Lenght) {
+        wegui_enter_menu(&m_clock_show);
+    } else {
+        (void)Pop_menu_historyPar();
+        wegui_enter_menu(&m_main);
+        wegui_mlist_set_cursor_id(1u);
+    }
+    wegui_wait_key_release();
 }
 
 void app_player_ui_now_playing(void)
@@ -1018,9 +1161,9 @@ void app_player_ui_now_playing(void)
         wegui_push_message_tip(0, text, PLAYER_UI_TIP_MS);
         return;
     }
-    /* 串口可从任意页面打开播放页，返回路径从音乐菜单重新开始。 */
+    /* 时钟快捷入口回首页，其他非音乐入口清空旧历史后回音乐菜单。 */
     if (wegui.menu != &m_music) wegui.menuHistoryRing.Lenght = 0u;
-    m_music_play.fatherMenu = &m_music;
+    m_music_play.fatherMenu = wegui.menu == &m_clock_show ? &m_clock_show : &m_music;
     wegui_enter_menu(&m_music_play);
 }
 
@@ -1114,8 +1257,6 @@ void app_player_ui_stop(void)
     app_player_ui_stop_then(APP_PLAYER_UI_STOP_ONLY);
 }
 
-/* 曲目定位与歌单移出确认互斥，共用路径缓冲区。提交移出时存储模块会复制路径。 */
-static char s_browser_action_path[FB_PATH_LEN];
 static uint32_t s_playlist_remove_scroll_start;
 
 static uint8_t player_browser_kind(void)
@@ -1170,6 +1311,8 @@ static int player_playlist_write_track(app_playlist_action_t action, const char 
 
 static void player_playlist_open_remove_confirm(void)
 {
+    s_remove_generation = s_browser_generation;
+    s_remove_confirm = 0u;
     m_music_playlist_remove_confirm.fatherMenu = wegui.menu;
     player_enter_menu(&m_music_playlist_remove_confirm);
     wegui_wait_key_release();
@@ -1276,7 +1419,7 @@ static int player_playlist_remove_count(uint16_t *count)
     return rc;
 }
 
-/* 添加和移出入口在曲目之前，删除整个歌单在末尾。 */
+/* 空歌单也保留三个管理入口。 */
 static int player_playlist_track_count(uint16_t *count)
 {
     int rc = app_playlist_count(s_playlist_id, count);
@@ -1286,7 +1429,7 @@ static int player_playlist_track_count(uint16_t *count)
         *count = 0u;  /* 仍提供删除入口，允许重新建立。 */
     } else if (rc != ERR_OK) return rc;
     s_playlist_track_count = *count;
-    *count += PLAYER_PLAYLIST_ACTION_ROWS + 1u;
+    *count += PLAYER_PLAYLIST_ACTION_ROWS;
     return ERR_OK;
 }
 
@@ -1295,10 +1438,10 @@ static int player_playlist_track_path(uint16_t index, char *path, uint32_t size)
     uint8_t chinese = wegui.setting.language == zh_CN;
     const char *label;
     if (index == PLAYER_PLAYLIST_ADD_ROW) label = chinese ? "添加歌曲" : "Add Tracks";
-    else if (index == PLAYER_PLAYLIST_REMOVE_ROW) label = chinese ? "移出歌曲" : "Remove Tracks";
-    else if (index == s_playlist_track_count + PLAYER_PLAYLIST_ACTION_ROWS + 1u)
+    else if (index == player_remove_row()) label = chinese ? "移出歌曲" : "Remove Tracks";
+    else if (index == s_playlist_track_count + PLAYER_PLAYLIST_ACTION_ROWS)
         label = chinese ? "删除歌单" : "Delete Playlist";
-    else return player_playlist_song_path((uint16_t)(index - PLAYER_PLAYLIST_ACTION_ROWS), path, size);
+    else return player_playlist_song_path((uint16_t)(index - PLAYER_PLAYLIST_ADD_ROW), path, size);
     if (strlen(label) >= size) return ERR_RANGE;
     strcpy(path, label);
     return ERR_OK;
@@ -1309,8 +1452,8 @@ static void player_playlist_track_selected(const char *path)
     uint16_t index = fb_get_index();
 
     if (index == PLAYER_PLAYLIST_ADD_ROW) s_playlist_navigation = PLAYER_PLAYLIST_PICK;
-    else if (index == PLAYER_PLAYLIST_REMOVE_ROW) s_playlist_navigation = PLAYER_PLAYLIST_OPEN_REMOVE;
-    else if (index == s_playlist_track_count + PLAYER_PLAYLIST_ACTION_ROWS + 1u)
+    else if (index == player_remove_row()) s_playlist_navigation = PLAYER_PLAYLIST_OPEN_REMOVE;
+    else if (index == s_playlist_track_count + PLAYER_PLAYLIST_ACTION_ROWS)
         s_playlist_navigation = PLAYER_PLAYLIST_CONFIRM_DELETE;
     else if (s_playlist_track_write_pending) player_playlist_tip(ERR_BUSY);
     else player_file_selected(path);
@@ -1378,24 +1521,46 @@ void app_player_ui_browser_begin(void)
     s_browser_playlist = s_playlist_id;
     s_browser_started = 0u;
     s_open_player = 0u;
-    s_browser_blocked = 0u;
+    if (!s_resume_browser) s_browser_generation = 0u;
     s_playlist_navigation = PLAYER_PLAYLIST_STAY;
+    s_remove_missing = 0u;
     if (kind == PLAYER_BROWSER_CATALOG) s_playlist_generation = 0u;
     else if (kind == PLAYER_BROWSER_TRACKS && s_playlist_id && s_playlist_id <= APP_PLAYLIST_MAX)
         m_music_playlist_tracks.titel = s_playlist_names[s_playlist_id - 1u];
-#if APP_USB_MSC_EN
-    if (g_app_storage_usb_on) {
-        s_browser_blocked = 1u;
-        s_resume_browser = 0u;
-        s_reveal_track = 0u;
-        fb_set_path(APP_SD0_DRIVE);
-        fb_set_callback(NULL);
-        fb_begin();
-        s_browser_started = 1u;
-        wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
-                               "请从电脑\n安全弹出SD卡" : "Safely eject SD\non the computer", PLAYER_UI_TIP_MS);
-    }
-#endif
+}
+
+/* 当前曲目标记与播放按钮的操作图标独立。暂停不清除，也不触发列表重载。
+ * 在遍历前读取播放器快照，避免文件系统持锁时再访问播放器。 */
+void app_player_ui_sync_marker(uint8_t entering)
+{
+    uint32_t now = os_svc_get_tick_ms();
+    uint32_t track = 0u;
+    if (!entering && now - s_marker_tick < 150u) return;
+    s_marker_tick = now;
+    if (app_player_is_busy() && app_player_get_snapshot(&s_view) == ERR_OK &&
+        (s_view.state == APP_PLAYER_PLAYING || s_view.state == APP_PLAYER_PAUSED))
+        track = s_view.track_id;
+    if (!entering && s_marker_track == track) return;
+
+    if (track && app_player_copy_track_path(s_view_path, sizeof(s_view_path), track) != ERR_OK)
+        track = 0u;
+    s_marker_track = track;
+    if (!entering) fb_refresh_markers();
+}
+
+const uint8_t *app_player_ui_track_icon(const char *dir, const char *name)
+{
+    static const uint8_t current[14] = {0xFF, 0xFE, 0x7C, 0x7C, 0x38, 0x10, 0x00, 0x01};
+    if (!s_marker_track) return NULL;
+    if (!dir) return fs_svc_path_equal(name, s_view_path) ? current : NULL;
+
+    /* 只在 UI 任务中临时分隔已有副本，避免在栈上再拼一条 256 字节路径。 */
+    char *slash = strrchr(s_view_path, '/');
+    if (!slash || !fs_svc_path_equal(name, slash + 1)) return NULL;
+    *slash = '\0';
+    uint8_t match = fs_svc_path_equal(dir, s_view_path);
+    *slash = '/';
+    return match ? current : NULL;
 }
 
 /* 统一处理进入、恢复及介质离线 */
@@ -1406,28 +1571,41 @@ void app_player_ui_browser_loop(void)
     uint32_t generation;
     uint8_t navigation;
     int rc;
-    if (s_browser_blocked) return;
-
     text = player_startup_error_text();
+#if APP_USB_MSC_EN
+    if (!text) {
+        uint8_t reader = 0u;
+        rc = app_usb_reader_get(&reader);
+        if (rc == ERR_BUSY) return;
+        if (reader) text = wegui.setting.language == zh_CN ?
+            "请从电脑\n安全弹出SD卡" : "Safely eject SD\non the computer";
+    }
+#endif
     if (!text) {
         rc = app_player_get_media(&media);
         if (rc == ERR_BUSY) return;
         if (rc != ERR_OK || media != APP_PLAYER_MEDIA_READY)
             text = app_storage_sd_unavailable_text(1u);
     }
+    if (!text) {
+        rc = fs_svc_get_generation(APP_SD0_DRIVE, &generation);
+        if (rc == ERR_BUSY) return;
+        if (rc != ERR_OK || (s_browser_generation && generation != s_browser_generation))
+            text = app_storage_sd_unavailable_text(1u);
+        else s_browser_generation = generation;
+    }
     if (text) {
         s_error_notice = ERR_OK;
-        if (s_reveal_track) (void)wegui_mlist_Back_menu();
-        else if (s_browser_kind >= PLAYER_BROWSER_CATALOG) player_playlist_leave_media();
-        else wegui_enter_menu(&m_music);
+        if (s_browser_kind >= PLAYER_BROWSER_CATALOG) player_playlist_leave_media();
+        else (void)wegui_mlist_Back_menu();
+        wegui_wait_key_release();
         wegui_push_message_tip(0, text, PLAYER_UI_TIP_MS);
         return;
     }
     if (s_browser_kind >= PLAYER_BROWSER_CATALOG) {
-        rc = fs_svc_get_generation(APP_SD0_DRIVE, &generation);
-        if (rc != ERR_OK || (s_playlist_generation && s_playlist_generation != generation)) {
+        if (s_playlist_generation && s_playlist_generation != generation) {
             player_playlist_leave_media();
-            player_playlist_tip(rc == ERR_OK ? ERR_NOT_READY : rc);
+            player_playlist_tip(ERR_NOT_READY);
             return;
         }
         s_playlist_generation = generation;
@@ -1458,6 +1636,8 @@ void app_player_ui_browser_loop(void)
     default:
         break;
     }
+    if (s_browser_kind != PLAYER_BROWSER_CATALOG)
+        app_player_ui_sync_marker(!s_browser_started);
     if (!s_browser_started) {
         PLAYER_PERF_START();
         fb_set_callback(s_browser_kind == PLAYER_BROWSER_CATALOG ? player_playlist_catalog_selected :
@@ -1471,7 +1651,7 @@ void app_player_ui_browser_loop(void)
             rc = player_favorites_begin();
             if (rc != ERR_OK) {
                 s_error_notice = ERR_OK;
-                wegui_enter_menu(&m_music);
+                    (void)wegui_mlist_Back_menu();
                 wegui_push_message_tip(0, player_favorite_error(rc), PLAYER_UI_TIP_MS);
                 return;
             }
@@ -1495,8 +1675,13 @@ void app_player_ui_browser_loop(void)
             }
             fb_set_cursor(NULL, cursor);
         } else {
+            static const fb_filter_t music = {
+                app_player_path_playable, app_media_directory,
+                { .str_zh_CN = "本目录暂无音乐\nMP3 WAV FLAC\n连接电脑>读卡器",
+                  .str_en_US = "No music here\nMP3 WAV FLAC\nUSB > Card Reader" }
+            };
             fb_set_path(APP_SD0_DRIVE);
-            fb_begin();
+            fb_begin_filtered(&music);
         }
         s_resume_browser = 0u;
         s_browser_started = 1u;
@@ -1510,7 +1695,7 @@ void app_player_ui_browser_loop(void)
             uint16_t count;
             if (app_favorites_count(&count) == ERR_OK && !count)
                 wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
-                                       "暂无收藏" : "No favorites", PLAYER_UI_TIP_MS);
+                                       "暂无收藏\n播放时双击中键" : "No favorites\nPlay: double-tap OK", PLAYER_UI_TIP_MS);
         }
         PLAYER_PERF_RECORD(PLAYER_PERF_LIST);
     }
@@ -1548,31 +1733,40 @@ void app_player_ui_browser_quit(void)
     s_browser_started = 0u;
 }
 
+/* 按快照中的曲目编号取路径，避免切歌时把上一首的标签与下一首的文件混用。 */
+static void player_load_view_path(void)
+{
+    if (!s_view.track_id ||
+        app_player_copy_track_path(s_view_path, sizeof(s_view_path), s_view.track_id) != ERR_OK)
+        s_view_path[0] = '\0';
+}
+
 /* 当前快照对应的歌名/歌手显示文本（不含拷贝） */
 static const char *player_title_text(void)
 {
-    return s_view.meta.title[0] ? s_view.meta.title : s_view.name;
+    return s_view.meta.title[0] ? s_view.meta.title : fs_svc_path_name(s_view_path);
 }
 
-static const char *player_artist_text(void)
+static const char *player_scope_text(void)
 {
-    return s_view.meta.artist[0] ? s_view.meta.artist :
-        (wegui.setting.language == zh_CN ? "未知歌手" : "Unknown artist");
+    uint8_t chinese = wegui.setting.language == zh_CN;
+    if (s_view.favorites) return chinese ? "我的收藏" : "Favorites";
+    if (s_view.playlist_id && s_view.playlist_id <= APP_PLAYLIST_MAX) {
+        const wegui_string_t *item = &s_playlist_names[s_view.playlist_id - 1u];
+        return chinese ? item->str_zh_CN : item->str_en_US;
+    }
+    if (s_view.scope == APP_PLAYER_SCOPE_RECURSIVE) return chinese ? "全部文件夹" : "All folders";
+    return chinese ? "当前文件夹" : "This folder";
 }
 
-/* 优先显示实际解码格式；标签尚未就绪时使用文件扩展名。 */
-static const char *player_format_suffix(void)
+static const char *player_format_text(void)
 {
-    const char *suffix;
-
     switch (s_view.meta.format) {
-    case AUDIO_FORMAT_MP3: return ".mp3";
-    case AUDIO_FORMAT_WAV: return ".wav";
-    case AUDIO_FORMAT_PCM: return ".pcm";
-    case AUDIO_FORMAT_FLAC: return ".flac";
-    default:
-        suffix = strrchr(s_view.name, '.');
-        return suffix ? suffix : "";
+    case AUDIO_FORMAT_MP3: return "MP3";
+    case AUDIO_FORMAT_WAV: return "WAV";
+    case AUDIO_FORMAT_PCM: return "PCM";
+    case AUDIO_FORMAT_FLAC: return "FLAC";
+    default: return "--";
     }
 }
 
@@ -1599,51 +1793,40 @@ static uint8_t s_font_dirty;
 
 static void player_update_rows(void);
 
-/* 两行分别重置计时；换曲时即使文本相同，也从句首重新展示。 */
+/* 一份标题缓冲兼容两种布局，避免在 UI 任务栈上再拷贝整个文件名。 */
 static void player_update_texts(uint8_t track_changed)
 {
     const char *title = player_title_text();
-    const char *artist = player_artist_text();
-    const char *suffix = player_format_suffix();
-    const char *dot = strrchr(title, '.');
-    char display_title[sizeof(s_title)];
-    uint32_t title_len = (uint32_t)strlen(title);
-    uint32_t suffix_len = (uint32_t)strlen(suffix);
-    uint8_t changed = 0u;
+    const char *dot = s_view.meta.title[0] ? NULL : strrchr(title, '.');
+    const char *artist = s_view.meta.artist;
+    uint8_t join = (s_view.display_flags & APP_PLAYER_DISPLAY_INLINE) && artist[0];
+    uint32_t len = dot && dot > title ? (uint32_t)(dot - title) : (uint32_t)strlen(title);
+    uint8_t artist_changed = track_changed || strcmp(s_artist, artist) != 0;
+    uint8_t title_changed = track_changed || strncmp(s_heading, title, len) != 0 ||
+                            (join ? s_heading[len] == '\0' || artist_changed : s_heading[len] != '\0');
 
-    /* 文件名自带扩展名时先去掉，再把格式统一放到显示内容末尾。 */
-    if (dot && (!s_view.meta.title[0] || strcmp(dot, suffix) == 0))
-        title_len = (uint32_t)(dot - title);
-    if (title_len + suffix_len >= sizeof(s_title)) {
-        title_len = sizeof(s_title) - suffix_len - 1u;
-        while (title_len && ((uint8_t)title[title_len] & 0xC0u) == 0x80u) title_len--;
-    }
-    snprintf(display_title, sizeof(display_title), "%.*s%s", (int)title_len, title, suffix);
     if (track_changed) s_title_first_scroll = 1u;
-    if (track_changed || strcmp(s_title, display_title) != 0) {
-        strcpy(s_title, display_title);
-        if (track_changed || !s_title_first_scroll)
-            s_title_scroll_start = os_svc_get_tick_ms();
-        changed = 1u;
+    if (title_changed) {
+        memcpy(s_heading, title, len);
+        s_heading[len] = '\0';
+        if (join) {
+            strcat(s_heading, PLAYER_TITLE_SEPARATOR);
+            strcat(s_heading, artist);
+        }
+        s_title_scroll_start = os_svc_get_tick_ms();
     }
-    if (track_changed || strcmp(s_artist, artist) != 0) {
+    if (artist_changed) {
         strcpy(s_artist, artist);
         s_artist_scroll_start = os_svc_get_tick_ms();
-        changed = 1u;
     }
-    if (changed) {
-        snprintf(s_heading, sizeof(s_heading), "%.*s - %s%s", (int)title_len, title, s_artist, suffix);
-        if (!s_title_first_scroll && (s_view.display_flags & APP_PLAYER_DISPLAY_INLINE))
-            s_title_scroll_start = os_svc_get_tick_ms();
 #if WEGUI_FONT_CHINESE_EN == 2
-        s_font_dirty = 1u;
+    if (title_changed || artist_changed) s_font_dirty = 1u;
 #endif
-    }
 }
 
 static void player_lyric_sync(void)
 {
-    char path[128];
+    const char *path = s_view_path;
     int rc;
 
 #if WEGUI_FONT_CHINESE_EN == 2
@@ -1660,12 +1843,6 @@ static void player_lyric_sync(void)
     s_lyric_status = ERR_AGAIN;
     if (!s_view.track_id || !(s_view.display_flags & APP_PLAYER_DISPLAY_LYRIC)) {
         app_lyric_close();
-        return;
-    }
-    rc = app_player_copy_path(path, sizeof(path));
-    if (rc != ERR_OK) {
-        app_lyric_close();
-        s_lyric_status = rc;
         return;
     }
     {
@@ -1759,6 +1936,8 @@ static void player_lyric_update(void)
 #endif
 }
 
+static void player_return_to_source(void);
+
 /* 初始化播放页和选择层状态，输入由端口的松键门禁保护。 */
 void app_player_ui_play_begin(void)
 {
@@ -1776,10 +1955,20 @@ void app_player_ui_play_begin(void)
     s_power_result = ERR_NOT_READY;
 #endif
     s_open_player = 0u;
-    s_title[0] = '\0';
+    s_info_page = 0u;
+    s_feedback = NULL;
+    s_heading[0] = '\0';
     s_artist[0] = '\0';
     memset(&s_view, 0, sizeof(s_view));
     app_player_get_snapshot(&s_view);
+    player_load_view_path();
+    if (s_source_changed && s_view.track_id == track_id) {
+        s_feedback = s_view.favorites ? (wegui.setting.language == zh_CN ? "收藏" : "Favs") :
+                     s_view.playlist_id ? player_scope_text() :
+                     (wegui.setting.language == zh_CN ? "文件夹" : "Folder");
+        s_feedback_ms = os_svc_get_tick_ms();
+    }
+    s_source_changed = 0u;
     player_update_texts(s_view.track_id != track_id);
     if (s_lyric_lookup_cached && s_lyric_track_id == s_view.track_id) {
         uint32_t revision;
@@ -1856,7 +2045,7 @@ static void player_update_seek_preview(void)
 }
 
 /* 等待双击窗口，输入上下文或曲目改变时丢弃待处理单击。 */
-static void player_center_update(uint32_t now)
+static void player_center_update(uint32_t now, uint8_t immediate)
 {
     if (!s_center_pending) return;
     if (s_view.track_id != s_center_track_id || !app_ui_screen_is_on() ||
@@ -1864,10 +2053,73 @@ static void player_center_update(uint32_t now)
         s_center_pending = 0u;
         return;
     }
-    if (!s_center_down && (uint32_t)(now - s_center_click_ms) >= PLAYER_UI_DOUBLE_CLICK_MS) {
+    if (!s_center_down && (immediate || (uint32_t)(now - s_center_click_ms) >= PLAYER_UI_DOUBLE_CLICK_MS)) {
         s_center_pending = 0u;
-        app_player_toggle_pause();
+        (void)app_player_toggle_track(s_center_track_id);
     }
+}
+
+static void player_save_volume(uint32_t now, uint8_t leaving)
+{
+#if APP_STORAGE_PARAM_EN
+    if (s_play_volume_dirty && (leaving || (s_play_volume_dirty == 1u && now - s_volume_changed_ms >= 1200u))) {
+        int rc = app_settings_audio_save_volume();
+        if (rc == ERR_OK) s_play_volume_dirty = 0u;
+        else {
+            LOG_W("audio volume save failed: %d", rc);
+            /* 存储故障时不周期性重写，等再次调整或离开时重试。 */
+            s_play_volume_dirty = 2u;
+            if (leaving && wegui.tip.state == FREE)
+                wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
+                    "音量未保存" : "Volume not saved", 1800u);
+        }
+    }
+#else
+    UNUSED(now);
+    UNUSED(leaving);
+#endif
+}
+
+static uint8_t player_info_pages(void)
+{
+    return s_view.meta.title[0] || s_view.meta.artist[0] || s_view.meta.album[0] ? 3u : 2u;
+}
+
+/* 信息与浏览操作互斥，复用路径缓冲。只在换页或曲目变化时更新字形请求。 */
+static void player_info_open(uint8_t page)
+{
+    uint8_t pages = player_info_pages();
+    s_play_actions_open = 0u;
+    s_info_started_ms = os_svc_get_tick_ms();
+    s_info_page = page > pages ? pages : page;
+    s_text_ready = 0u;
+    if (s_info_page == pages) {
+        strcpy(s_browser_action_path, s_view_path);
+        (void)fs_svc_path_parent(s_browser_action_path);
+    }
+#if WEGUI_FONT_CHINESE_EN == 2
+    if (s_info_page == pages) {
+        const char *texts[] = {fs_svc_path_name(s_view_path), s_browser_action_path};
+        fb_text_schedule(texts, 2u);
+    } else if (s_info_page == 1u && pages == 3u) {
+        const char *texts[] = {player_title_text(), s_view.meta.artist, s_view.meta.album};
+        fb_text_schedule(texts, 3u);
+    } else fb_text_clear();
+#endif
+    wegui.redraw = 1u;
+}
+
+static void player_info_key(uint8_t key, Key_return_t event)
+{
+    if (key == 5u && event == end_short_press) key = 2u;
+    else if (event != start_short_press) return;
+    if (key == 2u) {
+        s_info_page = 0u;
+        s_text_ready = 0u;
+    } else if (key == 1u && s_info_page > 1u) player_info_open(s_info_page - 1u);
+    else if (key == 3u && s_info_page < player_info_pages()) player_info_open(s_info_page + 1u);
+    else return;
+    wegui_wait_key_release();
 }
 
 /* 按播放快照推进页面，会话结束后回到进入播放页的位置。 */
@@ -1878,18 +2130,44 @@ void app_player_ui_play_loop(void)
     uint32_t track_id = s_view.track_id;
     uint8_t display_flags = s_view.display_flags;
     uint8_t lyric_meta_ready = s_view.meta.title[0] && s_view.meta.artist[0];
+    uint8_t info_pages = player_info_pages();
     int rc = app_player_get_media(&media);
 
     if (rc == ERR_OK && media != APP_PLAYER_MEDIA_READY)
         app_player_media_lost(media);
     app_player_get_snapshot(&s_view);
-    if (s_view.track_id != track_id) s_center_pending = 0u;
-    if (s_play_actions_open && app_ui_screen_is_obscured()) {
+    if (s_view.track_id != track_id) {
+        player_load_view_path();
+        s_center_pending = s_center_down = s_center_second = 0u;
+        s_feedback = NULL;
+    }
+    if ((s_play_actions_open || s_info_page) && app_ui_screen_is_obscured()) {
         s_play_actions_open = 0u;
+        s_info_page = 0u;
         s_center_down = 0u;
     }
-    player_center_update(now);
+    player_center_update(now, 0u);
+    player_save_volume(now, 0u);
+    if (s_feedback && now - s_feedback_ms >= 1200u) s_feedback = NULL;
+    if (!s_hint_shown && !s_actions_learned && !s_feedback &&
+        app_ui_screen_is_on() && s_view.state == APP_PLAYER_PLAYING &&
+        s_view.meta.duration_ms < 6000000u && wegui.tip.state == FREE) {
+        s_hint_shown = 1u;
+        s_feedback = wegui.setting.language == zh_CN ? "长按中键" : "Hold OK";
+        s_feedback_ms = now;
+    }
     player_update_seek_preview();
+    if (s_info_page) {
+        audio_spectrum_set_active(0u);
+        if (track_id != s_view.track_id || info_pages != player_info_pages()) {
+            player_info_open(1u);
+            s_lyric_track_id = 0u;
+        }
+#if WEGUI_FONT_CHINESE_EN == 2
+        (void)fb_text_update();
+#endif
+        goto check_session;
+    }
     /* 熄屏仍处理定位、拔卡和会话结束。亮屏后按最新位置分批追齐歌词。 */
     if (!app_ui_screen_is_on()) {
         audio_spectrum_set_active(0u);
@@ -1940,16 +2218,7 @@ void app_player_ui_play_loop(void)
 check_session:
     if (s_view.state == APP_PLAYER_ERROR || s_view.state == APP_PLAYER_COMPLETED ||
         s_view.state == APP_PLAYER_IDLE) {
-        menu_t *destination = m_music_play.fatherMenu;
-
-        /* 卷离线时直接返回音乐菜单，最终失败由全局提醒显示。 */
-        if (s_view.state == APP_PLAYER_ERROR &&
-            (s_view.card_removed || (s_view.error == ERR_NOT_READY && rc == ERR_OK &&
-                                     media != APP_PLAYER_MEDIA_READY)) &&
-            (destination == &m_music_browse || destination == &m_music_favorites ||
-             destination == &m_music_playlist_tracks))
-            destination = &m_music;
-        wegui_enter_menu(destination);
+        player_return_to_source();
     }
 }
 
@@ -1960,6 +2229,7 @@ void app_player_ui_play_quit(void)
     s_center_down = 0u;
     s_center_second = 0u;
     s_play_actions_open = 0u;
+    s_info_page = 0u;
     audio_spectrum_set_active(0u);
     memset(s_spectrum_levels, 0, sizeof(s_spectrum_levels));
     memset(&s_seek, 0, sizeof(s_seek));
@@ -1976,13 +2246,7 @@ void app_player_ui_play_quit(void)
 #if WEGUI_FONT_CHINESE_EN == 2
     fb_text_clear();
 #endif
-#if APP_STORAGE_PARAM_EN
-    if (s_play_volume_dirty) {
-        int rc = app_settings_audio_save_volume();
-        if (rc == ERR_OK) s_play_volume_dirty = 0u;
-        else LOG_W("audio volume save failed: %d", rc);
-    }
-#endif
+    player_save_volume(os_svc_get_tick_ms(), 1u);
     lcd_clear_gram();
 }
 
@@ -2076,7 +2340,7 @@ static const char *player_lyric_text(void)
     uint8_t chinese = wegui.setting.language == zh_CN;
     switch (s_lyric_status) {
     case ERR_NOT_FOUND:
-    case ERR_FS_NOENT: return chinese ? "未找到歌词" : "No lyrics";
+    case ERR_FS_NOENT: return chinese ? "未找到歌词" : "No lyrics found";
     case ERR_FRAME: return chinese ? "歌词格式错误" : "Invalid lyrics";
     case ERR_RANGE: return chinese ? "歌词路径过长" : "Lyric path too long";
     case ERR_PERM: return chinese ? "歌词无法访问" : "Lyric access denied";
@@ -2111,51 +2375,49 @@ static void player_prepare_rows(uint8_t lyric_row)
 }
 #endif
 
+/* 没有歌手标签时把这一行留给歌词或频谱，不用播放范围填补。 */
+static uint8_t player_has_artist_row(void)
+{
+    return s_artist[0] && !(s_view.display_flags & APP_PLAYER_DISPLAY_INLINE);
+}
+
 /* 每轮统一确定文本、裁剪区和位移；绘制只消费已准备的窗口，不访问文件。 */
 static void player_update_rows(void)
 {
     uint8_t flags = s_view.display_flags;
-    uint8_t inline_heading = (flags & APP_PLAYER_DISPLAY_INLINE) != 0u;
     uint8_t lyric = (flags & APP_PLAYER_DISPLAY_LYRIC) != 0u;
     uint8_t spectrum = (flags & APP_PLAYER_DISPLAY_SPECTRUM) != 0u;
-    uint8_t row = inline_heading ? 1u : 2u;
+    uint8_t row = player_has_artist_row() ? 2u : 1u;
     uint16_t length;
     uint32_t now = os_svc_get_tick_ms();
 
     memset(s_text_rows, 0, sizeof(s_text_rows));
-    s_text_rows[0].text = inline_heading ? s_heading : s_title;
+    s_text_rows[0].text = s_heading;
     s_text_rows[0].width = 74u;
     length = lcd_get_utf8_string_xlen((char *)s_text_rows[0].text);
     s_text_rows[0].offset = player_title_scroll_offset(length, s_text_rows[0].width, now);
-    if (!inline_heading) {
+    if (row == 2u) {
         s_text_rows[1].text = s_artist;
         s_text_rows[1].y = 12u;
         s_text_rows[1].width = 128u;
-        length = lcd_get_utf8_string_xlen(s_artist);
+        length = lcd_get_utf8_string_xlen((char *)s_text_rows[1].text);
         s_text_rows[1].offset = player_text_scroll_offset(length, 128u, now - s_artist_scroll_start,
                                                          PLAYER_UI_TEXT_PACE_MS, PLAYER_UI_TEXT_HEAD_MS,
                                                          PLAYER_UI_TEXT_TAIL_MS);
     }
     if (lyric) {
         s_text_rows[row].text = player_lyric_text();
-        s_text_rows[row].y = inline_heading ? 12u : 24u;
+        s_text_rows[row].y = row * 12u;
         s_text_rows[row].width = 128u;
         if (s_lyric_status == ERR_OK) {
             length = lcd_get_utf8_string_xlen(s_lyric_line);
             s_text_rows[row].offset = player_lyric_scroll_offset(length, 128u, &s_lyric_timing);
         }
-        if (inline_heading && !spectrum && s_lyric_status == ERR_OK) {
+        if (row == 1u && !spectrum && s_lyric_status == ERR_OK) {
             s_text_rows[2].text = app_lyric_next();
             s_text_rows[2].y = 24u;
             s_text_rows[2].width = 128u;
         }
-    } else if (!spectrum) {
-        s_text_rows[row].text = wegui.setting.language == zh_CN ?
-            "歌词/频谱已关闭" : "Text & spectrum off";
-        s_text_rows[row].y = inline_heading ? 18u : 24u;
-        s_text_rows[row].width = 128u;
-        length = lcd_get_utf8_string_xlen((char *)s_text_rows[row].text);
-        if (length < 128u) s_text_rows[row].x = (int16_t)((128u - length) / 2u);
     }
 #if WEGUI_FONT_CHINESE_EN == 2
     player_prepare_rows(row);
@@ -2197,7 +2459,9 @@ static uint8_t player_playlist_remove_confirm_refresh(uint8_t frames, uint16_t t
 {
     const char *name = fs_svc_path_name(s_browser_action_path);
     uint16_t length = lcd_get_utf8_string_xlen((char *)name);
-    player_text_row_t row = {name, 38u, SCREEN_WIDTH, 0u, 0};
+    uint8_t chinese = wegui.setting.language == zh_CN;
+    uint8_t favorite = m_music_playlist_remove_confirm.fatherMenu == &m_music_favorites;
+    player_text_row_t row = {name, 13u, SCREEN_WIDTH, 0u, 0};
 
     UNUSED(frames);
     UNUSED(time_count);
@@ -2207,9 +2471,13 @@ static uint8_t player_playlist_remove_confirm_refresh(uint8_t frames, uint16_t t
                                            os_svc_get_tick_ms() - s_playlist_remove_scroll_start,
                                            PLAYER_UI_TEXT_PACE_MS, PLAYER_UI_TEXT_HEAD_MS, PLAYER_UI_TEXT_TAIL_MS);
     lcd_clear_gram();
-    app_ui_draw_options_hint();
-    app_ui_draw_centered_text(20, wegui.setting.language == zh_CN ? "移出歌曲？" : "Remove track?");
+    app_ui_draw_centered_text(0, s_remove_missing ? (chinese ? "文件不存在" : "File not found") :
+                               (chinese ? "移出歌曲？" : "Remove track?"));
     player_draw_row(&row);
+    app_ui_draw_centered_text(26, chinese ? "仅移出 不删文件" : "Keep original file");
+    app_ui_draw_option_row(2u, chinese ? "取消" : "Cancel", NULL, !s_remove_confirm);
+    app_ui_draw_option_row(3u, favorite ? (chinese ? "移出收藏" : "Remove favorite") :
+                           (chinese ? "移出歌单" : "Remove from list"), NULL, s_remove_confirm);
     return 1u;
 }
 
@@ -2240,17 +2508,104 @@ static void player_draw_spectrum(uint16_t y, uint16_t area_height)
     }
 }
 
-/* 长音频改用时:分，保持计时字段宽度 */
+/* 左右两侧依据同一首歌选择格式。即便 1193:02:47，也只各占 60px。 */
 static void player_format_time(char *text, uint32_t size, uint32_t ms)
 {
     uint32_t seconds = ms / 1000u;
-
-    if (seconds < 6000u)
+    if (s_view.meta.duration_ms >= 6000000u || seconds >= 6000u)
+        snprintf(text, size, "%lu:%02lu:%02lu", (unsigned long)(seconds / 3600u),
+                 (unsigned long)(seconds / 60u % 60u), (unsigned long)(seconds % 60u));
+    else
         snprintf(text, size, "%02lu:%02lu", (unsigned long)(seconds / 60u),
                  (unsigned long)(seconds % 60u));
-    else
-        snprintf(text, size, "%lu:%02lu", (unsigned long)(seconds / 3600u),
-                 (unsigned long)(seconds / 60u % 60u));
+}
+
+/* 时间之间放不下操作反馈时，让提示短暂独占这一行，避免长音频按键无反馈。 */
+static void player_time_row(uint32_t position)
+{
+    char elapsed[16], text[16];
+    const char *middle = s_feedback;
+    uint16_t left, right, width;
+    /* 四位小时数时借用两侧留白，仍让两个时间之间至少空出 6px。 */
+    uint16_t margin = s_view.meta.duration_ms >= 3600000000u ? 1u : 4u;
+    uint8_t chinese = wegui.setting.language == zh_CN;
+    player_format_time(elapsed, sizeof(elapsed), position);
+    left = lcd_get_utf8_string_xlen(elapsed) + margin;
+    if (s_view.meta.duration_ms) player_format_time(text, sizeof(text), s_view.meta.duration_ms);
+    else strcpy(text, "--:--");
+    right = SCREEN_WIDTH - margin - lcd_get_utf8_string_xlen(text);
+    if (middle && !s_seek.key && !s_seek.waiting &&
+        right < left + lcd_get_utf8_string_xlen((char *)middle) + 4u) {
+        app_ui_draw_centered_text(40, (char *)middle);
+        return;
+    }
+    lcd_draw_utf8_string(margin, 40, elapsed);
+    lcd_draw_utf8_string(right, 40, text);
+    if (s_seek.key || s_seek.waiting) middle = chinese ? "定位" : "Seek";
+    else if (!middle && s_view.meta.duration_ms < 6000000u) {
+        if (s_view.meta.format == AUDIO_FORMAT_MP3 && s_view.meta.vbr) middle = "VBR";
+        else if (s_view.meta.bitrate_nominal) {
+            snprintf(text, sizeof(text), "%lukbps", (unsigned long)(s_view.meta.bitrate_nominal / 1000u));
+            middle = text;
+        }
+    }
+    if (!middle) return;
+    width = lcd_get_utf8_string_xlen((char *)middle);
+    if (right >= left + width + 4u)
+        lcd_draw_utf8_string((int16_t)((left + right - width) / 2), 40, (char *)middle);
+}
+
+static void player_draw_info(void)
+{
+    uint8_t zh = wegui.setting.language == zh_CN;
+    uint8_t pages = player_info_pages();
+    uint32_t elapsed = os_svc_get_tick_ms() - s_info_started_ms;
+    const audio_meta_t *meta = &s_view.meta;
+    char text[32];
+
+    app_ui_info_header(zh ? "曲目信息" : "Track", s_info_page, pages);
+    if (s_info_page == pages) {
+        const char *dir = strchr(s_browser_action_path, '/');
+        if (!dir) dir = s_browser_action_path[0] ? "/" : "--";
+        app_ui_info_row(0u, zh ? "文件" : "File", fs_svc_path_name(s_view_path), elapsed);
+        app_ui_info_row(1u, zh ? "目录" : "Path", dir, elapsed);
+        app_ui_info_size(2u, s_view.file_size);
+        app_ui_info_row(3u, zh ? "范围" : "From", player_scope_text(), elapsed);
+    } else if (s_info_page == 1u && pages == 3u) {
+        uint8_t row = 0u;
+        app_ui_info_row(row++, zh ? "标题" : "Title", player_title_text(), elapsed);
+        if (meta->artist[0]) app_ui_info_row(row++, zh ? "歌手" : "Artist", meta->artist, elapsed);
+        if (meta->album[0]) app_ui_info_row(row++, zh ? "专辑" : "Album", meta->album, elapsed);
+        if (row < 3u) app_ui_info_row(row++, zh ? "格式" : "Type", player_format_text(), elapsed);
+        if (row < 3u) app_ui_info_row(row, zh ? "范围" : "From", player_scope_text(), elapsed);
+        if (meta->duration_ms) player_format_time(text, sizeof(text), meta->duration_ms);
+        else strcpy(text, "--");
+        app_ui_info_row(3u, zh ? "时长" : "Time", text, elapsed);
+    } else {
+        if (meta->format != AUDIO_FORMAT_MP3 && meta->bits_per_sample)
+            snprintf(text, sizeof(text), "%s %u bit", player_format_text(), (unsigned)meta->bits_per_sample);
+        else snprintf(text, sizeof(text), "%s", player_format_text());
+        app_ui_info_row(0u, zh ? "格式" : "Type", text, elapsed);
+        if (meta->sample_rate)
+            snprintf(text, sizeof(text), "%lu Hz %s", (unsigned long)meta->sample_rate,
+                     meta->num_channels == 1u ? (zh ? "单声道" : "Mono") : (zh ? "立体声" : "Stereo"));
+        else strcpy(text, "--");
+        app_ui_info_row(1u, zh ? "采样" : "Rate", text, elapsed);
+        if (meta->format == AUDIO_FORMAT_MP3 && meta->vbr) strcpy(text, "VBR");
+        else if (meta->bitrate_nominal)
+            snprintf(text, sizeof(text), "%lu kbps", (unsigned long)(meta->bitrate_nominal / 1000u));
+        else strcpy(text, "--");
+        app_ui_info_row(2u, zh ? (meta->format == AUDIO_FORMAT_FLAC ? "平均码率" : "码率") :
+                        "Bitrate", text, elapsed);
+        if (pages == 3u)
+            app_ui_info_row(3u, zh ? "定位" : "Seek", meta->seekable ?
+                (zh ? "支持" : "Yes") : (zh ? "不可用" : "Unavailable"), elapsed);
+        else {
+            if (meta->duration_ms) player_format_time(text, sizeof(text), meta->duration_ms);
+            else strcpy(text, "--");
+            app_ui_info_row(3u, zh ? "时长" : "Time", text, elapsed);
+        }
+    }
 }
 
 /* 绘制只使用当前快照，不阻塞、不访问播放文件 */
@@ -2264,6 +2619,10 @@ uint8_t app_player_ui_play_refresh(uint8_t frames, uint16_t time_count)
     UNUSED(frames);
     UNUSED(time_count);
     if (!app_ui_screen_is_on()) return 0u;
+    if (s_info_page) {
+        player_draw_info();
+        return 1u;
+    }
     if (!s_text_ready) return 0u;
     lcd_clear_gram();
     lcd_set_driver_mode(write_1);
@@ -2280,8 +2639,7 @@ uint8_t app_player_ui_play_refresh(uint8_t frames, uint16_t time_count)
                         s_power_result == ERR_OK ? &s_power : NULL);
 #endif
     if (s_view.display_flags & APP_PLAYER_DISPLAY_SPECTRUM) {
-        uint8_t tall = (s_view.display_flags & APP_PLAYER_DISPLAY_INLINE) &&
-                       !(s_view.display_flags & APP_PLAYER_DISPLAY_LYRIC);
+        uint8_t tall = !player_has_artist_row() && !(s_view.display_flags & APP_PLAYER_DISPLAY_LYRIC);
 
         player_draw_spectrum(tall ? 12u : 24u, tall ? 24u : 12u);
     }
@@ -2294,18 +2652,7 @@ uint8_t app_player_ui_play_refresh(uint8_t frames, uint16_t time_count)
     }
     lcd_draw_box(4, 37, 123, 39);
     if (width) lcd_fill_box(5, 38, (int16_t)(4u + width), 38);
-    player_format_time(text, sizeof(text), position);
-    lcd_draw_utf8_string(4, 40, text);
-    if (s_view.meta.bitrate_nominal)
-        snprintf(text, sizeof(text), "%lukbps", (unsigned long)(s_view.meta.bitrate_nominal / 1000u));
-    else
-        strcpy(text, "--kbps");
-    lcd_draw_utf8_string((int16_t)(64 - lcd_get_utf8_string_xlen(text) / 2 + 3), 40, text);
-    if (s_view.meta.duration_ms)
-        player_format_time(text, sizeof(text), s_view.meta.duration_ms);
-    else
-        strcpy(text, "--:--");
-    lcd_draw_utf8_string((int16_t)(124 - lcd_get_utf8_string_xlen(text)), 40, text);
+    player_time_row(position);
 
     /* 七个等距单元，中央播放键；音量数字占最右侧一格。 */
     lcd_draw_bitmap(4, 52, 12, 12, s_favorite_selected ?
@@ -2314,16 +2661,19 @@ uint8_t app_player_ui_play_refresh(uint8_t frames, uint16_t time_count)
     lcd_draw_bitmap(40, 52, 12, 12, s_image_music_pre);
     lcd_draw_bitmap(58, 52, 12, 12, s_view.state == APP_PLAYER_PLAYING ?
                     s_image_pause_bars : s_image_play_triangle);
+    if (s_center_down || s_center_pending) lcd_draw_box(56, 51, 71, 63);
     lcd_draw_bitmap(76, 52, 12, 12, s_image_music_next);
     lcd_draw_bitmap(94, 52, 12, 12, s_image_music_volume);
     snprintf(text, sizeof(text), "%02u", (unsigned)s_view.volume);
     lcd_draw_utf8_string(112, 52, text);
     if (s_play_actions_open) {
         const uint8_t chinese = wegui.setting.language == zh_CN;
-        char *choices[] = {chinese ? "继续" : "Stay", chinese ? "上级" : "Back",
-                           chinese ? "熄屏" : "Off"};
-
-        app_ui_draw_action_panel(chinese ? "播放操作" : "Playback", choices, 3u, s_play_action);
+        char *back = m_music_play.fatherMenu == &m_clock_show ? (chinese ? "回首页" : "Home") :
+                     m_music_play.fatherMenu == &m_music ? (chinese ? "回音乐" : "Music") :
+                     (chinese ? "回列表" : "List");
+        char *choices[] = {chinese ? "收起" : "Close", back, chinese ? "熄屏" : "Off"};
+        app_ui_draw_content_actions(chinese ? "播放" : "Play", chinese ? "设置" : "Setup",
+                                    choices, s_play_action);
     }
     return 1u;
 }
@@ -2348,7 +2698,7 @@ static void player_seek_key(uint8_t key, Key_return_t event)
         s_seek.last_step = now;
         s_seek.hold_ms = 0u;
         s_seek.key = key;
-    } else if (s_seek.key == key && event == end_long_press) {
+    } else if (s_seek.key == key && (event == end_long_press || event == end_long_long_press)) {
         player_seek_step(now); /* 补齐末尾不足一个更新周期的实际按住时长。 */
         rc = app_player_seek(s_seek.track_id, s_seek.target_ms);
         s_seek.key = 0u;
@@ -2361,52 +2711,95 @@ static void player_seek_key(uint8_t key, Key_return_t event)
 
 static void player_list_key(uint8_t key, Key_return_t event)
 {
-    if (key != 5u) return;
-    if (event == end_short_press) {
-        static const char *const labels[APP_PLAYER_MODE_COUNT][2] = {
-            {"列表循环", "List loop"}, {"顺序播放", "Sequential"},
-            {"单曲循环", "Repeat one"}, {"随机播放", "Random"}
-        };
-        app_player_mode_t mode;
+    uint16_t index;
+    uint32_t generation;
+    uint8_t favorite = wegui.menu == &m_music_favorites;
+    int rc;
 
-        if (app_player_get_mode(&mode) != ERR_OK) return;
-        mode = (app_player_mode_t)(((unsigned)mode + 1u) % APP_PLAYER_MODE_COUNT);
-        if (app_player_set_mode(mode) == ERR_OK) {
-            player_mode_controls(mode);
-            app_player_ui_settings_save();
-            wegui_push_message_tip(0, (char *)labels[mode][wegui.setting.language == zh_CN ? 0 : 1],
-                                   PLAYER_UI_TIP_MS);
-        }
-    } else if (event == start_long_press && wegui.menu == &m_music_playlist_tracks) {
-        uint16_t index = fb_get_index();
-
-        if (index > PLAYER_PLAYLIST_ACTION_ROWS &&
-            index <= s_playlist_track_count + PLAYER_PLAYLIST_ACTION_ROWS) {
-            uint32_t generation;
-            int rc;
-
-            if (s_playlist_track_write_pending) {
-                player_playlist_tip(ERR_BUSY);
-                return;
-            }
-            rc = fs_svc_get_generation(APP_SD0_DRIVE, &generation);
-            if (rc == ERR_OK && generation != s_playlist_generation) rc = ERR_NOT_READY;
-            if (rc == ERR_OK)
-                rc = player_playlist_song_path((uint16_t)(index - PLAYER_PLAYLIST_ACTION_ROWS),
-                                               s_browser_action_path, sizeof(s_browser_action_path));
-            if (rc == ERR_OK) player_playlist_open_remove_confirm();
-            else player_playlist_tip(rc);
-        }
+    if (key != 5u || event != start_long_press) return;
+    index = fb_get_index();
+    if (!index || (!favorite && (index <= PLAYER_PLAYLIST_ADD_ROW || index >= player_remove_row()))) return;
+    if (s_playlist_track_write_pending) {
+        player_playlist_tip(ERR_BUSY);
+        return;
     }
+    rc = fs_svc_get_generation(APP_SD0_DRIVE, &generation);
+    if (rc == ERR_OK && generation != s_browser_generation) rc = ERR_NOT_READY;
+    if (rc == ERR_OK)
+        rc = favorite ? player_favorite_path(index, s_browser_action_path, sizeof(s_browser_action_path)) :
+             player_playlist_song_path((uint16_t)(index - PLAYER_PLAYLIST_ADD_ROW),
+                                       s_browser_action_path, sizeof(s_browser_action_path));
+    if (rc == ERR_OK) player_playlist_open_remove_confirm();
+    else s_error_notice = rc;
+}
+
+static void player_remove_key(uint8_t key, Key_return_t event)
+{
+    uint8_t favorite = m_music_playlist_remove_confirm.fatherMenu == &m_music_favorites;
+    int rc = ERR_OK;
+    if (key == 5u && event == end_short_press) key = 4u;
+    else if (event != start_short_press) return;
+    if (key == 1u || key == 3u) {
+        s_remove_confirm = key == 3u;
+        wegui.redraw = 1u;
+        return;
+    }
+    if (key != 2u && key != 4u) return;
+    if (key == 4u && s_remove_confirm) {
+        rc = app_playlist_request(favorite ? APP_PLAYLIST_FAVORITES : s_playlist_id,
+                                  APP_PLAYLIST_REMOVE, s_browser_action_path, s_remove_generation);
+        if (rc == ERR_OK) s_playlist_track_write_pending = 1u;
+    }
+    (void)wegui_mlist_Back_menu();
+    if (rc != ERR_OK) s_error_notice = rc;
+    wegui_wait_key_release();
 }
 
 /* 浏览页离开时已挂起窗口，按来源返回可恢复原目录或歌单光标。 */
 static void player_return_to_source(void)
 {
     menu_t *source = m_music_play.fatherMenu;
+    app_player_media_t media;
 
+    if (source != &m_clock_show && source != &m_music &&
+        app_player_get_media(&media) == ERR_OK && media != APP_PLAYER_MEDIA_READY) {
+        /* 拔卡后跳过失效的浏览器及其历史，保留主菜单中的音乐入口。 */
+        if (source == &m_music_playlist_tracks) (void)Pop_menu_historyPar();
+        (void)Pop_menu_historyPar();
+        s_resume_browser = 0u;
+        fb_quit();
+        source = &m_music;
+    }
     wegui_enter_menu(source);
-    if (source == &m_music) wegui_mlist_set_cursor_id(4u); /* 返回播放 */
+    if (source == &m_music) {
+        uint8_t row = 1u;
+        for (menu_t *item = m_music.subMenu; item; item = item->nextMenu, row++) {
+            if (item == &m_music_now_playing) {
+                wegui_mlist_set_cursor_id(row);
+                break;
+            }
+        }
+    }
+}
+
+/* 播放设置只占一条额外历史，保留播放页的原始来源与挂起的浏览窗口。 */
+static void player_settings_back(void)
+{
+    (void)Pop_menu_historyPar();
+    app_player_ui_music_begin();
+    if (app_player_is_busy()) wegui_enter_menu(&m_music_play);
+    else player_return_to_source();
+    wegui_wait_key_release();
+}
+
+static void player_open_settings(void)
+{
+    m_music_settings.fatherMenu = &m_music_play;
+    m_music_settings.titel = (wegui_string_t){ .str_zh_CN = "<返回播放", .str_en_US = "<Player" };
+    m_music_settings.menuPar.mList_Par.back_fun = player_settings_back;
+    player_enter_menu(&m_music_settings);
+    wegui_mlist_set_cursor_id(1u);
+    wegui_wait_key_release();
 }
 
 void app_player_ui_reveal_current_track(void)
@@ -2428,15 +2821,25 @@ static void player_open_actions(void)
     s_center_down = 0u;
     s_center_second = 0u;
     s_seek.key = 0u;
-    s_play_action = PLAYER_ACTION_CONTINUE;
+    s_play_action = PLAYER_ACTION_CANCEL;
     s_play_actions_open = 1u;
+    s_actions_learned = 1u;
     wegui_wait_key_release();
 }
 
 static void player_actions_key(uint8_t key, Key_return_t event)
 {
     if (event == start_short_press) {
-        if (key == 2u && s_play_action > PLAYER_ACTION_CONTINUE) s_play_action--;
+        if (key == 1u) {
+            player_info_open(1u);
+            wegui_wait_key_release();
+            return;
+        }
+        if (key == 3u) {
+            player_open_settings();
+            return;
+        }
+        if (key == 2u && s_play_action > PLAYER_ACTION_CANCEL) s_play_action--;
         else if (key == 4u && s_play_action < PLAYER_ACTION_SCREEN_OFF) s_play_action++;
         else if (key == 5u) s_center_down = 1u;
     } else if (key == 5u) {
@@ -2457,16 +2860,7 @@ void app_player_ui_key(uint8_t key, Key_return_t event)
     /* 空扫描不算其他按键操作，不能清除中键的单击/双击等待。 */
     if (event == key_return_none) return;
     if (wegui.menu == &m_music_playlist_remove_confirm) {
-        if (event == start_short_press && key == 2u) {
-            (void)wegui_mlist_Back_menu();
-            wegui_wait_key_release();
-        } else if (event == start_short_press && key == 4u) {
-            int rc = player_playlist_write_track(APP_PLAYLIST_REMOVE, s_browser_action_path);
-
-            if (rc == ERR_OK) (void)wegui_mlist_Back_menu();
-            player_playlist_tip(rc);
-            wegui_wait_key_release();
-        }
+        player_remove_key(key, event);
         return;
     }
     now = os_svc_get_tick_ms();
@@ -2476,6 +2870,10 @@ void app_player_ui_key(uint8_t key, Key_return_t event)
         return;
     }
 
+    if (s_info_page) {
+        player_info_key(key, event);
+        return;
+    }
     if (s_play_actions_open) {
         player_actions_key(key, event);
         return;
@@ -2486,18 +2884,19 @@ void app_player_ui_key(uint8_t key, Key_return_t event)
     }
     if (key == 5u) {
         if (event == start_short_press) {
-            player_center_update(now);
+            player_center_update(now, 0u);
             s_center_second = s_center_pending &&
                 (uint32_t)(now - s_center_click_ms) < PLAYER_UI_DOUBLE_CLICK_MS;
             s_center_down = 1u;
-        } else if (event == end_short_press) {
+        } else if (event == end_short_press && s_center_down) {
             s_center_down = 0u;
             if (s_center_pending && s_center_second && s_center_track_id == s_view.track_id) {
                 int rc;
                 s_center_pending = 0u;
                 s_center_second = 0u;
                 rc = app_player_favorite_request(s_view.track_id);
-                if (rc != ERR_OK)
+                if (rc == ERR_OK) s_favorite_request_id = s_view.track_id;
+                else
                     wegui_push_message_tip(0, player_favorite_error(rc), PLAYER_UI_TIP_MS);
             } else {
                 s_center_click_ms = now;
@@ -2507,15 +2906,20 @@ void app_player_ui_key(uint8_t key, Key_return_t event)
         }
         return;
     }
-    s_center_pending = 0u;
+    if ((key == 1u || key == 3u) && event == start_short_press)
+        player_center_update(now, 1u);
+    else if (key == 2u || key == 4u) s_center_pending = 0u;
     if ((key == 2u || key == 4u) && event != end_short_press) {
         player_seek_key(key, event);
         return;
     }
     if (event == end_short_press) {
         if (s_seek.key || s_seek.waiting) return;
-        if (key == 2u) app_player_prev();
-        else if (key == 4u) app_player_next();
+        if (key == 2u && app_player_prev() == ERR_EMPTY) {
+            s_feedback = wegui.setting.language == zh_CN ? "已到最早" : "No prev";
+            s_feedback_ms = os_svc_get_tick_ms();
+            wegui.redraw = 1u;
+        } else if (key == 4u) app_player_next();
         return;
     }
     if (event != start_short_press && event != start_long_press &&
@@ -2529,6 +2933,7 @@ void app_player_ui_key(uint8_t key, Key_return_t event)
         s_view.volume = volume;
 #if APP_STORAGE_PARAM_EN
         s_play_volume_dirty = 1u;
+        s_volume_changed_ms = now;
 #endif
     }
 }

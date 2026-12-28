@@ -378,6 +378,15 @@ typedef int (*fs_dir_visit_fn_t)(const fs_dir_entry_t *entry, void *user_data);
 /** @brief 独立顺序遍历目录，遍历期间与卷卸载互斥，不改变其他遍历的位置。 */
 int fs_svc_dir_walk(const char *path, fs_dir_visit_fn_t visit, void *user_data);
 
+/** 树遍历回调。path 是完整路径，目录返回正数继续向下，0 跳过，负数中止。
+ *  路径仅在回调期间有效，回调内不得执行文件系统 I/O。 */
+typedef int (*fs_tree_visit_fn_t)(const char *path, uint8_t is_dir, uint8_t attributes, void *user);
+
+/** 按挂载编号逐项遍历，复用调用方以裸盘符初始化的路径缓冲。
+ *  路径超长、超过指定子目录深度的项目跳过。每层仅保留一个目录游标。 */
+int fs_svc_tree_walk(char *path, uint32_t capacity, uint8_t max_depth, uint32_t generation,
+                     fs_tree_visit_fn_t visit, void *user);
+
 /**
  * @brief   打开目录用于遍历
  * @param   [in] path: 目录路径
@@ -517,6 +526,18 @@ static inline int fs_svc_file_is_audio(const char *path)
     if (strcmp(ext, "flac") == 0 || strcmp(ext, "FLAC") == 0) return 1;
     if (strcmp(ext, "ape")  == 0 || strcmp(ext, "APE")  == 0) return 1;
     return 0;
+}
+
+/* FAT 上沿用媒体列表的比较规则。只折叠 ASCII 大小写，保留 UTF-8 的其他字节。 */
+static inline uint8_t fs_svc_path_equal(const char *a, const char *b)
+{
+    while (*a && *b) {
+        uint8_t x = (uint8_t)*a++, y = (uint8_t)*b++;
+        if (x >= 'A' && x <= 'Z') x += 'a' - 'A';
+        if (y >= 'A' && y <= 'Z') y += 'a' - 'A';
+        if (x != y) return 0u;
+    }
+    return (uint8_t)(*a == *b);
 }
 
 /**

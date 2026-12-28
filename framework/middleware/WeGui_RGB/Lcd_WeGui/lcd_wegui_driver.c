@@ -553,6 +553,7 @@ void lcd_wegui_init()
 	wegui.setting.debug_windows_en = STARTUP_DEBUG_WINDOWS_EN;//右小角调试窗口使能
 	wegui.setting.voice_volume = 5;//开机音量
 	wegui.setting.menu_loop_en = 0; //应用加载运行期设置前默认停在列表边界
+	wegui.setting.menu_numbers_en = 1;
 
 	wegui.sysInfo.info_fps = 0;//CPU负载
 	wegui.sysInfo.ui_load = 0;

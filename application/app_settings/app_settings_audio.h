@@ -11,6 +11,7 @@ typedef enum {
     APP_EQ_VOCALS,
     APP_EQ_SOFT_TREBLE,
     APP_EQ_BASS_EXTRA,
+    APP_EQ_FLAT = 6,  /* 保留已存的自定义和四种音效编号 */
     APP_EQ_PRESET_COUNT,
 } app_eq_preset_t;
 

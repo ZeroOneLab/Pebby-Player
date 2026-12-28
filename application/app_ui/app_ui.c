@@ -4,6 +4,7 @@
  */
 
 #include "app_ui.h"
+#include "app_ui_workspace.h"
 
 #include "app_config.h"
 #include "app_usb.h"
@@ -19,6 +20,7 @@
 #include "lcd_driver.h"
 #include "lcd_wegui_config.h"
 #include "lcd_wegui_driver.h"
+#include "lcd_wegui_ext_fb.h"
 #include "lcd_wegui_menu_mlist.h"
 #include "lcd_wegui_tip.h"
 
@@ -49,7 +51,6 @@
 
 int16_t g_app_ui_audio_volume = APP_AUDIO_VOLUME_DEFAULT;
 int16_t g_app_ui_audio_stereo;
-int16_t g_app_ui_audio_eq[AUDIO_EQ_BANDS];
 uint8_t g_app_ui_audio_mono;
 uint8_t g_app_ui_audio_swap;
 enum { AUDIO_SAVE_STEREO = 1u, AUDIO_SAVE_CHANNEL_MODE = 2u };
@@ -159,79 +160,80 @@ void app_ui_audio_swap_change(void)
 }
 
 #if APP_PLAYER_EN || APP_USB_AUDIO_EN
-static audio_eq_gains_t s_eq_previous; /* 只保留到关机，开机从 0 dB 开始。 */
-static audio_eq_gains_t s_eq_edited;
-static uint8_t s_eq_has_previous;
-static uint8_t s_eq_open;
-static uint8_t s_eq_edit_started;
-static uint8_t s_eq_listening_before;
+/* 滑条只编辑 B。试听 A 时也保留整条 B 曲线，避免连带覆盖其他频段。 */
+int16_t g_app_ui_audio_eq[AUDIO_EQ_BANDS];
+char g_app_ui_audio_eq_side[2]; /* 当前试听项，'-' 表示沿用进入前的音效。 */
+static audio_eq_gains_t s_eq_previous;
+static uint8_t s_eq_changed;
 
-static void eq_preview(void)
+void app_ui_audio_eq_select_preset(app_eq_preset_t preset)
 {
-    /* 已有历史时，本轮开始修改后以这轮编辑前的设置为 A。 */
-    const audio_eq_gains_t before = s_eq_has_previous && s_eq_edit_started
-                                   ? app_settings_audio_custom_eq() : s_eq_previous;
-    const audio_eq_gains_t *gains = s_eq_listening_before ? &before : &s_eq_edited;
-
-    for (unsigned i = 0u; i < AUDIO_EQ_BANDS; i++)
-        g_app_ui_audio_eq[i] = gains->db[i];
-    (void)audio_eq_set_gains(gains);
-    app_ui_eq_compare_side(s_eq_listening_before ? 'A' : 'B');
+    if (app_settings_audio_eq_preset() != preset)
+        audio_settings_error("select equalizer preset", app_settings_audio_select_eq_preset(preset));
 }
 
 void app_ui_audio_eq_begin(void)
 {
-    if (s_eq_open) return;
-    s_eq_edited = app_settings_audio_custom_eq();
-    s_eq_open = 1u;
-    s_eq_edit_started = 0u;
-    s_eq_listening_before = 0u;
-    eq_preview();
+    const audio_eq_gains_t saved = app_settings_audio_custom_eq();
+
+    for (unsigned i = 0u; i < AUDIO_EQ_BANDS; i++)
+        g_app_ui_audio_eq[i] = saved.db[i];
+    g_app_ui_audio_eq_side[0] = '-';
+    s_eq_changed = 0u;
+}
+
+static audio_eq_gains_t eq_edited_gains(void)
+{
+    audio_eq_gains_t gains;
+
+    for (unsigned i = 0u; i < AUDIO_EQ_BANDS; i++)
+        gains.db[i] = (int8_t)g_app_ui_audio_eq[i];
+    return gains;
+}
+
+static void eq_preview(char side)
+{
+    const audio_eq_gains_t gains = side == 'B' ? eq_edited_gains() :
+                                   s_eq_changed ? app_settings_audio_custom_eq() : s_eq_previous;
+    int rc = audio_eq_set_gains(&gains);
+
+    if (rc == ERR_OK) g_app_ui_audio_eq_side[0] = side;
+    else audio_settings_error("preview equalizer", rc);
 }
 
 void app_ui_audio_eq_edit(void)
 {
-    for (unsigned i = 0u; i < AUDIO_EQ_BANDS; i++)
-        s_eq_edited.db[i] = (int8_t)g_app_ui_audio_eq[i];
-    s_eq_edit_started = 1u;
-    s_eq_listening_before = 0u;
-    eq_preview();
-}
-
-void app_ui_audio_eq_toggle_preset(app_eq_preset_t preset)
-{
-    const app_eq_preset_t selected = app_settings_audio_eq_preset();
-    const app_eq_preset_t next = selected == preset ? APP_EQ_CUSTOM : preset;
-
-    audio_settings_error("select equalizer preset", app_settings_audio_select_eq_preset(next));
+    s_eq_changed = 1u;
+    eq_preview('B');
 }
 
 void app_ui_audio_eq_compare(void)
 {
-    s_eq_listening_before = !s_eq_listening_before;
-    eq_preview();
+    eq_preview(g_app_ui_audio_eq_side[0] == 'A' ? 'B' : 'A');
 }
 
+void app_ui_audio_eq_save(void)
+{
+    const audio_eq_gains_t saved = app_settings_audio_custom_eq();
+    const audio_eq_gains_t edited = eq_edited_gains();
+    int rc = app_settings_audio_save_custom_eq(edited);
+
+    if (rc != ERR_OK) {
+        audio_settings_error("save equalizer", rc);
+        return;
+    }
+    if (memcmp(&saved, &edited, sizeof(saved))) s_eq_previous = saved;
+    g_app_ui_audio_eq_side[0] = '-';
+    (void)wegui_mlist_Back_menu();
+    wegui_wait_key_release();
+    wegui_push_message_tip(0, wegui.setting.language == zh_CN ? "自定义已启用" : "Custom active", 1200u);
+}
+
+/* 退出单个滑条不退出列表；离开编辑列表时才撤销尚未保存的试听。 */
 void app_ui_audio_eq_end(void)
 {
-    if (!s_eq_open) return;
-    s_eq_open = 0u;
-
-    const audio_eq_gains_t saved = app_settings_audio_custom_eq();
-    const uint8_t changed = memcmp(&saved, &s_eq_edited, sizeof(saved)) != 0;
-
-    if (changed || app_settings_audio_eq_preset() != APP_EQ_CUSTOM) {
-        const int rc = app_settings_audio_save_custom_eq(s_eq_edited);
-        if (rc == ERR_OK) {
-            if (changed) {
-                s_eq_previous = saved;
-                s_eq_has_previous = 1u;
-            }
-            return;
-        }
-        audio_settings_error("save equalizer", rc);
-    }
-    (void)app_settings_audio_apply_eq();
+    if (g_app_ui_audio_eq_side[0] != '-')
+        audio_settings_error("restore equalizer", app_settings_audio_apply_eq());
 }
 #endif
 
@@ -274,6 +276,13 @@ void app_ui_draw_options_hint(void)
     lcd_draw_line(0, 12, SCREEN_WIDTH - 1, 12);
 }
 
+static uint8_t s_reset_confirm;
+
+void app_sys_factory_reset_begin(void)
+{
+    s_reset_confirm = 0u;
+}
+
 uint8_t app_sys_factory_reset_refresh(uint8_t frames, uint16_t time_count)
 {
     uint8_t chinese = wegui.setting.language == zh_CN;
@@ -283,16 +292,15 @@ uint8_t app_sys_factory_reset_refresh(uint8_t frames, uint16_t time_count)
     if (!app_ui_screen_is_on()) return 0u;
 
     lcd_clear_gram();
-    app_ui_draw_text_row(0, chinese ? "<取消" : "<Cancel", NULL,
-                         chinese ? "恢复并重启>" : "Reset>");
-    lcd_draw_line(0, 12, SCREEN_WIDTH - 1, 12);
-#if APP_TIME_EN
-    app_ui_draw_centered_text(17, chinese ? "设置与时钟" : "Settings and clock");
+    app_ui_draw_centered_text(0, chinese ? "恢复设置与时钟" : "Reset settings/time");
+#if APP_PLAYER_EN
+    app_ui_draw_centered_text(13, chinese ? "清游戏记录/听歌时长" : "Clear games/playtime");
 #else
-    app_ui_draw_centered_text(17, chinese ? "已保存的设置" : "Saved settings");
+    app_ui_draw_centered_text(13, chinese ? "清除游戏记录" : "Clear game records");
 #endif
-    app_ui_draw_centered_text(30, chinese ? "将恢复为默认值" : "return to defaults");
-    app_ui_draw_centered_text(45, chinese ? "部分使用记录将清除" : "Some records erased");
+    app_ui_draw_centered_text(26, chinese ? "保留SD卡文件" : "Keep SD files");
+    app_ui_draw_option_row(2, chinese ? "取消" : "Cancel", NULL, !s_reset_confirm);
+    app_ui_draw_option_row(3, chinese ? "恢复并重启" : "Reset and reboot", NULL, s_reset_confirm);
     return 1u;
 }
 
@@ -319,17 +327,32 @@ void app_ui_draw_option_row(uint8_t row, char *label, char *value, uint8_t selec
     lcd_set_driver_mode(write_1);
 }
 
-void app_ui_draw_action_panel(char *title, char *const *choices, uint8_t count, uint8_t focus)
+static void draw_action_panel(char *title, char *const *choices, uint8_t count, uint8_t focus,
+                              char *down)
 {
-    const int16_t left = 9, right = 118;
+    uint8_t playback = down != NULL;
+    const int16_t left = playback ? 4 : 9, right = 127 - left;
     uint8_t width = (uint8_t)((right - left - 3) / count);
 
     lcd_set_driver_mode(write_0);
-    lcd_fill_box(left, 14, right, 60);
+    if (playback) lcd_fill_box(0, 12, SCREEN_WIDTH - 1, SCREEN_HIGH - 1);
+    else lcd_fill_box(left, 14, right, 60);
     lcd_set_driver_mode(write_1);
-    lcd_draw_box(left, 14, right, 60);
+    lcd_draw_box(left, 14, right, playback ? 62 : 60);
     lcd_draw_line(left + 2, 30, right - 2, 30);
-    app_ui_draw_centered_text(17, title);
+    if (playback) {
+        char *info = wegui.setting.language == zh_CN ? "信息" : "Info";
+        int16_t x = right - 4 - (int16_t)lcd_get_utf8_string_xlen(down);
+        lcd_draw_line(left + 7, 18, left + 7, 26);
+        lcd_draw_line(left + 4, 21, left + 7, 18);
+        lcd_draw_line(left + 10, 21, left + 7, 18);
+        lcd_draw_utf8_string(left + 13, 17, info);
+        app_ui_draw_centered_text(17, title);
+        lcd_draw_line(x - 7, 18, x - 7, 26);
+        lcd_draw_line(x - 10, 23, x - 7, 26);
+        lcd_draw_line(x - 4, 23, x - 7, 26);
+        lcd_draw_utf8_string(x, 17, down);
+    } else app_ui_draw_centered_text(17, title);
     for (uint8_t i = 0u; i < count; i++) {
         int16_t x = (int16_t)(left + 2 + i * width);
         int16_t label_width = (int16_t)lcd_get_utf8_string_xlen(choices[i]);
@@ -341,16 +364,126 @@ void app_ui_draw_action_panel(char *title, char *const *choices, uint8_t count, 
         lcd_draw_utf8_string(x + (width - label_width) / 2, 33, choices[i]);
         lcd_set_driver_mode(write_1);
     }
+#if APP_PLAYER_EN
+    if (playback && wegui.menu == &m_music_play && focus == 2u && g_app_screen_manual_guard) {
+        app_ui_draw_centered_text(47, wegui.setting.language == zh_CN ? "长按中键唤醒" : "Hold OK to wake");
+        return;
+    }
+#endif
     app_ui_draw_centered_text(47, wegui.setting.language == zh_CN ? "左右选 中键确认" : "L/R: Pick  OK: Go");
+}
+
+void app_ui_draw_action_panel(char *title, char *const *choices, uint8_t count, uint8_t focus)
+{
+    draw_action_panel(title, choices, count, focus, NULL);
+}
+
+void app_ui_draw_content_actions(char *title, char *down, char *const *choices, uint8_t focus)
+{
+    draw_action_panel(title, choices, 3u, focus, down);
+}
+
+/* 标题、页码和滚动值分开绘制，不让外部文件名覆盖标签。 */
+void app_ui_info_header(char *title, uint8_t page, uint8_t count)
+{
+    char number[8];
+    lcd_clear_gram();
+    lcd_set_driver_mode(write_1);
+    snprintf(number, sizeof(number), "%u/%u", (unsigned)page, (unsigned)count);
+    app_ui_draw_text_row(0, wegui.setting.language == zh_CN ? "<返回" : "<Back", title, number);
+    if (page > 1u) {
+        lcd_draw_line(98, 4, 101, 1);
+        lcd_draw_line(101, 1, 104, 4);
+    }
+    if (page < count) {
+        lcd_draw_line(98, 7, 101, 10);
+        lcd_draw_line(101, 10, 104, 7);
+    }
+}
+
+void app_ui_info_row(uint8_t row, char *label, const char *value, uint32_t elapsed)
+{
+    int16_t x = 6 + (int16_t)lcd_get_utf8_string_xlen(label);
+    int16_t y = 13 * (row + 1);
+    int16_t offset = 0, overflow;
+
+    if (!value || !value[0]) value = "--";
+    lcd_draw_utf8_string(1, y, label);
+    overflow = (int16_t)lcd_get_utf8_string_xlen((char *)value) - (127 - x);
+    if (overflow > 0) {
+        int32_t step = (int32_t)(elapsed / 45u % (overflow + 48u)) - 20;
+        if (step > 0) offset = step > overflow ? overflow : (int16_t)step;
+    }
+    lcd_set_driver_box(x, y, 126, y + 11);
+    lcd_set_driver_mode(write_1_inBox);
+#if WEGUI_FONT_CHINESE_EN == 2
+    fb_text_draw(x - offset, y, value);
+#else
+    lcd_draw_utf8_string(x - offset, y, (char *)value);
+#endif
+    lcd_set_driver_mode(write_1);
+    lcd_set_driver_box(0, 0, 127, 63);
+}
+
+void app_ui_info_size(uint8_t row, uint32_t size)
+{
+    char text[20];
+    uint32_t unit = size >= 1048576u ? 1048576u : 1024u;
+    if (size < 1024u) snprintf(text, sizeof(text), "%lu B", (unsigned long)size);
+    else {
+        uint32_t tenths = (size / unit) * 10u + (size % unit * 10u + unit / 2u) / unit;
+        snprintf(text, sizeof(text), "%lu.%lu %s", (unsigned long)(tenths / 10u),
+                 (unsigned long)(tenths % 10u), unit == 1024u ? "KB" : "MB");
+    }
+    app_ui_info_row(row, wegui.setting.language == zh_CN ? "大小" : "Size", size ? text : "--", 0u);
+}
+
+/* 和游戏工作区一样仅有一个使用者。确认只保护仍在进行中的对局。 */
+static uint8_t s_pause_action, s_pause_down;
+
+uint8_t app_ui_game_pause_key(uint8_t *focus, uint8_t key, uint8_t event, uint8_t portrait)
+{
+    if (key == 5u) {
+        uint8_t confirm = s_pause_down && event == end_short_press;
+        s_pause_down = event == start_short_press;
+        if (!confirm) return 0u;
+        wegui_wait_key_release();
+        if (s_pause_action) {
+            uint8_t action = s_pause_action;
+            s_pause_action = 0u;
+            if (!*focus) return 0u;
+            *focus = action;
+            return 1u;
+        }
+        if (!*focus) return 1u;
+        s_pause_action = *focus;
+        *focus = 0u;
+    } else if (event == start_short_press && !s_pause_down) {
+        if (key == (portrait ? 1u : 2u) && *focus) --*focus;
+        if (key == (portrait ? 3u : 4u) && *focus < (s_pause_action ? 1u : 2u)) ++*focus;
+    }
+    return 0u;
+}
+
+uint8_t app_ui_game_pause_options(char **title, char **choices)
+{
+    uint8_t zh = wegui.setting.language == zh_CN;
+    choices[0] = zh ? "继续" : "Go";
+    choices[1] = zh ? "重玩" : "New";
+    choices[2] = zh ? "退出" : "Exit";
+    *title = zh ? "已暂停" : "Paused";
+    if (!s_pause_action) return 3u;
+    *title = zh ? (s_pause_action == 1u ? "确认重玩" : "确认退出") : "End game?";
+    choices[1] = choices[s_pause_action];
+    choices[0] = zh ? "取消" : "Cancel";
+    return 2u;
 }
 
 void app_ui_draw_game_pause(uint8_t focus)
 {
-    uint8_t chinese = wegui.setting.language == zh_CN;
-    char *choices[] = {chinese ? "继续" : "Go", chinese ? "重玩" : "New",
-                       chinese ? "退出" : "Exit"};
-
-    app_ui_draw_action_panel(chinese ? "已暂停" : "Paused", choices, 3u, focus);
+    char *title, *choices[3];
+    uint8_t count = app_ui_game_pause_options(&title, choices);
+    app_ui_draw_action_panel(title, choices, count, focus);
 }
 
 void app_ui_draw_centered_text(int16_t y, char *text)
@@ -433,6 +566,9 @@ static void app_ui_draw_menu_status(int16_t y)
     int16_t bottom = (int16_t)(y + 11);
 
     if (y >= SCREEN_HIGH || bottom < 0) return;
+#if APP_PLAYER_EN
+    if (wegui.menu == &m_music_scope && y == 0) app_player_ui_draw_scope_hint();
+#endif
     lcd_set_driver_mode(write_0);
     lcd_fill_box(76 - right_margin, y < 0 ? 0 : y, SCREEN_WIDTH - 1 - right_margin,
                  bottom >= SCREEN_HIGH ? SCREEN_HIGH - 1 : bottom);
@@ -456,7 +592,8 @@ static void app_ui_draw_menu_status(int16_t y)
  *  UI 任务
  * ================================================================ */
 
-#define UI_TASK_STACK_WORDS  384u /**< UI 任务栈（字） */
+/* 按键、菜单回调及设置落盘可在同一条调用链中，另外预留 FPU 上下文。 */
+#define UI_TASK_STACK_WORDS  448u
 
 static void app_ui_program_key(uint8_t key, Key_return_t ev);
 
@@ -542,9 +679,10 @@ static void ui_app_task(void *arg)
 #endif
         wegui_loop_func();
 #if APP_USB_MSC_EN
-        if (app_usb_reader_poll()) {
+        int ejected = app_usb_reader_poll();
+        if (ejected) {
             g_app_storage_usb_on = 0u;
-            app_ui_screen_notify_usb_ejected();
+            app_ui_screen_notify_usb_ejected(ejected < 0);
         }
 #endif
 #if APP_PLAYER_EN
@@ -555,10 +693,6 @@ static void ui_app_task(void *arg)
 #endif
         app_ui_screen_events_poll(os_svc_get_tick_ms());
 
-#if APP_PLAYER_EN || APP_USB_AUDIO_EN
-        if (s_eq_open && !app_ui_custom_eq_menu_contains(wegui.menu))
-            app_ui_audio_eq_end();
-#endif
         app_ui_screen_idle();
         /* 亮屏后重新安排按键扫描，避免连续补跑熄屏期间的周期。 */
         if (app_ui_screen_take_wake()) prev_ms = os_svc_get_tick_ms();
@@ -571,8 +705,7 @@ static void ui_app_task(void *arg)
  *  公开 API
  * ================================================================ */
 
-/* 游戏页面互斥共用静态区，uint64_t 保证状态所需的 8 字节对齐。 */
-static uint64_t s_game_workspace[(APP_UI_GAME_BYTES + 7u) / 8u];
+app_ui_workspace_t g_app_ui_workspace;
 static uint8_t s_game_borrowed;
 
 /* 独占借用游戏状态区。 */
@@ -581,13 +714,14 @@ void *app_ui_game_acquire(uint32_t bytes)
     if (s_game_borrowed || !bytes || bytes > APP_UI_GAME_BYTES)
         return NULL;
     s_game_borrowed = 1u;
-    return s_game_workspace;
+    s_pause_action = s_pause_down = 0u;
+    return g_app_ui_workspace.game;
 }
 
 /* 归还状态区，不清除内容。 */
 void app_ui_game_release(void *state)
 {
-    if (state && state == s_game_workspace) s_game_borrowed = 0u;
+    if (state && state == g_app_ui_workspace.game) s_game_borrowed = 0u;
 }
 
 #define GAME_RECORD_VISIBLE_ROWS 4u
@@ -792,7 +926,8 @@ static void help_key(uint8_t key, Key_return_t event)
 {
     uint8_t count;
 
-    if (event != start_short_press) return;
+    if (key == 5u && event == end_short_press) key = 2u;
+    else if (event != start_short_press) return;
     if (key == 2u) {
         (void)wegui_mlist_Back_menu();
         wegui_wait_key_release();
@@ -814,19 +949,29 @@ static void app_ui_program_key(uint8_t key, Key_return_t ev)
         help_key(key, ev);
     else if (wegui.menu->menuType == mPorgram &&
              wegui.menu->menuPar.mPorgram_Par.refresh_fun == app_sys_project_refresh &&
-             key == 2u && ev == start_short_press) {
-        (void)wegui_mlist_Back_menu();
+             (ev == start_short_press || (key == 5u && ev == end_short_press))) {
+        if (key == 2u || (key == 5u && ev == end_short_press)) (void)wegui_mlist_Back_menu();
+        else if (key == 4u) app_sys_project_instructions();
+        else return;
         wegui_wait_key_release();
-    } else if (wegui.menu == &m_clock_show)
+    } else if (wegui.menu == &m_clock_show || wegui.menu == &m_clock_time_settings)
         app_clock_user_key(key, ev);
     else if (wegui.menu == &m_clock_stopwatch || wegui.menu == &m_clock_countdown)
         app_clock_tools_key(key, ev);
     else if (wegui.menu == &m_clock_alarm)
         app_clock_alarm_key(key, ev);
-    else if (wegui.menu == &m_sys_factory_reset && ev == start_short_press) {
-        if (key == 2u) (void)wegui_mlist_Back_menu();
-        else if (key == 4u) app_sys_factory_reset();
-        else return;
+    else if (wegui.menu == &m_sys_factory_reset &&
+             (ev == start_short_press || (key == 5u && ev == end_short_press))) {
+        if (key == 5u && ev == end_short_press) key = 4u;
+        if (key == 1u || key == 3u) {
+            s_reset_confirm = key == 3u;
+            wegui.redraw = 1u;
+        } else if (key == 2u || (key == 4u && !s_reset_confirm)) {
+            (void)wegui_mlist_Back_menu();
+        } else if (key == 4u) {
+            s_reset_confirm = 0u;
+            app_sys_factory_reset();
+        } else return;
         wegui_wait_key_release();
     } else if (wegui.menu == &m_sys_screen_light && ev == start_short_press) {
         (void)wegui_mlist_Back_menu();

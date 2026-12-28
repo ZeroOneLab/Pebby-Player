@@ -34,8 +34,10 @@
 
 #if APP_USB_MSC_EN
 static sd_dev_t *s_sd;
+static volatile uint8_t s_usb_reader_pending; /* USB 中断也会查询交接状态。 */
 
 /* MSC 工作任务与本地卷交替独占同一个 SD 块设备。 */
+static uint8_t sd_usb_handoff_pending(void) { return s_usb_reader_pending; }
 static int sd_usb_media_init(void) { return sd_dev_init(s_sd); }
 static void sd_usb_media_deinit(void) { sd_dev_deinit(s_sd); }
 
@@ -67,6 +69,7 @@ static const usb_msc_media_t s_sd_usb_media = {
     .capacity = sd_usb_media_capacity,
     .read     = sd_usb_media_read,
     .write    = sd_usb_media_write,
+    .handoff_pending = sd_usb_handoff_pending,
 };
 #endif
 
@@ -79,22 +82,65 @@ uint8_t app_usb_is_active(void)
 static uint32_t s_usb_retry_ms;
 static os_mutex_handle_t s_usb_lock;
 static uint8_t s_usb_stop_warned;
+#define APP_USB_RECONNECT_MS     150u
 #if APP_USB_AUDIO_EN
 #define APP_USB_AUDIO_ENUM_MS    3000u
-#define APP_USB_RECONNECT_MS     150u
 static audio_dev_base_t *s_audio_dev;
 static uint8_t s_usb_audio_requested;
+static uint8_t s_audio_checked; /* 本次外供连接已处理过，手动关闭后不抢回 */
 static uint32_t s_usb_audio_enum_deadline;
 #endif
 #if APP_USB_MSC_EN
 #define APP_USB_READER_WAIT_MS  3000u
+#define APP_USB_FIRST_CMD_MS    1000u   /* USB 启动后的首个存储命令等待上限 */
 static uint8_t s_usb_msc_ready;
 static uint8_t s_usb_reader_requested;
-static uint8_t s_usb_reader_pending;
 static uint32_t s_usb_reader_since_ms;
 #endif
 #if APP_USB_GATE_BY_POWER && APP_POWER_EN
 static uint8_t s_usb_external;
+#endif
+
+#if APP_USB_MSC_EN || APP_USB_AUDIO_EN
+int app_usb_check_enable(app_usb_target_t target)
+{
+    int rc = ERR_OK;
+    if (os_svc_in_isr()) return ERR_WRONG_CONTEXT;
+    if (!s_usb_lock) return ERR_NOT_READY;
+#if APP_USB_GATE_BY_POWER && APP_POWER_EN
+    /* 开启前必须拿到有效快照，不能用生命周期轮询缓存的上次外供状态。 */
+    app_power_status_t power;
+    if (app_power_get_status(&power) != ERR_OK || power.rechecking) return ERR_AGAIN;
+    if (power.supply != APP_POWER_SUPPLY_EXTERNAL) return ERR_NO_DEVICE;
+#endif
+    if (os_svc_mutex_lock(s_usb_lock, OS_NO_WAIT) != ERR_OK) return ERR_BUSY;
+    switch (target) {
+#if APP_USB_MSC_EN
+    case APP_USB_READER:
+#if APP_USB_AUDIO_EN
+        if (s_usb_audio_requested) { rc = ERR_LOCKED; break; }
+#endif
+        if (!s_sd || sd_dev_is_available(s_sd) != ERR_OK) rc = ERR_NODEV;
+        break;
+#endif
+#if APP_USB_AUDIO_EN
+    case APP_USB_SOUND:
+#if APP_USB_MSC_EN
+        if (s_usb_reader_requested) { rc = ERR_LOCKED; break; }
+#endif
+        if (!s_audio_dev || s_audio_dev->status != AUDIO_DEV_STAT_READY) rc = ERR_NOT_READY;
+        break;
+#endif
+    default: rc = ERR_NOT_SUPPORT; break;
+    }
+    /* 手机可能忽略串口。读卡器切换为独立 MSC 后，按新会话判断是否枚举成功。 */
+    if (rc == ERR_OK && target == APP_USB_SOUND && s_usb_started &&
+        usb_device_mode() == USB_DEVICE_MODE_CONSOLE &&
+        usb_device_host_configured() != ERR_OK)
+        rc = ERR_AGAIN;
+    os_svc_mutex_unlock(s_usb_lock);
+    return rc;
+}
 #endif
 
 /* 外供判断：查询失败时保持上次结果，避免电压抖动导致 USB 反复重启。 */
@@ -126,13 +172,16 @@ static uint8_t app_usb_needed(void)
     return 0u;
 }
 
-/* 串口和读卡器使用数据配置；声卡只在用户启用时枚举。 */
+/* 读卡器只向主机呈现 MSC。退出后按保存的串口开关恢复控制台。 */
 static usb_device_mode_t app_usb_requested_mode(void)
 {
 #if APP_USB_AUDIO_EN
     if (s_usb_audio_requested) return USB_DEVICE_MODE_AUDIO;
 #endif
-    return USB_DEVICE_MODE_DATA;
+#if APP_USB_MSC_EN
+    if (s_usb_reader_requested) return USB_DEVICE_MODE_READER;
+#endif
+    return USB_DEVICE_MODE_CONSOLE;
 }
 
 #if APP_USB_AUDIO_EN
@@ -157,46 +206,71 @@ static int app_usb_audio_disable(void)
     return ret;
 }
 
+/* 调用方持有生命周期锁。手动/自动开启共用设备检查、播放器预约和失败回滚。 */
+static int app_usb_audio_enable(void)
+{
+    int ret;
+    if (s_usb_audio_requested) return ERR_OK;
+    if (!app_usb_external() || !s_audio_dev || s_audio_dev->status != AUDIO_DEV_STAT_READY)
+        return ERR_NOT_READY;
+#if APP_USB_MSC_EN
+    if (s_usb_reader_requested) return ERR_LOCKED;
+#endif
+#if APP_PLAYER_EN
+    ret = app_player_reserve_usb_audio(1u);
+    if (ret != ERR_OK) return ret;
+#endif
+    ret = usb_audio_svc_start(s_audio_dev);
+    if (ret != ERR_OK) {
+#if APP_PLAYER_EN
+        (void)app_player_reserve_usb_audio(0u);
+#endif
+        return ret;
+    }
+    s_usb_audio_requested = 1u;
+    if (s_usb_started && usb_device_mode() == USB_DEVICE_MODE_AUDIO)
+        app_usb_audio_wait_for_host();
+    return ERR_OK;
+}
+
 int app_usb_audio_set(uint8_t enabled)
 {
-    int ret = ERR_OK;
-
+    int ret;
     if (os_svc_in_isr()) return ERR_WRONG_CONTEXT;
     if (!s_usb_lock) return ERR_NOT_READY;
     if (os_svc_mutex_lock(s_usb_lock, OS_WAIT_FOREVER) != ERR_OK) return ERR_BUSY;
-
-    if (!enabled) {
-        ret = app_usb_audio_disable();
-    } else if (!s_usb_audio_requested) {
-        if (!app_usb_external() || !s_audio_dev || s_audio_dev->status != AUDIO_DEV_STAT_READY) {
-            ret = ERR_NOT_READY;
-            goto done;
-        }
-#if APP_USB_MSC_EN
-        if (s_usb_reader_requested) {
-            ret = ERR_LOCKED;
-            goto done;
-        }
-#endif
-#if APP_PLAYER_EN
-        ret = app_player_reserve_usb_audio(1u);
-        if (ret != ERR_OK) goto done;
-#endif
-        ret = usb_audio_svc_start(s_audio_dev);
-        if (ret != ERR_OK) {
-#if APP_PLAYER_EN
-            (void)app_player_reserve_usb_audio(0u);
-#endif
-            goto done;
-        }
-        s_usb_audio_requested = 1u;
-        if (s_usb_started && usb_device_mode() == USB_DEVICE_MODE_AUDIO)
-            app_usb_audio_wait_for_host();
-    }
-
-done:
+    s_audio_checked = 1u;
+    ret = enabled ? app_usb_audio_enable() : app_usb_audio_disable();
     os_svc_mutex_unlock(s_usb_lock);
     return ret;
+}
+
+/* 每次外供连接最多自动尝试一次。已有数据通道时等主机配置完成，避免电源适配器
+ * 占住耳机。无其他 USB 需求时直接枚举 UAC，超时由原有流程释放音频。 */
+static void app_usb_audio_auto_connect(void)
+{
+    int ret;
+    if (s_audio_checked) return;
+#if APP_USB_GATE_BY_POWER && APP_POWER_EN
+    app_power_status_t power;
+    if (app_power_get_status(&power) != ERR_OK || power.rechecking ||
+        power.supply != APP_POWER_SUPPLY_EXTERNAL) return;
+#endif
+    if (!app_settings_usb_audio_auto() || s_usb_audio_requested
+#if APP_USB_MSC_EN
+        || s_usb_reader_requested
+#endif
+#if APP_PLAYER_EN
+        || app_player_is_busy()
+#endif
+    ) {
+        s_audio_checked = 1u;
+        return;
+    }
+    if (app_usb_needed() && (!s_usb_started || usb_device_host_configured() != ERR_OK)) return;
+    s_audio_checked = 1u;
+    ret = app_usb_audio_enable();
+    if (ret != ERR_OK) LOG_W("[USB] auto audio skipped: %d", ret);
 }
 
 int app_usb_audio_get(uint8_t *enabled)
@@ -248,16 +322,16 @@ static int app_usb_reader_close(void)
 }
 
 /* 持有生命周期锁，在任务中处理弹出或枚举后的介质交接。 */
-static uint8_t app_usb_reader_update(void)
+static int app_usb_reader_update(void)
 {
     int ret;
 
     if (!s_usb_reader_requested || !s_usb_started ||
-        usb_device_mode() != USB_DEVICE_MODE_DATA) return 0u;
+        usb_device_mode() != USB_DEVICE_MODE_READER) return 0u;
     if (!s_usb_reader_pending) {
         if (!usb_msc_svc_is_ejected()) return 0u;
-        (void)app_usb_reader_close();
-        return 1u;
+        ret = app_usb_reader_close();
+        return ret == ERR_OK ? 1 : ret;
     }
     ret = usb_device_host_configured();
     if (ret == ERR_OK) {
@@ -293,7 +367,7 @@ static int app_usb_start(usb_device_mode_t mode, uint8_t wait)
     if (s_usb_started) return ERR_OK;
 
 #if APP_USB_MSC_EN
-    if (mode == USB_DEVICE_MODE_DATA && s_sd) {
+    if (mode == USB_DEVICE_MODE_READER && s_sd) {
         ret = app_usb_msc_start();
         if (ret != ERR_OK) return ret;
     }
@@ -309,8 +383,8 @@ static int app_usb_start(usb_device_mode_t mode, uint8_t wait)
         app_usb_audio_wait_for_host();
 #endif
 #if APP_USB_MSC_EN
-    /* 重新枚举后，从数据模式启动时重新计时。 */
-    if (mode == USB_DEVICE_MODE_DATA && s_usb_reader_pending)
+    /* 切换模式的断开间隔不计入读卡器的枚举和首命令等待时间。 */
+    if (mode == USB_DEVICE_MODE_READER && s_usb_reader_pending)
         s_usb_reader_since_ms = os_svc_get_tick_ms();
 #endif
 #if APP_LOG_USB_CDC_EN
@@ -335,7 +409,7 @@ static int app_usb_stop(void)
 #if APP_USB_MSC_EN
     uint8_t enabled = 0u;
 
-    if (usb_device_mode() == USB_DEVICE_MODE_DATA && s_usb_msc_ready) {
+    if (usb_device_mode() == USB_DEVICE_MODE_READER && s_usb_msc_ready) {
         if (usb_msc_svc_get_enabled(&enabled) != ERR_OK) return ERR_NOT_READY;
         if (enabled) {
             ret = usb_msc_svc_set_enabled(0u);
@@ -361,7 +435,7 @@ int app_usb_reader_set(uint8_t enabled)
 
     if (enabled) {
 #if APP_USB_AUDIO_EN
-        /* 声卡关闭后可先排队，介质交接等数据模式枚举完成。 */
+        /* 声卡关闭后可先排队，介质交接等读卡器枚举完成。 */
         if (s_usb_audio_requested) {
             ret = ERR_LOCKED;
             goto done;
@@ -374,6 +448,9 @@ int app_usb_reader_set(uint8_t enabled)
         ret = app_usb_msc_start();
         if (ret != ERR_OK || s_usb_reader_requested) goto done;
         s_usb_reader_requested = 1u;
+#if APP_USB_AUDIO_EN
+        s_audio_checked = 1u;
+#endif
         s_usb_reader_pending = 1u;
         s_usb_reader_since_ms = os_svc_get_tick_ms();
         ret = ERR_OK;
@@ -411,9 +488,9 @@ int app_usb_reader_get(uint8_t *enabled)
 }
 
 /* UI 任务负责卷交接，避免既有卸载清理等待阻塞主任务的按键扫描。 */
-uint8_t app_usb_reader_poll(void)
+int app_usb_reader_poll(void)
 {
-    uint8_t ejected = 0u;
+    int ejected = 0;
 
 #if APP_USB_MSC_EN
     if (os_svc_in_isr() || !s_usb_lock) return 0u;
@@ -454,7 +531,7 @@ done:
 
 void app_usb_init(void)
 {
-#if APP_USB_VCP_EN
+#if APP_USB_VCP_EN || APP_USB_AUDIO_EN
     int ret = app_settings_usb_init();
     if (ret != ERR_OK) LOG_E("[BOOT] USB settings load failed: %d", ret);
 #endif
@@ -475,7 +552,7 @@ int app_usb_set_sd_device(sd_dev_t *dev)
 {
     if (!dev) return ERR_PARAM;
     s_sd = dev;
-    return s_usb_started && usb_device_mode() == USB_DEVICE_MODE_DATA ?
+    return s_usb_started && usb_device_mode() == USB_DEVICE_MODE_READER ?
            app_usb_msc_start() : ERR_OK;
 }
 #endif
@@ -511,15 +588,14 @@ void app_usb_update(void)
     usb_device_mode_t mode;
     uint32_t now;
     int ret;
-#if APP_USB_AUDIO_EN
     uint8_t reconnect = 0u;
-#endif
 
     if (!s_usb_lock) return;
     if (os_svc_mutex_lock(s_usb_lock, 0u) != ERR_OK) return;
     now = os_svc_get_tick_ms();
     if (!app_usb_external()) {
 #if APP_USB_AUDIO_EN
+        s_audio_checked = 0u;
         ret = app_usb_audio_disable();
         if (ret != ERR_OK) LOG_W("[USB] audio stop: %d", ret);
 #endif
@@ -529,14 +605,15 @@ void app_usb_update(void)
 #endif
         goto stop;
     }
+#if APP_USB_AUDIO_EN
+    app_usb_audio_auto_connect();
+#endif
     if (!app_usb_needed()) goto stop;
     mode = app_usb_requested_mode();
-#if APP_USB_AUDIO_EN
     if (s_usb_started && usb_device_mode() != mode) {
         reconnect = 1u;
         goto stop;
     }
-#endif
 
     if (!s_usb_started) {
         if (s_usb_retry_ms != 0u && (int32_t)(now - s_usb_retry_ms) < 0) goto done;
@@ -563,6 +640,9 @@ void app_usb_update(void)
     }
 
 #if APP_USB_AUDIO_EN
+    /* 主机复位给重新枚举留出时间。已配置的挂起状态仍视为连接。 */
+    if (s_usb_audio_requested && !s_usb_audio_enum_deadline &&
+        usb_device_host_configured() != ERR_OK) app_usb_audio_wait_for_host();
     if (s_usb_audio_enum_deadline) {
         ret = usb_device_host_configured();
         if (ret == ERR_OK) {
@@ -581,7 +661,7 @@ void app_usb_update(void)
 #if APP_USB_MSC_EN
 #if APP_UI_EN
     /* UI 任务交接介质。主任务只撤销超过期限仍未完成枚举的请求。 */
-    if (s_usb_reader_pending && usb_device_mode() == USB_DEVICE_MODE_DATA &&
+    if (s_usb_reader_pending && usb_device_mode() == USB_DEVICE_MODE_READER &&
         usb_device_host_configured() != ERR_OK &&
         (uint32_t)(now - s_usb_reader_since_ms) >= APP_USB_READER_WAIT_MS) {
         uint8_t state = USB_DEVICE_STATE_DISCONNECTED;
@@ -595,6 +675,10 @@ void app_usb_update(void)
 #else
     (void)app_usb_reader_update();
 #endif
+#if USBD_MSC_DEFER_FIRST_CBW
+    if (s_usb_reader_requested && usb_device_mode() == USB_DEVICE_MODE_READER)
+        usb_device_msc_poll((uint32_t)(now - s_usb_reader_since_ms) >= APP_USB_FIRST_CMD_MS);
+#endif
 #endif
     if (app_usb_needed()) goto done;
 
@@ -603,9 +687,7 @@ stop:
     if (s_usb_started) {
         ret = app_usb_stop();
         if (!s_usb_started) {
-#if APP_USB_AUDIO_EN
             if (reconnect) s_usb_retry_ms = os_svc_get_tick_ms() + APP_USB_RECONNECT_MS;
-#endif
             s_usb_stop_warned = 0u;
             if (ret == ERR_OK) LOG_I("[USB] stopped");
             else LOG_W("[USB] stop: %d", ret);
@@ -633,7 +715,7 @@ int app_usb_reader_get(uint8_t *enabled)
 }
 
 /* 未编译 USB 时无介质交接需要处理。 */
-uint8_t app_usb_reader_poll(void)
+int app_usb_reader_poll(void)
 {
     return 0u;
 }

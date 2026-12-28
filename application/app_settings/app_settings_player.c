@@ -26,7 +26,7 @@ int16_t g_app_player_scroll[APP_PLAYER_SCROLL_COUNT] = {
 
 static uint8_t          s_mode = APP_PLAYER_MODE_DEFAULT;
 static uint8_t          s_scope = APP_PLAYER_SCOPE_DEFAULT;
-static uint8_t          s_display_flags = APP_PLAYER_DISPLAY_LYRIC;
+static uint8_t          s_display_flags = APP_PLAYER_DISPLAY_DEFAULT;
 static int16_t          s_lyric_offset_ms;
 static settings_group_t s_player_group;
 static uint8_t s_listening_ready;
@@ -62,7 +62,7 @@ static const param_item_t s_player_settings[] = {
              0, APP_PLAYER_MODE_COUNT - 1, mode_apply),
     PARAM_U8("player.scope", s_scope, APP_PLAYER_SCOPE_DEFAULT,
              0, APP_PLAYER_SCOPE_COUNT - 1, scope_apply),
-    PARAM_U8("player.display_flags", s_display_flags, APP_PLAYER_DISPLAY_LYRIC,
+    PARAM_U8("player.display_flags", s_display_flags, APP_PLAYER_DISPLAY_DEFAULT,
              0, APP_PLAYER_DISPLAY_MASK, display_apply),
     PARAM_I16("player.lyric_offset", s_lyric_offset_ms, 0,
               -APP_PLAYER_LYRIC_OFFSET_MAX_MS, APP_PLAYER_LYRIC_OFFSET_MAX_MS,

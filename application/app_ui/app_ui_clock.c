@@ -9,6 +9,7 @@
 #include "app_ui_menu.h"
 #include "app_ui_clock.h"
 #include "app_ui_screen.h"
+#include "app_ui_system.h"
 #include "app_settings_ui.h"
 #if APP_USB_AUDIO_EN
 #include "app_usb.h"
@@ -32,16 +33,18 @@
 #include <stdio.h>
 #include <string.h>
 
-int16_t g_app_clock_year = 2000;
-int16_t g_app_clock_month = 1;
-int16_t g_app_clock_day = 1;
-int16_t g_app_clock_hour = 0;
-int16_t g_app_clock_minute = 0;
-int16_t g_app_clock_second = 0;
-
-static uint8_t  sHour, sMinute, sSecond;
-static uint16_t sYear;
-static uint8_t  sMonth, sDay, sWeekday;
+/* 首页保留实时值，调时只在内存中预览，确认后一次提交。 */
+static time_calendar_t s_clock_home = { .year = TIME_YEAR_MIN, .month = 1u, .day = 1u };
+enum { CLOCK_EDIT_WAIT_RTC, CLOCK_EDIT_READY, CLOCK_EDIT_SAVE_FAILED };
+static struct {
+    time_calendar_t value;  /**< 当前有效的预览值 */
+    time_calendar_t draft;  /**< 仅 changed 标记的字段有效，经过短月也保留原来选的日 */
+    uint32_t last_step_ms;
+    time_field_t field;
+    uint8_t changed;
+    uint8_t state;
+    uint8_t from_home;
+} s_clock_edit;
 
 static uint8_t s_clock_dirty = 1u;
 #if APP_POWER_EN && APP_USB_AUDIO_EN
@@ -49,7 +52,7 @@ static uint8_t s_clock_shown_uac;
 #endif
 static uint32_t s_last_update_ms;
 #if APP_PLAYER_EN
-static uint8_t s_clock_music_playing;
+static uint8_t s_clock_music_active;
 #endif
 
 #if APP_AUDIO_EN
@@ -89,18 +92,10 @@ static void clock_close_volume_tip(void)
 }
 #endif
 
-/* 快捷入口沿用原来的 RTC 滑条，左键回到时钟画面。 */
-static menu_t s_clock_quick_settings = {
-    .fatherMenu = &m_clock_show,
-    .subMenu = &m_clock_time_settings_year,
-    .titel = { .str_zh_CN = "时钟设置", .str_en_US = "Set Time" },
-    .menuType = mList,
-};
-
-/* 时钟位图：11 个 20×40 字形（数字 0~9 + 冒号），每字形 100 字节、下 8 点对齐逐行扫描。
+/* 时钟位图：10 个 20×40 数字，每字形 100 字节、下 8 点对齐逐行扫描。
  * 定义在本文件而非头文件：头文件里的 static 数组会被每个包含它的 .c 各实例化一份。
  * 补字模出自配套工具 WeGui Tool。 */
-static const uint8_t image_clock_time[11][100] = {
+static const uint8_t image_clock_time[10][100] = {
     {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x80, 0x80, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0xF0, 0x7C, 0x0E, 0x03, 0x01, 0x00, 0x00, 0x00, 0x00, 0x01, 0x03, 0x06, 0x7C, 0xF0, 0x80, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x03, 0x1F, 0x7C, 0xE0, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0xC0, 0x7C, 0x1F, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x02, 0x02, 0x02, 0x02, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, /*"0",0*/
     {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x02, 0x02, 0x02, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF,
@@ -121,114 +116,109 @@ static const uint8_t image_clock_time[11][100] = {
      0x1C, 0x38, 0x38, 0x74, 0xE6, 0xC3, 0x81, 0x00, 0x00, 0x00, 0x00, 0x00, 0x3F, 0x7F, 0xC1, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC3, 0x7F, 0x3F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00}, /*"8",8*/
     {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xF0, 0xFC, 0x0E, 0x03, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x02, 0x0C, 0xF8, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x07, 0x1F, 0x38, 0x60, 0xC0, 0x80, 0x80, 0x80,
      0x80, 0x80, 0x40, 0x60, 0x30, 0x18, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0xE0, 0xE0, 0xE0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0xC0, 0x70, 0x3E, 0x0F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x03, 0x02, 0x02, 0x02, 0x02, 0x02, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, /*"9",9*/
-    {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x07,
-     0x07, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0xC0, 0xC0, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x03, 0x03, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, /*":",10*/
 };
 
-/* 设置失败后尝试回读；回读失败则保留最近的缓存，并明确提示。 */
-static void app_clock_set_failed(void)
-{
-    uint16_t year;
-    uint8_t month, day, weekday, hour, minute, second;
-    int ret = time_svc_get_time(&hour, &minute, &second);
+/* 仅取 lcd_res.c 中宋体 12×24 的数字，避免为秒钟链接整套 ASCII 字库。 */
+static const uint8_t clock_small_digits[10][36] = {
+    {0x00, 0x00, 0xC0, 0xE0, 0x30, 0x10, 0x10, 0x10, 0x60, 0xC0, 0x80, 0x00,
+     0x00, 0xFE, 0xFF, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0x00,
+     0x00, 0x00, 0x07, 0x0F, 0x18, 0x10, 0x10, 0x18, 0x0C, 0x07, 0x03, 0x00}, /* 0 */
+    {0x00, 0x00, 0x00, 0x40, 0x40, 0xC0, 0xF0, 0x00, 0x00, 0x00, 0x00, 0x00,
+     0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00,
+     0x00, 0x00, 0x00, 0x10, 0x10, 0x1F, 0x1F, 0x18, 0x10, 0x10, 0x00, 0x00}, /* 1 */
+    {0x00, 0x00, 0xC0, 0x20, 0x10, 0x10, 0x10, 0x10, 0x30, 0xE0, 0xC0, 0x00,
+     0x00, 0x01, 0x03, 0x03, 0x00, 0x80, 0x40, 0x30, 0x18, 0x0F, 0x03, 0x00,
+     0x00, 0x18, 0x1C, 0x12, 0x11, 0x10, 0x10, 0x10, 0x10, 0x18, 0x1E, 0x00}, /* 2 */
+    {0x00, 0x00, 0xE0, 0xA0, 0x10, 0x10, 0x10, 0x30, 0xE0, 0xC0, 0x00, 0x00,
+     0x00, 0x00, 0x01, 0x01, 0x00, 0x10, 0x10, 0x18, 0x2F, 0xE7, 0x80, 0x00,
+     0x00, 0x02, 0x0F, 0x0B, 0x10, 0x10, 0x10, 0x10, 0x08, 0x0F, 0x07, 0x00}, /* 3 */
+    {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0xE0, 0xF0, 0x00, 0x00, 0x00,
+     0x00, 0xC0, 0xB0, 0x98, 0x86, 0x83, 0x80, 0xFF, 0xFF, 0x80, 0x80, 0x80,
+     0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x10, 0x1F, 0x1F, 0x10, 0x10, 0x00}, /* 4 */
+    {0x00, 0x00, 0xC0, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x00,
+     0x00, 0x00, 0x1F, 0x08, 0x04, 0x04, 0x04, 0x04, 0x0C, 0xF8, 0xF0, 0x00,
+     0x00, 0x02, 0x0F, 0x0B, 0x10, 0x10, 0x10, 0x10, 0x08, 0x0F, 0x03, 0x00}, /* 5 */
+    {0x00, 0x00, 0x80, 0xE0, 0x20, 0x10, 0x10, 0x10, 0x70, 0x60, 0x00, 0x00,
+     0x00, 0xFE, 0xFF, 0x18, 0x08, 0x04, 0x04, 0x04, 0x0C, 0xF8, 0xF0, 0x00,
+     0x00, 0x01, 0x07, 0x0E, 0x18, 0x10, 0x10, 0x10, 0x18, 0x0F, 0x07, 0x00}, /* 6 */
+    {0x00, 0x00, 0x70, 0x10, 0x10, 0x10, 0x10, 0x10, 0x90, 0x70, 0x30, 0x00,
+     0x00, 0x00, 0x00, 0x00, 0x00, 0xE0, 0xF8, 0x0E, 0x03, 0x00, 0x00, 0x00,
+     0x00, 0x00, 0x00, 0x00, 0x0E, 0x1F, 0x1F, 0x00, 0x00, 0x00, 0x00, 0x00}, /* 7 */
+    {0x00, 0x80, 0xE0, 0x20, 0x10, 0x10, 0x10, 0x10, 0x30, 0xE0, 0xC0, 0x00,
+     0x00, 0x81, 0xE7, 0x3E, 0x1C, 0x18, 0x18, 0x38, 0x78, 0xE7, 0xC3, 0x00,
+     0x00, 0x07, 0x0F, 0x08, 0x10, 0x10, 0x10, 0x10, 0x18, 0x0F, 0x07, 0x00}, /* 8 */
+    {0x00, 0x80, 0xE0, 0x20, 0x10, 0x10, 0x10, 0x10, 0x60, 0xC0, 0x80, 0x00,
+     0x00, 0x1F, 0x3F, 0x60, 0x40, 0x40, 0x40, 0x20, 0x30, 0xFF, 0xFF, 0x00,
+     0x00, 0x00, 0x0C, 0x1C, 0x10, 0x10, 0x10, 0x08, 0x0E, 0x03, 0x00, 0x00}, /* 9 */
+};
 
-    if (ret == ERR_OK)
-        ret = time_svc_get_date(&year, &month, &day, &weekday);
-    if (ret == ERR_OK) {
-        sYear = year;
-        sMonth = month;
-        sDay = day;
-        sWeekday = weekday;
-        sHour = hour;
-        sMinute = minute;
-        sSecond = second;
+static void clock_draw_large_pair(int16_t x, uint8_t value)
+{
+    lcd_draw_bitmap(x, 11, 20, 40, image_clock_time[value / 10u]);
+    lcd_draw_bitmap(x + 20, 11, 20, 40, image_clock_time[value % 10u]);
+}
+
+static void clock_draw_large_colon(int16_t x)
+{
+    static const uint8_t dot[] = {0x06, 0x0F, 0x0F, 0x06};
+    lcd_draw_bitmap(x, 22, 4, 4, dot);
+    lcd_draw_bitmap(x, 37, 4, 4, dot);
+}
+
+static void clock_draw_small_pair(int16_t x, int16_t y, uint8_t value)
+{
+    lcd_draw_bitmap(x, y, 12, 24, clock_small_digits[value / 10u]);
+    lcd_draw_bitmap(x + 12, y, 12, 24, clock_small_digits[value % 10u]);
+}
+
+/* 两套字模可见像素分别位于 7..33 和 4..20，基线统一到第 44 行。 */
+static void clock_draw_time(const time_calendar_t *v)
+{
+    if (g_app_sys_small_seconds) {
+        clock_draw_large_pair(4, v->hour);
+        clock_draw_large_colon(46);
+        clock_draw_large_pair(52, v->minute);
+        lcd_fill_box(94, 31, 95, 32);
+        lcd_fill_box(94, 40, 95, 41);
+        clock_draw_small_pair(99, 24, v->second);
+    } else {
+        /* 等大数字调时，光标与两个冒号之间各留一列黑点。 */
+        uint8_t edit = wegui.menu == &m_clock_time_settings;
+        clock_draw_large_pair(-1, v->hour);
+        clock_draw_large_colon(39);
+        clock_draw_large_pair(edit ? 44 : 43, v->minute);
+        clock_draw_large_colon(edit ? 84 : 83);
+        clock_draw_large_pair(edit ? 89 : 87, v->second);
     }
+}
 
-    g_app_clock_year   = sYear;
-    g_app_clock_month  = sMonth;
-    g_app_clock_day    = sDay;
-    g_app_clock_hour   = sHour;
-    g_app_clock_minute = sMinute;
-    g_app_clock_second = sSecond;
+static void clock_edit_preview(void)
+{
+    time_calendar_t next = s_clock_home;
+    if (time_svc_merge_calendar(&next, &s_clock_edit.draft, s_clock_edit.changed) == ERR_OK) {
+        s_clock_edit.value = next;
+        if (s_clock_edit.state == CLOCK_EDIT_WAIT_RTC) s_clock_edit.state = CLOCK_EDIT_READY;
+    }
+}
+
+static void clock_sync(void)
+{
+    s_last_update_ms = os_svc_get_tick_ms();
+    if (time_svc_get_calendar(&s_clock_home) == ERR_OK && wegui.menu == &m_clock_time_settings)
+        clock_edit_preview();
     s_clock_dirty = 1u;
-
-    char *message = ret == ERR_OK ?
-        (wegui.setting.language == zh_CN ? "时间设置失败" : "Time set failed") :
-        (wegui.setting.language == zh_CN ? "设置失败\n回读失败" : "Set/read failed");
-    wegui_push_message_tip(0, message, 1500u);
 }
 
-/** @brief 将年份写入 RTC */
-void app_clock_set_year(void)
-{
-    uint16_t year = (uint16_t)g_app_clock_year;
-    if (time_svc_set_date(year, sMonth, sDay) != ERR_OK)
-        app_clock_set_failed();
-    else
-        sYear = year;
-}
-
-/** @brief 将月份写入 RTC */
-void app_clock_set_month(void)
-{
-    uint8_t month = (uint8_t)g_app_clock_month;
-    if (time_svc_set_date(sYear, month, sDay) != ERR_OK)
-        app_clock_set_failed();
-    else
-        sMonth = month;
-}
-
-/** @brief 将日期写入 RTC */
-void app_clock_set_day(void)
-{
-    uint8_t day = (uint8_t)g_app_clock_day;
-    if (time_svc_set_date(sYear, sMonth, day) != ERR_OK)
-        app_clock_set_failed();
-    else
-        sDay = day;
-}
-
-/** @brief 将小时写入 RTC */
-void app_clock_set_hour(void)
-{
-    uint8_t hour = (uint8_t)g_app_clock_hour;
-    if (time_svc_set_time(hour, sMinute, sSecond) != ERR_OK)
-        app_clock_set_failed();
-    else
-        sHour = hour;
-}
-
-/** @brief 将分钟写入 RTC */
-void app_clock_set_minute(void)
-{
-    uint8_t minute = (uint8_t)g_app_clock_minute;
-    if (time_svc_set_time(sHour, minute, sSecond) != ERR_OK)
-        app_clock_set_failed();
-    else
-        sMinute = minute;
-}
-
-/** @brief 将秒写入 RTC */
-void app_clock_set_second(void)
-{
-    uint8_t second = (uint8_t)g_app_clock_second;
-    if (time_svc_set_time(sHour, sMinute, second) != ERR_OK)
-        app_clock_set_failed();
-    else
-        sSecond = second;
-}
-
-/** @brief 进入时钟界面：清屏并同步 RTC 时间 */
 void app_clock_begin(void)
 {
     lcd_clear_gram();
-    time_svc_get_time(&sHour, &sMinute, &sSecond);
-    time_svc_get_date(&sYear, &sMonth, &sDay, &sWeekday);
-    s_last_update_ms = os_svc_get_tick_ms();
-    s_clock_dirty = 1u;
+    if (wegui.menu == &m_clock_time_settings) {
+        memset(&s_clock_edit, 0, sizeof(s_clock_edit));
+        s_clock_edit.field = TIME_FIELD_HOUR;
+    }
+    clock_sync();
 }
 
-/** @brief 退出时钟界面 */
 void app_clock_quit(void)
 {
 #if APP_AUDIO_EN
@@ -237,7 +227,7 @@ void app_clock_quit(void)
     lcd_clear_gram();
 }
 
-/** @brief 时钟主循环：RTC 每秒同步一次；显示刷新由 dirty 控制 */
+/* 编辑中的数字只由按键改动，其余字段保持走时。 */
 void app_clock_loop(void)
 {
     uint32_t now = os_svc_get_tick_ms();
@@ -246,19 +236,89 @@ void app_clock_loop(void)
     if (s_clock_volume_visible && now - s_clock_volume_update_ms >= CLOCK_VOLUME_TIP_MS)
         clock_close_volume_tip();
 #endif
-    if (now - s_last_update_ms < 1000u) return;
-    s_last_update_ms = now;
+    if (now - s_last_update_ms >= 1000u) clock_sync();
+}
 
-    time_svc_get_time(&sHour, &sMinute, &sSecond);
-    time_svc_get_date(&sYear, &sMonth, &sDay, &sWeekday);
+static uint16_t clock_step(uint16_t value, uint16_t min, uint16_t max, uint8_t up)
+{
+    if (up) return value == max ? min : value + 1u;
+    return value == min ? max : value - 1u;
+}
 
-    g_app_clock_year   = sYear;
-    g_app_clock_month  = sMonth;
-    g_app_clock_day    = sDay;
-    g_app_clock_hour   = sHour;
-    g_app_clock_minute = sMinute;
-    g_app_clock_second = sSecond;
+static void clock_edit_step(uint8_t up)
+{
+    const time_calendar_t *v = &s_clock_edit.value;
+    time_calendar_t *draft = &s_clock_edit.draft;
+
+    switch (s_clock_edit.field) {
+    case TIME_FIELD_YEAR:
+        draft->year = clock_step(v->year, TIME_YEAR_MIN, TIME_YEAR_MAX, up);
+        break;
+    case TIME_FIELD_MONTH:
+        draft->month = (uint8_t)clock_step(v->month, 1u, 12u, up);
+        break;
+    case TIME_FIELD_DAY:
+        draft->day = (uint8_t)clock_step(v->day, 1u, time_svc_month_days(v->year, v->month), up);
+        break;
+    case TIME_FIELD_HOUR:
+        draft->hour = (uint8_t)clock_step(v->hour, 0u, 23u, up);
+        break;
+    case TIME_FIELD_MINUTE:
+        draft->minute = (uint8_t)clock_step(v->minute, 0u, 59u, up);
+        break;
+    case TIME_FIELD_SECOND:
+        draft->second = (uint8_t)clock_step(v->second, 0u, 59u, up);
+        break;
+    default:
+        return;
+    }
+    s_clock_edit.changed |= TIME_FIELD_BIT(s_clock_edit.field);
+    s_clock_edit.state = CLOCK_EDIT_READY;
+    clock_edit_preview();
     s_clock_dirty = 1u;
+}
+
+static time_field_t clock_next_field(void)
+{
+    return (time_field_t)((s_clock_edit.field + 1u) % TIME_FIELD_COUNT);
+}
+
+static void clock_edit_key(uint8_t key, Key_return_t event)
+{
+    if (key == 1u || key == 3u) {
+        if (s_clock_edit.state == CLOCK_EDIT_WAIT_RTC) return;
+        if (event != start_short_press && event != start_long_press &&
+            event != long_press_trig && event != long_long_press_trig) return;
+        /* 超长按也保持可控的速度，避免每秒扫过一整圈分钟。 */
+        uint32_t now = os_svc_get_tick_ms();
+        if (event == long_long_press_trig && now - s_clock_edit.last_step_ms < 80u) return;
+        s_clock_edit.last_step_ms = now;
+        clock_edit_step(key == 1u);
+        return;
+    }
+    if (event != start_short_press) return;
+    if (key == 4u && s_clock_edit.state != CLOCK_EDIT_WAIT_RTC) {
+        s_clock_edit.field = clock_next_field();
+        s_clock_dirty = 1u;
+        wegui_wait_key_release();
+        return;
+    }
+    if (key != 2u && key != 5u) return;
+    wegui_wait_key_release();
+    if (key == 5u) {
+        if (s_clock_edit.state == CLOCK_EDIT_WAIT_RTC) {
+            clock_sync();
+            return;
+        }
+        if (time_svc_update_calendar(&s_clock_edit.value, s_clock_edit.changed) != ERR_OK) {
+            /* 直接在钟面提示，下一次中键即可重试，不让弹窗拦截按键。 */
+            s_clock_edit.state = CLOCK_EDIT_SAVE_FAILED;
+            s_clock_dirty = 1u;
+            return;
+        }
+    }
+    if (s_clock_edit.from_home) wegui_enter_menu(&m_clock_show);
+    else (void)wegui_mlist_Back_menu();
 }
 
 /** @brief 时钟界面按键处理
@@ -266,18 +326,25 @@ void app_clock_loop(void)
  *  @param [in] key_value: 按键事件类型 */
 void app_clock_user_key(uint8_t key, Key_return_t key_value)
 {
+    if (wegui.menu == &m_clock_time_settings) {
+        clock_edit_key(key, key_value);
+        return;
+    }
     if (key == 4u && key_value == start_short_press) {
         /* 直接回到根菜单，丢弃从时钟子菜单进入时的光标历史。 */
         wegui.menuHistoryRing.Lenght = 0u;
         wegui_enter_menu(&m_main);
         wegui_mlist_set_cursor_id(1u);
     } else if (key == 2u && key_value == start_short_press) {
-        /* 保留已有历史，给常规返回路径预留一条快捷入口记录。 */
-        menu_history_t history = {0};
-        Push_menu_historyPar(history);
-        wegui_enter_menu(&s_clock_quick_settings);
-        wegui_mlist_set_cursor_id(1u);
+        /* 首页直达，不占用菜单光标历史。 */
+        wegui_enter_menu(&m_clock_time_settings);
+        s_clock_edit.from_home = 1u;
 #if APP_PLAYER_EN
+    } else if (key == 5u && key_value == end_short_press) {
+        /* 短按固定进音乐菜单，不受后台播放、暂停或切歌影响。 */
+        wegui.menuHistoryRing.Lenght = 0u;
+        wegui_enter_menu(&m_music);
+        wegui_mlist_set_cursor_id(1u);
     } else if (key == 5u && key_value == start_long_press) {
         app_player_ui_now_playing();
 #endif
@@ -296,12 +363,8 @@ void app_clock_user_key(uint8_t key, Key_return_t key_value)
 
 void app_clock_main_back(void)
 {
-    if (wegui_mlist_get_cursor_id()) {
-        wegui_mlist_set_cursor_id(0u);
-    } else {
-        wegui.menuHistoryRing.Lenght = 0u;
-        wegui_enter_menu(&m_clock_show);
-    }
+    wegui.menuHistoryRing.Lenght = 0u;
+    wegui_enter_menu(&m_clock_show);
     wegui_wait_key_release();
 }
 
@@ -371,7 +434,7 @@ uint32_t app_clock_countdown_sleep_budget(uint32_t now_ms, uint32_t max_ms)
 
 static void stopwatch_key(uint8_t key, uint32_t now_ms)
 {
-    if (key == 4u) {
+    if (key == 4u && s_stopwatch.state != CLOCK_TIMER_RUNNING) {
         s_stopwatch.value_ms = 0u;
         s_stopwatch.state = CLOCK_TIMER_IDLE;
     } else if (key == 5u && s_stopwatch.state == CLOCK_TIMER_RUNNING) {
@@ -498,7 +561,7 @@ uint8_t app_clock_tools_refresh(uint8_t frames, uint16_t time_count)
         value = stopwatch_elapsed(now_ms) / 10u;
         seconds = value / 100u;
         title = chinese ? "秒表" : "Stopwatch";
-        right = chinese ? "清零>" : "Reset>";
+        right = state == CLOCK_TIMER_RUNNING ? NULL : (chinese ? "清零>" : "Reset>");
     } else if (s_edit_minutes || s_countdown.state == CLOCK_TIMER_IDLE) {
         seconds = (uint32_t)(s_edit_minutes ? s_edit_minutes : s_countdown_minutes) * 60u;
         value = seconds;
@@ -593,7 +656,12 @@ void app_clock_alarm_key(uint8_t key, Key_return_t event)
     else if (key == 4u) s_alarm_field = (uint8_t)(3u - s_alarm_field);
     else if (key == 5u) {
         int16_t value = (int16_t)(s_alarm_edit_time * 2u + (unsigned)(g_app_clock_alarm & 1));
-        if (clock_alarm_save(value)) s_alarm_field = 0u;
+        if (clock_alarm_save(value)) {
+            s_alarm_field = 0u;
+            if (!(value & 1))
+                wegui_push_message_tip(0, wegui.setting.language == zh_CN ?
+                    "时间已保存\n闹钟未开启\n中键开启" : "Time saved\nAlarm off\nOK to enable", 1800u);
+        }
     } else if (key == 1u || key == 3u) {
         uint16_t hours = s_alarm_edit_time / 60u;
         uint16_t minutes = s_alarm_edit_time % 60u;
@@ -635,14 +703,13 @@ uint8_t app_clock_alarm_refresh(uint8_t frames, uint16_t time_count)
     return 1u;
 }
 
-/* 顶栏用两位电量百分比，为日期和图标留出均匀间距。 */
-static void clock_draw_status(void)
+static void clock_draw_date(const time_calendar_t *v)
 {
     char date[16];
     int16_t x = 2;
 
     snprintf(date, sizeof(date), "%04u-%02u-%02u",
-             (unsigned)sYear, (unsigned)sMonth, (unsigned)sDay);
+             (unsigned)v->year, (unsigned)v->month, (unsigned)v->day);
     /* 日期分隔符占 5 列，两侧各留 1 列给数字。 */
     for (const char *ch = date; *ch; ch++) {
         if (*ch == '-') {
@@ -653,7 +720,94 @@ static void clock_draw_status(void)
             x += lcd_driver.fonts_ASCII->width + lcd_driver.fonts_ASCII->scape;
         }
     }
+}
 
+/* 两行圆角各收进 3、1 像素，所有数字选区的上下边缘保持一致。 */
+static void clock_highlight(int16_t left, int16_t top, int16_t right, int16_t bottom)
+{
+    lcd_set_driver_mode(write_inverse);
+    lcd_fill_box(left, top + 2, right, bottom - 2);
+    lcd_draw_line(left + 1, top + 1, right - 1, top + 1);
+    lcd_draw_line(left + 1, bottom - 1, right - 1, bottom - 1);
+    lcd_draw_line(left + 3, top, right - 3, top);
+    lcd_draw_line(left + 3, bottom, right - 3, bottom);
+    lcd_set_driver_mode(write_1);
+}
+
+static void clock_draw_editor(void)
+{
+    static char *const next_zh[] = {"年份>", "月份>", "日期>", "小时>", "分钟>", "秒钟>"};
+    static char *const next_en[] = {"Year>", "Month>", "Day>", "Hour>", "Min>", "Sec>"};
+    uint8_t chinese = wegui.setting.language == zh_CN;
+    const time_calendar_t *v = &s_clock_edit.value;
+    time_field_t field = s_clock_edit.field;
+    time_field_t next = clock_next_field();
+    uint8_t failed = s_clock_edit.state == CLOCK_EDIT_SAVE_FAILED;
+
+    if (s_clock_edit.state == CLOCK_EDIT_WAIT_RTC) {
+        app_ui_draw_centered_text(22, chinese ? "读取时间失败" : "Clock read failed");
+        app_ui_draw_text_row(52, chinese ? "<返回" : "<Back", chinese ? "重试" : "Retry", NULL);
+        return;
+    }
+
+    if (field <= TIME_FIELD_DAY) {
+        char time[12];
+        snprintf(time, sizeof(time), "%02u:%02u:%02u",
+                 (unsigned)v->hour, (unsigned)v->minute, (unsigned)v->second);
+        lcd_draw_utf8_string(2, 0, time);
+        clock_draw_small_pair(4, 19, (uint8_t)(v->year / 100u));
+        clock_draw_small_pair(28, 19, (uint8_t)(v->year % 100u));
+        lcd_fill_box(55, 31, 60, 32);
+        clock_draw_small_pair(64, 19, v->month);
+        lcd_fill_box(91, 31, 96, 32);
+        clock_draw_small_pair(100, 19, v->day);
+    } else {
+        clock_draw_date(v);
+        clock_draw_time(v);
+    }
+    if (failed)
+        lcd_draw_utf8_string(chinese ? 74 : 72, 0, chinese ? "保存失败" : "Not saved");
+    else
+        lcd_draw_utf8_string(chinese ? 74 : 84, 0, chinese ? "上下调整" : "Up/Down");
+
+    /* 光标只包住数字，分隔符不反白。关闭小秒钟时另用等大的三个选区。 */
+    static const uint8_t boxes[][4] = {
+        {2, 20, 52, 42}, {62, 20, 88, 42}, {98, 20, 124, 42},
+        {2, 15, 44, 47}, {51, 15, 92, 47}, {97, 25, 123, 47},
+        {0, 15, 37, 47}, {44, 15, 82, 47}, {89, 15, 127, 47},
+    };
+    const uint8_t *box = boxes[field + (field >= TIME_FIELD_HOUR && !g_app_sys_small_seconds ? 3u : 0u)];
+    clock_highlight(box[0], box[1], box[2], box[3]);
+    app_ui_draw_text_row(52, chinese ? "<取消" : "<Cancel",
+                         failed ? (chinese ? "重试" : "Retry") : (chinese ? "保存" : "Save"),
+                         chinese ? next_zh[next] : next_en[next]);
+}
+
+static void clock_draw_shortcuts(void)
+{
+    static const uint8_t dial[] = {
+        0xF8, 0x04, 0x02, 0x01, 0x01, 0x3D, 0x21, 0x41, 0x02, 0x04, 0xF8,
+        0x00, 0x01, 0x02, 0x04, 0x04, 0x04, 0x04, 0x04, 0x02, 0x01, 0x00,
+    };
+    if (!g_app_sys_home_key_icons) {
+        uint8_t chinese = wegui.setting.language == zh_CN;
+        app_ui_draw_text_row(SCREEN_HIGH - 12, chinese ? "<调时" : "<Time", NULL,
+                             chinese ? "菜单>" : "Menu>");
+        return;
+    }
+    lcd_draw_ascii(2, 52, '<');
+    lcd_draw_bitmap(11, 52, 11, 11, dial);
+    for (int16_t y = 53; y <= 61; y += 4) {
+        lcd_draw_line(106, y, 107, y);
+        lcd_draw_line(110, y, 116, y);
+    }
+    lcd_draw_ascii(120, 52, '>');
+}
+
+/* 顶栏用两位电量百分比，为日期和图标留出均匀间距。 */
+static void clock_draw_status(void)
+{
+    clock_draw_date(&s_clock_home);
 #if APP_SD0_DEV_EN
     /* 缺卡斜杠与音符同斜率，上下各露出 1 行。 */
     static const uint8_t sd_icons[][22] = {
@@ -676,16 +830,14 @@ static void clock_draw_status(void)
 #endif
 
 #if APP_PLAYER_EN
-    /* 斜杠叠加在完整音符上，从两个符干之间穿过，上下各露出 1 行。 */
-    static const uint8_t music_icons[][20] = {
-        {0x80, 0xC0, 0xFC, 0x04, 0xC4, 0x36, 0x0E, 0xC7, 0xE6, 0x7E,
-         0x01, 0x01, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00},
-        {0x80, 0xC0, 0xFC, 0x04, 0x04, 0x06, 0x06, 0xC6, 0xE6, 0x7E,
-         0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00},
-    };
-
-    lcd_draw_bitmap(76, APP_UI_POWER_Y - 1, 10, 10,
-                    music_icons[s_clock_music_playing]);
+    if (s_clock_music_active == 2u) {
+        lcd_fill_box(78, APP_UI_POWER_Y, 79, APP_UI_POWER_Y + 7);
+        lcd_fill_box(82, APP_UI_POWER_Y, 83, APP_UI_POWER_Y + 7);
+    } else {
+        app_ui_draw_music_note(75, APP_UI_POWER_Y - 1);
+        if (!s_clock_music_active)
+            lcd_draw_line(82, APP_UI_POWER_Y - 1, 78, APP_UI_POWER_Y + 9);
+    }
 #endif
 
 #if APP_POWER_EN
@@ -724,18 +876,17 @@ static void clock_draw_status(void)
 
 uint8_t app_clock_refresh(uint8_t ui_farmes, uint16_t time_count)
 {
-    const int16_t x_offset = -1;
-    const int16_t digit_y = 11;
-    const int16_t colon_y = 7; /* 按字形可见像素与大数字垂直居中。 */
-
 #if APP_PLAYER_EN
-    audio_state_t state;
-    (void)audio_svc_get_state(&state);
-    uint8_t music_playing = state == AUDIO_STATE_PLAYING;
+    if (wegui.menu == &m_clock_show) {
+        audio_state_t state;
+        uint8_t music_active = app_player_is_busy() ? 1u : 0u;
+        if (music_active && audio_svc_get_state(&state) == ERR_OK && state == AUDIO_STATE_PAUSED)
+            music_active = 2u;
 
-    if (s_clock_music_playing != music_playing) {
-        s_clock_music_playing = music_playing;
-        s_clock_dirty = 1u;
+        if (s_clock_music_active != music_active) {
+            s_clock_music_active = music_active;
+            s_clock_dirty = 1u;
+        }
     }
 #endif
     if (!s_clock_dirty && wegui.tip.state == FREE && !wegui.redraw) return 0;
@@ -745,37 +896,28 @@ uint8_t app_clock_refresh(uint8_t ui_farmes, uint16_t time_count)
     lcd_clear_gram();
 
     lcd_set_driver_mode(write_1);
-
-    lcd_draw_bitmap(32 + x_offset, colon_y, 20, 40, image_clock_time[10]);
-    lcd_draw_bitmap(76 + x_offset, colon_y, 20, 40, image_clock_time[10]);
-
-    lcd_draw_bitmap(x_offset, digit_y, 20, 40, image_clock_time[(uint8_t)(sHour / 10)]);
-    lcd_draw_bitmap(20 + x_offset, digit_y, 20, 40, image_clock_time[(uint8_t)(sHour % 10)]);
-    lcd_draw_bitmap(44 + x_offset, digit_y, 20, 40, image_clock_time[(uint8_t)(sMinute / 10)]);
-    lcd_draw_bitmap(64 + x_offset, digit_y, 20, 40, image_clock_time[(uint8_t)(sMinute % 10)]);
-    lcd_draw_bitmap(88 + x_offset, digit_y, 20, 40, image_clock_time[(uint8_t)(sSecond / 10)]);
-    lcd_draw_bitmap(108 + x_offset, digit_y, 20, 40, image_clock_time[(uint8_t)(sSecond % 10)]);
-
+    if (wegui.menu == &m_clock_time_settings) {
+        clock_draw_editor();
+        return 1u;
+    }
+    clock_draw_time(&s_clock_home);
     clock_draw_status();
-
-    const int16_t footer_margin = 2;
+    clock_draw_shortcuts();
     uint8_t chinese = wegui.setting.language == zh_CN;
-    char *left = chinese ? "<设置" : "<Set";
-    char *right = chinese ? "菜单>" : "Menu>";
-    int16_t right_x = SCREEN_WIDTH - footer_margin - (int16_t)lcd_get_utf8_string_xlen(right);
 
     /* 音量浮层画在时钟页内，连续按键仍由时钟页处理。 */
 #if APP_AUDIO_EN
     if (s_clock_volume_visible && wegui.tip.state == FREE) {
         char volume_text[20];
         const int16_t box_width = 60;
-        int16_t left_end = footer_margin + (int16_t)lcd_get_utf8_string_xlen(left);
-        int16_t box_left = left_end + (right_x - left_end - box_width) / 2;
+        const int16_t box_left = (SCREEN_WIDTH - box_width) / 2;
+        /* “菜单”从第 94 列开始，文字模式收窄右边框，左右各留两列空白。 */
+        const int16_t box_right = box_left + box_width - 1 - (g_app_sys_home_key_icons ? 0 : 2);
 
         snprintf(volume_text, sizeof(volume_text), chinese ?
                  "音量%2u/%u" : "Vol %2u/%u", (unsigned)s_clock_volume, (unsigned)AUDIO_DEV_VOLUME_MAX);
         int16_t text_x = box_left + (box_width - (int16_t)lcd_get_utf8_string_xlen(volume_text)) / 2;
-        lcd_fill_box(box_left, SCREEN_HIGH - 14, box_left + box_width - 1, SCREEN_HIGH - 1);
+        lcd_fill_box(box_left, SCREEN_HIGH - 14, box_right, SCREEN_HIGH - 1);
         lcd_set_driver_mode(write_0);
         lcd_draw_utf8_string(text_x, SCREEN_HIGH - 13, volume_text);
         lcd_set_driver_mode(write_1);
@@ -789,14 +931,10 @@ uint8_t app_clock_refresh(uint8_t ui_farmes, uint16_t time_count)
         static const char *const weekdays_en[] = {
             "---", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"
         };
-        uint8_t index = sWeekday < sizeof(weekdays) / sizeof(weekdays[0]) ? sWeekday : 0u;
-        char *weekday = (char *)(wegui.setting.language == zh_CN ? weekdays[index] : weekdays_en[index]);
-        lcd_draw_utf8_string((int16_t)((SCREEN_WIDTH - lcd_get_utf8_string_xlen(weekday)) / 2),
-                             SCREEN_HIGH - 12, weekday);
+        uint8_t index = s_clock_home.weekday <= 7u ? s_clock_home.weekday : 0u;
+        app_ui_draw_centered_text(SCREEN_HIGH - 12,
+                                  (char *)(chinese ? weekdays[index] : weekdays_en[index]));
     }
-
-    lcd_draw_utf8_string(footer_margin, SCREEN_HIGH - 12, left);
-    lcd_draw_utf8_string(right_x, SCREEN_HIGH - 12, right);
 
     return 1;
 }

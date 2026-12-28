@@ -60,7 +60,7 @@ void *usb_device_static_alloc(uint32_t size)
 #endif
 #if APP_USB_MSC_EN
     if (size == sizeof(s_storage.msc) && !s_msc_pool_used &&
-        usb_device_mode() == USB_DEVICE_MODE_DATA) {
+        usb_device_mode() == USB_DEVICE_MODE_READER) {
         s_msc_pool_used = 1u;
         return &s_storage.msc;
     }
@@ -133,8 +133,8 @@ USBD_StatusTypeDef USBD_LL_Init(USBD_HandleTypeDef *pdev)
     if (HAL_PCDEx_SetTxFiFo(&s_pcd, 1u, 48u) != HAL_OK ||
         HAL_PCDEx_SetTxFiFo(&s_pcd, 2u, 16u) != HAL_OK)
         return USBD_FAIL;
-#if APP_USB_MSC_EN || (APP_USB_AUDIO_EN && APP_USB_VCP_EN)
-    /* EP3 在数据模式用于 MSC，在复合声卡模式用于反馈。 */
+#if APP_USB_AUDIO_EN && APP_USB_VCP_EN
+    /* 复合声卡的反馈端点。 */
     if (HAL_PCDEx_SetTxFiFo(&s_pcd, 3u, 32u) != HAL_OK) return USBD_FAIL;
 #endif
     return USBD_OK;
@@ -185,8 +185,8 @@ USBD_StatusTypeDef USBD_LL_FlushEP(USBD_HandleTypeDef *pdev, uint8_t addr)
 {
     (void)pdev;
 #ifdef USE_USBD_COMPOSITE
-    /* OUT 端点共用 RX FIFO。清除 MSC halt 时不得丢弃 CDC 的待收包。 */
-    if ((addr & 0x80u) == 0u) return USBD_OK;
+    /* 仅复合声卡需要保护共享的 RX FIFO。独立 MSC 可以完整清除 halt。 */
+    if (usb_device_mode() == USB_DEVICE_MODE_AUDIO && (addr & 0x80u) == 0u) return USBD_OK;
 #endif
     return usb_ll_result(HAL_PCD_EP_Flush(&s_pcd, addr));
 }

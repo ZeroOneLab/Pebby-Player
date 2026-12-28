@@ -84,7 +84,7 @@ typedef struct Wegui_t_setting
 	uint8_t debug_windows_en;//调试窗口使能
 	int16_t voice_volume;//音量
 	uint8_t menu_loop_en; /**< 列表首尾循环：标题/返回行参与，上下共用 */
-
+	uint8_t menu_numbers_en; /**< 普通菜单和文件列表按当前顺序编号，章节保留原文 */
 }setting_t;
 //-----------------系统信息------------------
 typedef struct Wegui_sysInfo
@@ -106,6 +106,13 @@ typedef enum menuType
 	wMessage,  //控件:消息
 }menuType_t;
 
+/* 可选列表行布局。光标左端跟随 cursor_x，右端跟随文字末尾。 */
+typedef struct {
+	char *text;
+	int16_t text_x;
+	int16_t cursor_x;
+} wegui_list_row_t;
+
 //------mList参数------
 typedef struct mList_Propertys
 {
@@ -114,6 +121,13 @@ typedef struct mList_Propertys
 	void (*quit_fun)(); //菜单退出 执行一次
 	void (*pstr_control_func)(uint16_t value);
 	void (*back_fun)(void); //可选：接管列表的返回键
+	/* 序号之后的可选布局。index 从 1 开始，测量光标时 draw_prefix 为 0。 */
+	void (*layout_row)(wegui_list_row_t *row, uint8_t index, int16_t y, uint8_t draw_prefix);
+	uint8_t show_selection; //在上级显示已选单选项的短名
+	char *value_string; //非单选项的动态摘要，由应用在绘制前更新
+	/* 缓存文件行时取 7×9 常量图标。平铺列表传 NULL 和完整路径。
+	 * 目录遍历期间持有文件系统锁，回调只能比较字符串、查表。 */
+	const uint8_t *(*file_icon)(const char *dir, const char *name);
 }mList_Par_t;
 
 //-----mPorgram参数-----
@@ -135,6 +149,8 @@ typedef struct wCheckBox_Propertys
 {
 	uint8_t *pstr;         //复选框控制的数据指针
 	void (*Change_Value)();//值被修改 执行一次
+	uint8_t radio;         //互斥选项显示为单选圆点，选择逻辑仍由回调管理
+	wegui_string_t short_label; //供上级菜单使用，未设置则不显示
 }wCheckBox_Par_t;
 
 //------wSlider参数------

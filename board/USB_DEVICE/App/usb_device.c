@@ -20,9 +20,7 @@ USBD_HandleTypeDef g_usb_device;
 static volatile uint8_t s_started;
 static volatile uint8_t s_fault;
 static volatile uint8_t s_disconnected;
-#if APP_USB_AUDIO_EN
 static usb_device_mode_t s_mode;
-#endif
 #ifdef USE_USBD_COMPOSITE
 static uint8_t s_cdc_endpoints[] = { CDC_IN_EP, CDC_OUT_EP, CDC_CMD_EP };
 #if APP_USB_MSC_EN
@@ -37,52 +35,76 @@ void usb_device_msc_rearm(void)
 
     os_svc_enter_critical();
     msc = g_usb_device.pClassDataCmsit[USB_MSC_CLASS_ID];
-    if (msc && msc->scsi_medium_state == SCSI_MEDIUM_EJECTED)
+    if (s_mode == USB_DEVICE_MODE_READER && msc && msc->scsi_medium_state == SCSI_MEDIUM_EJECTED)
         msc->scsi_medium_state = SCSI_MEDIUM_UNLOCKED;
     os_svc_exit_critical();
 }
+
+#if USBD_MSC_DEFER_FIRST_CBW
+void usb_device_msc_poll(uint8_t expired)
+{
+    USBD_MSC_BOT_HandleTypeDef *msc;
+
+    /* 每次都取当前类实例。断线、总线复位或 BOT Reset 后不重复提交旧接收。 */
+    os_svc_enter_critical();
+    msc = g_usb_device.pClassDataCmsit[USB_MSC_CLASS_ID];
+    if (usb_device_ready() && usb_device_mode() == USB_DEVICE_MODE_READER && msc &&
+        msc->bot_state == USBD_BOT_WAIT_MEDIA &&
+        (expired || !USBD_MSC_MediaPreparing(0u))) {
+        msc->bot_state = USBD_BOT_IDLE;
+        (void)USBD_LL_PrepareReceive(&g_usb_device, MSC_EPOUT_ADDR,
+                                     (uint8_t *)&msc->cbw, USBD_BOT_CBW_LENGTH);
+    }
+    os_svc_exit_critical();
+}
+#endif
 #endif
 
 usb_device_mode_t usb_device_mode(void)
 {
-#if APP_USB_AUDIO_EN
     return s_mode;
-#else
-    return USB_DEVICE_MODE_DATA;
-#endif
 }
 
-static USBD_StatusTypeDef usb_device_register_data(USBD_HandleTypeDef *dev)
+/* 每次启动只注册当前会话所需的类。读卡器不带 CDC 接口或 IAD。 */
+static USBD_StatusTypeDef usb_device_register(USBD_HandleTypeDef *dev)
 {
-    USBD_StatusTypeDef ret = USBD_OK;
-    (void)dev;
-#if APP_USB_VCP_EN
-#ifdef USE_USBD_COMPOSITE
-    ret = USBD_RegisterClassComposite(dev, USBD_CDC_CLASS, CLASS_TYPE_CDC, s_cdc_endpoints);
-#else
-    ret = USBD_RegisterClass(dev, USBD_CDC_CLASS);
+#if APP_USB_VCP_EN || APP_USB_MSC_EN
+    USBD_StatusTypeDef ret;
 #endif
-    if (ret == USBD_OK) {
+    switch (s_mode) {
+#if APP_USB_AUDIO_EN
+    case USB_DEVICE_MODE_AUDIO:
+        return usbd_audio_register(dev);
+#endif
+#if APP_USB_VCP_EN
+    case USB_DEVICE_MODE_CONSOLE:
+#ifdef USE_USBD_COMPOSITE
+        ret = USBD_RegisterClassComposite(dev, USBD_CDC_CLASS, CLASS_TYPE_CDC, s_cdc_endpoints);
+#else
+        ret = USBD_RegisterClass(dev, USBD_CDC_CLASS);
+#endif
+        if (ret != USBD_OK) return ret;
         dev->classId = USB_CDC_CLASS_ID;
-        ret = (USBD_StatusTypeDef)USBD_CDC_RegisterInterface(dev, &g_usb_cdc_fops);
-    }
+        return (USBD_StatusTypeDef)USBD_CDC_RegisterInterface(dev, &g_usb_cdc_fops);
 #endif
 #if APP_USB_MSC_EN
-    if (ret == USBD_OK) {
-        dev->classId = USB_MSC_CLASS_ID;
+    case USB_DEVICE_MODE_READER:
 #ifdef USE_USBD_COMPOSITE
         ret = USBD_RegisterClassComposite(dev, &USBD_MSC, CLASS_TYPE_MSC, s_msc_endpoints);
+        if (ret != USBD_OK || !dev->pConfDesc) return USBD_FAIL;
+        /* 构建器默认省略接口字符串，保持与独立 MSC 的描述符一致。 */
+        ((USBD_IfDescTypeDef *)((uint8_t *)dev->pConfDesc + USB_LEN_CFG_DESC))->iInterface =
+            USBD_IDX_INTERFACE_STR;
 #else
         ret = USBD_RegisterClass(dev, &USBD_MSC);
+        if (ret != USBD_OK) return ret;
 #endif
-    }
-    if (ret == USBD_OK) {
         dev->classId = USB_MSC_CLASS_ID;
-        ret = (USBD_StatusTypeDef)USBD_MSC_RegisterStorage(
-            dev, &USBD_Storage_Interface_fops_FS);
-    }
+        return (USBD_StatusTypeDef)USBD_MSC_RegisterStorage(dev, &USBD_Storage_Interface_fops_FS);
 #endif
-    return ret;
+    default:
+        return USBD_FAIL;
+    }
 }
 
 int usb_device_init(usb_device_mode_t mode)
@@ -94,12 +116,15 @@ int usb_device_init(usb_device_mode_t mode)
 #if !APP_USB_AUDIO_EN
     if (mode == USB_DEVICE_MODE_AUDIO) return ERR_NOT_SUPPORT;
 #endif
-#if !APP_USB_VCP_EN && !APP_USB_MSC_EN
-    if (mode == USB_DEVICE_MODE_DATA) return ERR_NOT_SUPPORT;
+#if !APP_USB_VCP_EN
+    if (mode == USB_DEVICE_MODE_CONSOLE) return ERR_NOT_SUPPORT;
+#endif
+#if !APP_USB_MSC_EN
+    if (mode == USB_DEVICE_MODE_READER) return ERR_NOT_SUPPORT;
 #endif
     /* CDC 缓冲和同步对象在主机枚举前准备好。 */
 #if APP_USB_VCP_EN
-    {
+    if (mode != USB_DEVICE_MODE_READER) {
         int port_ret = usb_cdc_if_init();
         if (port_ret != ERR_OK) return port_ret;
     }
@@ -109,20 +134,11 @@ int usb_device_init(usb_device_mode_t mode)
 #ifdef USE_USBD_COMPOSITE
     (void)USBD_CMPST_ClearConfDesc(&g_usb_device);
 #endif
-#if APP_USB_AUDIO_EN
     s_mode = mode;
-#endif
     s_fault = 0u;
     s_disconnected = 0u;
     ret = USBD_Init(&g_usb_device, &g_usb_descriptors, 0u);
-    if (ret == USBD_OK) {
-#if APP_USB_AUDIO_EN
-        if (mode == USB_DEVICE_MODE_AUDIO)
-            ret = usbd_audio_register(&g_usb_device);
-        else
-#endif
-            ret = usb_device_register_data(&g_usb_device);
-    }
+    if (ret == USBD_OK) ret = usb_device_register(&g_usb_device);
     if (ret == USBD_OK) {
         /* HAL 初始化保持软断开；给主机一个可见的重新枚举窗口。 */
         os_svc_task_delay(20u);

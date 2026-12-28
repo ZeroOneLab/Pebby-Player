@@ -481,9 +481,9 @@ uint8_t app_snake_ui_refresh(uint8_t frames, uint16_t time_count)
         app_ui_draw_game_pause(s_snake->focus);
         break;
     case SNAKE_RESULT:
-        snake_center_text(0, s_snake->won ? (chinese ? "完成 长按返回" : "Win / Hold:Back") :
-                          s_snake->new_record ? (chinese ? "新纪录! 长按返回" : "New best / Hold:Back") :
-                          (chinese ? "结束 长按返回" : "End / Hold:Back"));
+        snake_center_text(0, s_snake->won ? (chinese ? "完成 长按回看" : "Win / Hold:Review") :
+                          s_snake->new_record ? (chinese ? "新纪录! 长按回看" : "Best / Hold:Review") :
+                          (chinese ? "结束 长按回看" : "End / Hold:Review"));
         snprintf(text, sizeof(text), chinese ? "得分 %u" : "Score: %u", (unsigned)s_snake->score);
         snake_center_text(14, text);
         if (s_snake->save_error != ERR_OK || s_snake->record_error != ERR_OK)
@@ -539,6 +539,11 @@ void app_snake_ui_key(uint8_t key, Key_return_t event)
         return;
     }
     state = s_snake->state;
+    if (state == SNAKE_PAUSED) {
+        s_snake->dirty = 1u;
+        if (app_ui_game_pause_key(&s_snake->focus, key, event, 0u)) snake_confirm();
+        return;
+    }
     if (key == 5u) {
         if ((state == SNAKE_RUNNING || state == SNAKE_COUNTDOWN) &&
             (event == start_short_press || event == start_long_press)) {
@@ -560,11 +565,7 @@ void app_snake_ui_key(uint8_t key, Key_return_t event)
         return;
     }
     if (event != start_short_press) return;
-    if (state == SNAKE_PAUSED) {
-        if (key == 2u && s_snake->focus) s_snake->focus--;
-        else if (key == 4u && s_snake->focus < 2u) s_snake->focus++;
-        s_snake->dirty = 1u;
-    } else if (state == SNAKE_RESULT) {
+    if (state == SNAKE_RESULT) {
         if (key == 2u) s_snake->focus = 0u;
         else if (key == 4u) s_snake->focus = 1u;
         s_snake->dirty = 1u;

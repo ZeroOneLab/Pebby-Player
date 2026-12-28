@@ -44,6 +44,8 @@ typedef struct usb_msc_media {
                                 /**< 块读；任务上下文 */
     int  (*write)(const uint8_t *buf, uint32_t lba, uint32_t blocks);
                                 /**< 块写；任务上下文，成功须等卡就绪 */
+    /** 可选。请求已受理、尚未交接时返回非零。USB 中断调用，不得阻塞。 */
+    uint8_t (*handoff_pending)(void);
 } usb_msc_media_t;
 
 /* ================================================================
@@ -106,6 +108,16 @@ void usb_msc_svc_on_media_changed(uint8_t present, uint8_t suspended);
  * @retval  1 可访问；0 不可访问
  */
 int usb_msc_svc_media_ready(void);
+
+/* 本次读卡会话中，主机曾成功触发的最远一步。不能据此判断文件系统已挂载。 */
+typedef enum {
+    USB_MSC_HOST_WAIT,
+    USB_MSC_HOST_CAPACITY,
+    USB_MSC_HOST_READ,
+    USB_MSC_HOST_WRITE
+} usb_msc_host_progress_t;
+
+usb_msc_host_progress_t usb_msc_svc_host_progress(void);
 
 /**
  * @brief   读取缓存的介质几何（USB 中断上下文）

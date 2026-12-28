@@ -9,6 +9,7 @@
  *   - sys.ui_fps      -> wegui.setting.ui_fps（同上）
  *   - sys.dim_min / sys.off_min -> 熄屏状态机直接读取；暗屏亮度固定为 1
  *   - sys.menu_loop   -> 普通菜单与文件浏览共用的运行期循环开关
+ *   - sys.small_sec / sys.menu_num / sys.menu_icon -> 时钟和主菜单样式
  *   - game.tetris.dir -> 俄罗斯方块竖握方向，默认屏幕在左
  *   - sys.wake_low / sys.wake_ext / sys.wake_play / sys.wake_sd -> 事件亮屏开关
  *   - sys.manual_guard -> 手动熄屏防误触开关
@@ -86,8 +87,8 @@ static const param_item_t s_ui_settings[] = {
     PARAM_I16("sys.brightness", wegui.setting.brightness, APP_UI_BRIGHTNESS_DEFAULT, 1,  255, bright_apply),
     PARAM_I16("sys.screen_fps", wegui.setting.screen_fps, APP_UI_SCREEN_FPS_DEFAULT,   30, 120, NULL),
     PARAM_I16("sys.ui_fps",     wegui.setting.ui_fps,     APP_UI_FPS_DEFAULT,   30, 120, NULL),
-    PARAM_I16("sys.dim_min",    g_app_sys_dim_minutes, 3, 0, APP_UI_SCREEN_DIM_MAX_MINUTES, NULL),
-    PARAM_I16("sys.off_min",    g_app_sys_off_minutes, 5, 0, APP_UI_SCREEN_OFF_MAX_MINUTES, NULL),
+    PARAM_I16("sys.dim_min",    g_app_sys_dim_minutes, APP_UI_DIM_MINUTES_DEFAULT, 0, APP_UI_SCREEN_DIM_MAX_MINUTES, NULL),
+    PARAM_I16("sys.off_min",    g_app_sys_off_minutes, APP_UI_OFF_MINUTES_DEFAULT, 0, APP_UI_SCREEN_OFF_MAX_MINUTES, NULL),
     PARAM_U8 ("sys.menu_loop",  wegui.setting.menu_loop_en, APP_UI_MENU_LOOP_DEFAULT, 0, 1, NULL),
     PARAM_U8 ("game.tetris.dir", g_app_tetris_direction, APP_TETRIS_SCREEN_LEFT,
               APP_TETRIS_SCREEN_LEFT, APP_TETRIS_SCREEN_RIGHT, tetris_direction_apply),
@@ -97,9 +98,13 @@ static const param_item_t s_ui_settings[] = {
     PARAM_U8 ("sys.wake_sd", g_app_screen_wake_sd, APP_UI_WAKE_SD_DEFAULT, 0, 1, NULL),
     PARAM_U8 ("sys.manual_guard", g_app_screen_manual_guard, 0, 0, 1, NULL),
     PARAM_I16("sys.alarm", g_app_clock_alarm, 7 * 60 * 2, 0, 2879, alarm_apply),
-    PARAM_I16("sys.sleep_min", g_app_screen_sleep_minutes, 10, 0, APP_UI_SCREEN_OFF_MAX_MINUTES, NULL),
+    PARAM_I16("sys.sleep_min", g_app_screen_sleep_minutes, APP_UI_SLEEP_MINUTES_DEFAULT, 0, APP_UI_SCREEN_OFF_MAX_MINUTES, NULL),
     PARAM_U8 ("sys.timer_sleep", g_app_screen_timer_sleep, 0, 0, 1, NULL),
     PARAM_U8 ("sys.uart_debug", g_app_sys_uart_debug, 0, 0, 1, uart_debug_apply),
+    PARAM_U8 ("sys.small_sec", g_app_sys_small_seconds, APP_UI_SMALL_SECONDS_DEFAULT, 0, 1, NULL),
+    PARAM_U8 ("sys.menu_num", wegui.setting.menu_numbers_en, APP_UI_MENU_NUMBERS_DEFAULT, 0, 1, NULL),
+    PARAM_U8 ("sys.menu_icon", g_app_sys_menu_icons, APP_UI_MENU_ICONS_DEFAULT, 0, 1, NULL),
+    PARAM_U8 ("sys.home_icons", g_app_sys_home_key_icons, APP_UI_HOME_KEY_ICONS_DEFAULT, 0, 1, NULL),
 };
 
 /* ================================================================
@@ -127,6 +132,10 @@ static int ui_value_of(app_setting_id_t id)
     case APP_SETTING_AUTO_SLEEP: return (int)g_app_screen_sleep_minutes;
     case APP_SETTING_UART_DEBUG: return (int)g_app_sys_uart_debug;
     case APP_SETTING_TIMER_SLEEP: return (int)g_app_screen_timer_sleep;
+    case APP_SETTING_SMALL_SECONDS: return (int)g_app_sys_small_seconds;
+    case APP_SETTING_MENU_NUMBERS: return (int)wegui.setting.menu_numbers_en;
+    case APP_SETTING_MENU_ICONS: return (int)g_app_sys_menu_icons;
+    case APP_SETTING_HOME_KEY_ICONS: return (int)g_app_sys_home_key_icons;
     default:                     return 0;
     }
 }

@@ -8,10 +8,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "app_config.h"
 #include "error_code.h"
 #include "fs_svc.h"
 
-#define LYRIC_PATH_BYTES  128u
 #define LYRIC_READ_BYTES  64u
 #define LYRIC_RAW_BYTES   (APP_LYRIC_LINE_BYTES + 32u)
 #define LYRIC_STEP_BYTES  256u /**< 每轮最多解析的字节数 */
@@ -27,7 +27,7 @@ typedef struct {
     uint8_t suspended;
     uint8_t revision_valid;
     int read_error;
-    char path[LYRIC_PATH_BYTES];
+    char path[APP_MUSIC_PATH_BYTES];
     uint32_t file_offset; /**< 文件游标，含缓冲区内尚未解析的字节 */
     uint32_t revision;
     uint8_t read_buf[LYRIC_READ_BYTES];
@@ -247,19 +247,15 @@ static void lyric_reset_stream(void)
     s_lyric.next[0] = '\0';
 }
 
-/* 同名优先，其次追加网页工具使用的“-歌词”。 */
+/* 同名优先，其次尝试“-歌词”。同名 .lrc 已通过长度检查，过长的备选名直接跳过。 */
 static int lyric_try_name(uint32_t stem_len)
 {
     static const char *const suffixes[] = { ".lrc", ".LRC", "-歌词.lrc", "-歌词.LRC" };
     uint32_t i;
     int rc;
-    int missing = ERR_NOT_FOUND;
 
     for (i = 0u; i < sizeof(suffixes) / sizeof(suffixes[0]); i++) {
-        if (stem_len + strlen(suffixes[i]) >= sizeof(s_lyric.path)) {
-            missing = ERR_RANGE;
-            continue;
-        }
+        if (stem_len + strlen(suffixes[i]) >= sizeof(s_lyric.path)) continue;
         strcpy(s_lyric.path + stem_len, suffixes[i]);
         rc = fs_svc_open(s_lyric.path, FS_MODE_READ, &s_lyric.fd);
         if (rc == ERR_OK) {
@@ -268,7 +264,7 @@ static int lyric_try_name(uint32_t stem_len)
         }
         if (rc != ERR_FS_NOENT && rc != ERR_NOT_FOUND) return rc;
     }
-    return missing;
+    return ERR_NOT_FOUND;
 }
 
 /* 只替换歌名与歌手之间的分隔符，保留两者内部的空格和连字符。 */
@@ -279,7 +275,6 @@ static int lyric_try_pair(uint32_t prefix_len, const char *title, uint32_t title
     uint32_t i, separator_len, stem_len;
     char *name = s_lyric.path + prefix_len;
     int rc;
-    int missing = ERR_NOT_FOUND;
 
     while (title_len && *title == ' ') { title++; title_len--; }
     while (title_len && title[title_len - 1u] == ' ') title_len--;
@@ -294,18 +289,14 @@ static int lyric_try_pair(uint32_t prefix_len, const char *title, uint32_t title
     for (i = 0u; i < sizeof(separators) / sizeof(separators[0]); i++) {
         separator_len = (uint32_t)strlen(separators[i]);
         stem_len = prefix_len + title_len + separator_len + artist_len;
-        if (stem_len + sizeof(".lrc") > sizeof(s_lyric.path)) {
-            missing = ERR_RANGE;
-            continue;
-        }
+        if (stem_len + sizeof(".lrc") > sizeof(s_lyric.path)) continue;
         memcpy(name, title, title_len);
         memcpy(name + title_len, separators[i], separator_len);
         memcpy(name + title_len + separator_len, artist, artist_len);
         rc = lyric_try_name(stem_len);
-        if (rc == ERR_RANGE) missing = ERR_RANGE;
-        else if (rc != ERR_NOT_FOUND) return rc;
+        if (rc != ERR_NOT_FOUND) return rc;
     }
-    return missing;
+    return ERR_NOT_FOUND;
 }
 
 /* 替换现有歌词流，并在首轮预算内预读首句。 */
@@ -330,23 +321,19 @@ int app_lyric_open(const char *audio_path, const char *title, const char *artist
     if (stem_len + sizeof(".lrc") > sizeof(s_lyric.path)) return ERR_RANGE;
 
     rc = lyric_try_name(stem_len);
-    if (rc == ERR_NOT_FOUND || rc == ERR_RANGE) {
+    if (rc == ERR_NOT_FOUND) {
         /* 文件名先按最后一个连字符拆分，没有连字符时按最后一个空格。 */
         for (p = name; p < end; p++) if (*p == '-') split = p;
         if (!split) {
             for (p = name; p < end; p++) if (*p == ' ') split = p;
         }
-        if (split) {
-            int result = lyric_try_pair(prefix_len, name, (uint32_t)(split - name),
-                                       split + 1, (uint32_t)(end - split - 1));
-            if (result != ERR_NOT_FOUND) rc = result;
-        }
+        if (split)
+            rc = lyric_try_pair(prefix_len, name, (uint32_t)(split - name),
+                                split + 1, (uint32_t)(end - split - 1));
     }
-    if ((rc == ERR_NOT_FOUND || rc == ERR_RANGE) && title && artist) {
-        int result = lyric_try_pair(prefix_len, title, (uint32_t)strlen(title),
-                                   artist, (uint32_t)strlen(artist));
-        if (result != ERR_NOT_FOUND) rc = result;
-    }
+    if (rc == ERR_NOT_FOUND && title && artist)
+        rc = lyric_try_pair(prefix_len, title, (uint32_t)strlen(title),
+                            artist, (uint32_t)strlen(artist));
     if (rc != ERR_OK) {
         s_lyric.path[0] = '\0';
         return rc;

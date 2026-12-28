@@ -84,21 +84,19 @@ typedef enum Key_return // 返回值
 
 /*--------------------------------------------------------------
   * 名称: wegui_4key_port_init()
-  * 功能: 4按键蜂鸣器接口初始化
+  * 功能: 初始化五键状态与蜂鸣器
 ----------------------------------------------------------------*/
 void wegui_4key_port_init(void);
 
 /*--------------------------------------------------------------
-  * 名称: wegui_4key_port_task(uint16_t ms_stick)
-  * 传入: ms_stick 距离上次运行的时间
-  * 功能: 自定义按键功能
-  * 说明: 传入ms_stick用于按键计算时间,无需使用中断
+  * 名称: wegui_4key_port_task(uint16_t ms)
+  * 传入: ms 距离上次轮询的毫秒数
+  * 功能: 轮询五键并分发按键事件
 ----------------------------------------------------------------*/
 void wegui_4key_port_task(uint16_t ms);
 /*--------------------------------------------------------------
   * 名称: wegui_4key_port_irq()
-  * 功能: 4按键蜂鸣器接口中断处理
-  * 说明: 
+  * 功能: 在定时中断中驱动蜂鸣器
 ----------------------------------------------------------------*/
 void wegui_4key_port_irq(void);
 
@@ -117,9 +115,13 @@ void wegui_set_program_key_callback(wegui_program_key_cb_t callback);
  */
 void wegui_wait_key_release(void);
 
+/** @brief 当前按键是否已被消费，仍在等待全部松开。 */
+uint8_t wegui_key_release_pending(void);
+
 enum {
     WEGUI_INPUT_DIRECTION = 0x01u,
     WEGUI_INPUT_CENTER = 0x02u,
+    WEGUI_INPUT_RIGHT = 0x04u, /**< 与 DIRECTION 同时置位，供临时引导页使用 */
 };
 /**
  * @brief 按键输入门禁，在五键状态机之前调用

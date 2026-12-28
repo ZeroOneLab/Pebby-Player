@@ -29,7 +29,7 @@ limitations under the License.
 #define BAR_WIDTH (SCREEN_WIDTH-32) //进度条的宽度
 #define BAR_HIGHT 3					//进度条的高度
 
-#define BAR_TIP_HIGHT (wegui.tip.fonts_high*string_yline + BAR_TIP_TOP_SCAPE + BAR_TO_CHAR_SCAPE + BAR_HIGHT + BAR_TIP_BOT_SCAPE)	//弹窗高度
+#define BAR_TIP_HIGHT (wegui.tip.fonts_high*(string_yline+1) + BAR_TIP_TOP_SCAPE + BAR_TO_CHAR_SCAPE + BAR_HIGHT + BAR_TIP_BOT_SCAPE + 2)
 #define BAR_TIP_WIDTH (BAR_WIDTH + BAR_TO_CHAR_SCAPE*2) //弹窗宽度, 双数优先
 
 
@@ -97,7 +97,7 @@ void wegui_push_message_tip(int16_t y, char* string, uint16_t time)//(推送y位
 ----------------------------------------------------------------*/
 void wegui_push_slider_tip(int16_t y, char* string, int16_t *p_value,int16_t value_min ,uint16_t value_max,int16_t step,value_change_t change_way,void(*Change_func)(),void(*Finish_func)())
 {
-	uint16_t string_yline = lcd_get_utf8_yline(wegui.tip.string);//字符串分了多少行
+	uint16_t string_yline = lcd_get_utf8_yline(string ? string : (char *)" ");
 	//--更新文字高度--
 	switch(wegui.setting.language)
 	{
@@ -119,6 +119,7 @@ void wegui_push_slider_tip(int16_t y, char* string, int16_t *p_value,int16_t val
 	wegui.tip.state = ENTERING;
 	wegui.tip.type = slider;
 	wegui.tip.cancel_on_down = 0u;
+	if (y + BAR_TIP_HIGHT > SCREEN_HIGH - 2) y = SCREEN_HIGH - 2 - BAR_TIP_HIGHT;
 	wegui.tip.pos_x = (SCREEN_WIDTH - BAR_TIP_WIDTH)/2;//弹窗目标位置x(默认居中)
 	wegui.tip.pos_y = y;//弹窗目标位置y
 	wegui.tip.cur_x = (SCREEN_WIDTH - BAR_TIP_WIDTH)/2;//起始位置x
@@ -339,6 +340,9 @@ void wegui_show_tip(uint16_t farmes, uint16_t Tms)
 			{
 					uint16_t i;
 					char string[7];
+					char *hint = wegui.tip.cancel_on_down ?
+						(wegui.setting.language == zh_CN ? "中键定 下取消" : "OK  Down:Cancel") :
+						(wegui.setting.language == zh_CN ? "左右调 中键定" : "L/R:Edit OK:Set");
 				
 					//----清空区域----
 					lcd_set_driver_mode(write_0);//选择笔刷颜色
@@ -370,6 +374,8 @@ void wegui_show_tip(uint16_t farmes, uint16_t Tms)
 					#endif
 					
 					my_itoa(wegui.tip.show_Value,string,10);//数值转10进制字符串, 传递回给字符串指针
+					lcd_draw_utf8_string(wegui.tip.cur_x + (BAR_TIP_WIDTH - lcd_get_utf8_string_xlen(hint)) / 2,
+						wegui.tip.cur_y + BAR_TIP_HIGHT - wegui.tip.fonts_high - 2, hint);
 					lcd_draw_utf8_string	(wegui.tip.cur_x + BAR_TIP_SIDE_SCAPE + BAR_WIDTH - lcd_get_utf8_string_xlen(string),
 													wegui.tip.cur_y + BAR_TIP_TOP_SCAPE + (string_yline-1)*wegui.tip.fonts_high,
 													string);

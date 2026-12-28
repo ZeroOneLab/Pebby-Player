@@ -1,6 +1,6 @@
 /**
  * @file    app_settings_usb.h
- * @brief   USB 虚拟串口设置
+ * @brief   USB 通信和声卡自动开启偏好
  */
 #ifndef APP_SETTINGS_USB_H
 #define APP_SETTINGS_USB_H
@@ -9,7 +9,7 @@
 #include "app_config.h"
 
 /**
- * @brief   USB 启动前加载开关；缺失或非法记录默认开启，不写默认记录
+ * @brief   启动前加载开关。虚拟串口和声卡自动开启均默认关闭。
  * @param   无
  * @retval  ERR_OK         已加载；禁用持久化时使用 RAM 默认值
  * @retval  ERR_NOT_READY  存储不可用，已应用默认值
@@ -23,8 +23,8 @@ int app_settings_usb_init(void);
 /**
  * @brief   查询实际通信开关；可在未插 USB 时查询
  * @param   无
- * @retval  1 开启（默认）
- * @retval  0 关闭或未编译 CDC
+ * @retval  1 开启
+ * @retval  0 关闭（默认）或未编译 CDC
  */
 uint8_t app_settings_usb_get_enabled(void);
 
@@ -40,8 +40,14 @@ uint8_t app_settings_usb_get_enabled(void);
  */
 int app_settings_usb_set_enabled(uint8_t enabled);
 
+#if APP_USB_AUDIO_EN
+/** 供主任务读取，修改偏好不打断当前 USB 会话。 */
+uint8_t app_settings_usb_audio_auto(void);
+int app_settings_usb_set_audio_auto(uint8_t enabled);
+#endif
+
 /**
- * @brief   恢复虚拟串口开关默认值
+ * @brief   恢复虚拟串口和声卡连接偏好的默认值
  * @param   无
  * @retval  ERR_OK         成功
  * @retval  ERR_NOT_READY  尚未初始化或存储不可用

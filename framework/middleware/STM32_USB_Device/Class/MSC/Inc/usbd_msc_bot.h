@@ -48,6 +48,7 @@ extern "C" {
 #define USBD_BOT_NO_DATA                   5U       /* No data Stage */
 #define USBD_BOT_DISCARD_OUT               6U       /* Drain remaining failed WRITE payload */
 #define USBD_BOT_STATUS_IN                 7U       /* Waiting for CSW IN completion */
+#define USBD_BOT_WAIT_MEDIA                8U       /* Bulk OUT not armed yet */
 
 #define USBD_BOT_CBW_SIGNATURE             0x43425355U
 #define USBD_BOT_CSW_SIGNATURE             0x53425355U

@@ -15,7 +15,7 @@
 extern char g_app_sys_model[16];   /**< 产品型号    */
 extern char g_app_sys_version[16]; /**< 固件版本     */
 extern char g_app_sys_temp[8];     /**< 芯片温度（"42C"），未就绪时为 "--" */
-extern char g_app_sys_battery[];  /**< 估算电量 "0%"～"100%"，外供显示充电，不可用 "--" */
+extern char g_app_sys_battery[];  /**< 估算电量、外部供电或拔线后的估算状态 */
 extern char g_app_sys_voltage[8];  /**< SYS 采样电压，单位 V，保留三位小数，不可用时为 "--" */
 
 /**
@@ -41,6 +41,9 @@ void app_sys_show_voltage(void);
 
 extern uint8_t g_app_sys_lang;   /**< 持久化语言：0=English(en_US) / 1=中文(zh_CN) */
 extern uint8_t g_app_sys_lang_selected[2]; /**< 互斥语言选项；下标为 APP_UI_LANGUAGE_* */
+extern uint8_t g_app_sys_small_seconds;
+extern uint8_t g_app_sys_home_key_icons;
+extern uint8_t g_app_sys_menu_icons;
 
 /* 两个时间点均为分钟，0 表示关闭对应阶段；暗屏亮度固定为 1。 */
 extern int16_t g_app_sys_dim_minutes;
@@ -56,6 +59,8 @@ extern int16_t g_app_sys_off_minutes;
  * @retval  无
  */
 void app_sys_set_brightness(void);
+extern int16_t g_app_brightness_percent;
+void app_sys_display_begin(void);
 
 /**
  * @brief   亮度滑条确认回调——保存亮度
@@ -126,6 +131,12 @@ void app_sys_select_language_en(void);
  */
 void app_sys_save_menu_loop(void);
 
+/* 界面样式的复选框回调。 */
+void app_sys_save_small_seconds(void);
+void app_sys_save_home_key_icons(void);
+void app_sys_save_menu_numbers(void);
+void app_sys_save_menu_icons(void);
+
 /**
  * @brief   切换性能显示，开启时提示窗口包含帧率与界面 CPU 占用
  * @param   无
@@ -137,6 +148,11 @@ void app_sys_performance_change(void);
 extern uint8_t g_app_sys_uart_debug;
 int app_sys_uart_debug_apply(void);
 void app_sys_uart_debug_change(void);
+
+/** @brief 固件下载页右键显示升级步骤。 */
+void app_sys_project_instructions(void);
+char *app_sys_font_steps(void);
+void app_sys_draw_font_page(void);
 
 /** @brief 绘制当前项目资料详情页。 */
 uint8_t app_sys_project_refresh(uint8_t frames, uint16_t time_count);
@@ -150,6 +166,9 @@ void app_sys_show_chip_id(void);
  * @retval  无
  */
 void app_sys_factory_reset(void);
+
+/** @brief 每次进入恢复出厂设置页时默认选中取消。 */
+void app_sys_factory_reset_begin(void);
 uint8_t app_sys_factory_reset_refresh(uint8_t frames, uint16_t time_count);
 
 /**

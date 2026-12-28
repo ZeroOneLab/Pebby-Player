@@ -52,8 +52,9 @@ static uint8_t key_pressed_mask(void)
 {
     uint8_t pressed = key_center_is_pressed() ? WEGUI_INPUT_CENTER : 0u;
 
-    if (key_up_is_pressed() || key_down_is_pressed() || key_left_is_pressed() ||
-        key_right_is_pressed()) pressed |= WEGUI_INPUT_DIRECTION;
+	if (key_right_is_pressed()) pressed |= WEGUI_INPUT_DIRECTION | WEGUI_INPUT_RIGHT;
+	if (key_up_is_pressed() || key_down_is_pressed() || key_left_is_pressed())
+		pressed |= WEGUI_INPUT_DIRECTION;
     return pressed;
 }
 
@@ -435,6 +436,11 @@ void wegui_wait_key_release(void)
 	key_port_reset_all();
 }
 
+uint8_t wegui_key_release_pending(void)
+{
+	return s_wait_release;
+}
+
 /*--------------------------------------------------------------
   * 名称: key_up_func(uint16_t ms_stick)
   * 传入: ms_stick 距离上次运行的时间,传入用于计算时间
@@ -458,18 +464,21 @@ static void key_up_func(uint16_t ms_stick)
 			{
 			case start_short_press: // 开始短按
 				wegui_tip_quit();
+				wegui_wait_key_release();
 				buzz_play_music(music_ctrl);
 				break;
 			default:
 				break;
 			}
 		}
+		break;
 		case slider:
 		{
 			switch (i)
 			{
 			case start_short_press: // 开始短按
 				wegui_tip_save_and_quit();
+				wegui_wait_key_release();
 				buzz_play_music(music_ctrl);
 				break;
 			default:
@@ -545,12 +554,14 @@ static void key_down_func(uint16_t ms_stick)
 			{
 			case start_short_press: // 开始短按
 				wegui_tip_quit();
+				wegui_wait_key_release();
 				buzz_play_music(music_ctrl);
 				break;
 			default:
 				break;
 			}
 		}
+		break;
 		case slider:
 			if (i == start_short_press && wegui.tip.cancel_on_down)
 			{
@@ -626,11 +637,13 @@ static void key_left_func(uint16_t ms_stick)
 			{
 			case start_short_press: // 开始短按
 				wegui_tip_quit();
+				wegui_wait_key_release();
 				break;
 			default:
 				break;
 			}
 		}
+		break;
 		case slider:
 		{
 			switch (i)
@@ -710,12 +723,14 @@ static void key_right_func(uint16_t ms_stick)
 			{
 			case start_short_press: // 开始短按
 				wegui_tip_quit();
+				wegui_wait_key_release();
 				buzz_play_music(music_ctrl);
 				break;
 			default:
 				break;
 			}
 		}
+		break;
 		case slider:
 		{
 			switch (i)
@@ -783,9 +798,32 @@ static void key_right_func(uint16_t ms_stick)
 static void key_center_func(uint16_t ms_stick)
 {
 	Key_return_t event = Keysw_det(&s_key_center_state, key_center_is_pressed(), ms_stick);
-	if (event != key_return_none && (wegui.menu->menuType == mPorgram || fb_is_active()) &&
-	    (wegui.tip.state == FREE || wegui.tip.state == EXITING))
+	if (event == key_return_none) return;
+	if (wegui.tip.state == ENTERING || wegui.tip.state == DISPLAYING)
+	{
+		/* 弹窗消费整次按键，弹窗超时也不能让松键落到下一层。 */
+		if (event == start_short_press)
+		{
+			if (wegui.tip.type == slider) wegui_tip_save_and_quit();
+			else wegui_tip_quit();
+			wegui_wait_key_release();
+		}
+		return;
+	}
+	if (wegui.menu->menuType == mPorgram)
 		program_key_event(5, event);
+	else if (wegui.menu->menuType == mList)
+	{
+		/* 列表在短按松开时确认，长按留给收藏、歌单的行操作。 */
+		if (event == end_short_press)
+		{
+			if (fb_is_active()) fb_key_handler(4, 0);
+			else if (wegui_mlist_Enter_cursor()) buzz_play_music(music_ctrl);
+			wegui_wait_key_release();
+		}
+		else if (fb_is_active() && event == start_long_press)
+			program_key_event(5, event);
+	}
 }
 
 /* 进入或离开自绘页面时等待松键，普通菜单切换沿用原有检测状态 */
@@ -809,9 +847,9 @@ static uint8_t key_port_wait_release(void)
 
 /*--------------------------------------------------------------
   * 名称: wegui_4key_port_init()
-  * 功能: 4按键蜂鸣器接口初始化
+  * 功能: 初始化五键状态与蜂鸣器
 ----------------------------------------------------------------*/
-void wegui_4key_port_init() // 4按键蜂鸣器接口初始化
+void wegui_4key_port_init(void)
 {
 	// 按键io初始化
 	key_left_io_Init();
@@ -833,10 +871,9 @@ void wegui_4key_port_init() // 4按键蜂鸣器接口初始化
 }
 
 /*--------------------------------------------------------------
-  * 名称: wegui_4key_port_task(uint16_t ms_stick)
-  * 传入: ms_stick 距离上次运行的时间
-  * 功能: 自定义按键功能
-  * 说明: 传入ms用于按键计算时间
+  * 名称: wegui_4key_port_task(uint16_t ms)
+  * 传入: ms 距离上次轮询的毫秒数
+  * 功能: 轮询五键并分发按键事件
 ----------------------------------------------------------------*/
 void wegui_4key_port_task(uint16_t ms)
 {
@@ -865,10 +902,9 @@ void wegui_4key_port_task(uint16_t ms)
 
 /*--------------------------------------------------------------
   * 名称: wegui_4key_port_irq()
-  * 功能: 4按键蜂鸣器接口中断处理
-  * 说明: 可放到定时中断
+  * 功能: 在定时中断中驱动蜂鸣器
 ----------------------------------------------------------------*/
-void wegui_4key_port_irq() // 4按键蜂鸣器接口中断处理
+void wegui_4key_port_irq(void)
 {
 	buzz_timer_irq();
 }

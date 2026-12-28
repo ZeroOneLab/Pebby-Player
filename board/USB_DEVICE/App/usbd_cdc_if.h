@@ -39,7 +39,7 @@ void usb_cdc_if_set_rx_notify(void (*notify)(void));
 int usb_cdc_if_is_initialized(void);
 
 /**
- * @brief   切换应用通信；任务上下文，可在 USB 初始化前调用，默认开启
+ * @brief   切换应用通信；任务上下文，可在 USB 初始化前调用，默认关闭
  * @param   [in] enabled: 0 关闭，1 开启
  * @retval  ERR_OK       成功
  * @retval  ERR_PARAM    超出 0/1

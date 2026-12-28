@@ -24,8 +24,6 @@
  * ================================================================ */
 
 #define TIME_MUTEX_TIMEOUT_MS  100u   /**< 互斥锁等待超时（ms） */
-#define TIME_YEAR_MIN          2000u  /**< RTC 支持的最小年份   */
-#define TIME_YEAR_MAX          2099u  /**< RTC 支持的最大年份   */
 #define TIME_HOUR_MAX          23u    /**< 24 小时制最大小时    */
 #define TIME_MINUTE_MAX        59u    /**< 每小时最大分钟       */
 #define TIME_SECOND_MAX        59u    /**< 每分钟最大秒数       */
@@ -255,6 +253,12 @@ int time_svc_get_date(uint16_t *year, uint8_t *month, uint8_t *day, uint8_t *wee
     return ret;
 }
 
+uint8_t time_svc_month_days(uint16_t year, uint8_t month)
+{
+    if (month < 1u || month > sizeof(s_days_in_month)) return 0u;
+    return s_days_in_month[month - 1u] + (month == 2u && is_leap_year(year));
+}
+
 /* 设置真实日期：保留当前时间，替换年月日后回写 epoch */
 int time_svc_set_date(uint16_t year, uint8_t month, uint8_t day)
 {
@@ -265,9 +269,7 @@ int time_svc_set_date(uint16_t year, uint8_t month, uint8_t day)
     int ret;
 
     if (year < TIME_YEAR_MIN || year > TIME_YEAR_MAX) return ERR_PARAM;
-    if (month < 1u || month > sizeof(s_days_in_month)) return ERR_PARAM;
-    days_in_month = s_days_in_month[month - 1u];
-    if (month == 2u && is_leap_year(year)) days_in_month++;
+    days_in_month = time_svc_month_days(year, month);
     if (day < 1u || day > days_in_month) return ERR_PARAM;
     if (!s_mutex) return ERR_NOT_READY;
 
@@ -281,6 +283,77 @@ int time_svc_set_date(uint16_t year, uint8_t month, uint8_t day)
         ret = bsp_rtc_set_epoch(epoch);
     }
 
+    os_svc_mutex_unlock(s_mutex);
+    return ret;
+}
+
+static void calendar_from_epoch(uint32_t epoch, time_calendar_t *calendar)
+{
+    epoch_to_date(epoch, &calendar->year, &calendar->month, &calendar->day,
+                  &calendar->hour, &calendar->minute, &calendar->second);
+    calendar->weekday = calc_weekday(calendar->year, calendar->month, calendar->day);
+}
+
+/* 预览和保存共用合并规则。草稿中的日可以是 31，落到二月时只取当月有效日。 */
+int time_svc_merge_calendar(time_calendar_t *calendar, const time_calendar_t *edit, uint8_t fields)
+{
+    time_calendar_t now;
+    uint8_t last;
+
+    if (!calendar || !edit || fields >= TIME_FIELD_BIT(TIME_FIELD_COUNT)) return ERR_PARAM;
+    now = *calendar;
+    if (fields & TIME_FIELD_BIT(TIME_FIELD_YEAR))   now.year = edit->year;
+    if (fields & TIME_FIELD_BIT(TIME_FIELD_MONTH))  now.month = edit->month;
+    if (fields & TIME_FIELD_BIT(TIME_FIELD_DAY))    now.day = edit->day;
+    if (fields & TIME_FIELD_BIT(TIME_FIELD_HOUR))   now.hour = edit->hour;
+    if (fields & TIME_FIELD_BIT(TIME_FIELD_MINUTE)) now.minute = edit->minute;
+    if (fields & TIME_FIELD_BIT(TIME_FIELD_SECOND)) now.second = edit->second;
+
+    last = time_svc_month_days(now.year, now.month);
+    if (now.year < TIME_YEAR_MIN || now.year > TIME_YEAR_MAX || !last || !now.day || now.day > 31u ||
+        now.hour > TIME_HOUR_MAX || now.minute > TIME_MINUTE_MAX || now.second > TIME_SECOND_MAX)
+        return ERR_PARAM;
+    if (now.day > last) now.day = last;
+    now.weekday = calc_weekday(now.year, now.month, now.day);
+    *calendar = now;
+    return ERR_OK;
+}
+
+int time_svc_get_calendar(time_calendar_t *calendar)
+{
+    uint32_t epoch;
+    int ret;
+
+    if (!calendar) return ERR_PARAM;
+    ret = time_svc_get_epoch(&epoch);
+    if (ret == ERR_OK) calendar_from_epoch(epoch, calendar);
+    return ret;
+}
+
+int time_svc_update_calendar(const time_calendar_t *calendar, uint8_t changed)
+{
+    uint32_t epoch;
+    time_calendar_t merged;
+    int ret;
+
+    if (!calendar) return ERR_PARAM;
+    if (!changed) return ERR_OK;
+    if (!s_mutex) return ERR_NOT_READY;
+    ret = os_svc_mutex_lock(s_mutex, TIME_MUTEX_TIMEOUT_MS);
+    if (ret != ERR_OK) return ERR_TIMEOUT;
+    ret = bsp_rtc_get_epoch(&epoch);
+    if (ret == ERR_OK) {
+        calendar_from_epoch(epoch, &merged);
+        ret = time_svc_merge_calendar(&merged, calendar, changed);
+        /* 若确认瞬间跨月，拒绝悄悄改写用户明确指定的日期。 */
+        if (ret == ERR_OK && (changed & TIME_FIELD_BIT(TIME_FIELD_DAY)) &&
+            merged.day != calendar->day) ret = ERR_PARAM;
+    }
+    if (ret == ERR_OK) {
+        uint32_t updated = date_to_epoch(merged.year, merged.month, merged.day,
+                                         merged.hour, merged.minute, merged.second);
+        if (updated != epoch) ret = bsp_rtc_set_epoch(updated);
+    }
     os_svc_mutex_unlock(s_mutex);
     return ret;
 }

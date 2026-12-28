@@ -17,12 +17,15 @@ char *app_player_ui_error_text(const app_player_failure_t *failure);
 /* 菜单控件数据源，只在 UI 任务访问；模式数组按 app_player_mode_t 索引。 */
 extern uint8_t g_app_player_mode_selected[APP_PLAYER_MODE_COUNT];
 extern uint8_t g_app_player_scope_selected[APP_PLAYER_SCOPE_COUNT];
+extern uint8_t g_app_player_display_selected[];
 extern uint8_t g_app_player_inline_selected;
-extern uint8_t g_app_player_lyric_selected;
-extern uint8_t g_app_player_spectrum_selected;
+extern char g_app_player_inline_label[20];
+void app_player_ui_draw_scope_hint(void);
+extern char g_app_player_random_label[];
 extern int16_t g_app_player_lyric_offset;
 
 extern int16_t g_app_player_timer_minutes;
+extern char g_app_player_timer_text[12];
 extern uint8_t g_app_player_finish_track;
 
 /** @brief 同步一次性剩余分钟与到期状态，不重置计时。 */
@@ -68,12 +71,19 @@ void app_player_ui_stop_then(app_player_ui_stop_action_t action);
  */
 void app_player_ui_listening_time(void);
 
+/** @brief 回到音乐列表时恢复播放设置的普通返回路径。 */
+void app_player_ui_music_begin(void);
+void app_player_ui_music_back(void);
+
 /**
  * @brief   进入音乐设置时同步控件与播放器状态
  * @param   无
  * @retval  无
  */
 void app_player_ui_settings_begin(void);
+void app_player_ui_settings_loop(void);
+void app_player_ui_sync_marker(uint8_t entering);
+const uint8_t *app_player_ui_track_icon(const char *dir, const char *name);
 
 /**
  * @brief   保存音乐设置；持久化关闭时只保留运行期状态
@@ -97,11 +107,14 @@ void app_player_ui_mode_change(void);
 void app_player_ui_scope_change(void);
 
 /**
- * @brief   应用显示勾选并保存；分行时歌词与频谱互斥
+ * @brief   选择四种画面之一，同行偏好独立保存
  * @param   无
  * @retval  无
  */
 void app_player_ui_display_change(void);
+
+/** @brief 切换歌名歌手同行，双显时只提示自动同行。 */
+void app_player_ui_inline_change(void);
 
 /**
  * @brief   将歌词偏移滑条值应用到播放器；正值为提前

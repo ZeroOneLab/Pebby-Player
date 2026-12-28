@@ -343,8 +343,11 @@ void app_breakout_ui_loop(void)
     if (s_game->phase != SERVE && s_game->phase != PLAY) return;
     if (now - s_game->last_step < PLAY_STEP_MS) return;
     s_game->last_step = now;
-    move = (s_game->right && key_is_pressed(s_game->right)) -
-           (s_game->left && key_is_pressed(s_game->left));
+    move = 0;
+    if (app_ui_screen_can_poll_keys()) {
+        move = (s_game->right && key_is_pressed(s_game->right)) -
+               (s_game->left && key_is_pressed(s_game->left));
+    }
     s_game->paddle_x2 += (int16_t)(move * PADDLE_STEP_X2);
     if (s_game->paddle_x2 < PADDLE_WIDTH) s_game->paddle_x2 = PADDLE_WIDTH;
     if (s_game->paddle_x2 > 2 * SCREEN_WIDTH - PADDLE_WIDTH)
@@ -436,11 +439,11 @@ uint8_t app_breakout_ui_refresh(uint8_t frames, uint16_t time_count)
             app_ui_draw_centered_text(28, text);
         }
         app_ui_draw_centered_text(40, chinese ? "上下选关" : "Up/Down: level");
-        app_ui_draw_centered_text(52, chinese ? "<返回  开始>" : "<Back  Play>");
+        app_ui_draw_centered_text(52, chinese ? "<返回  中键开始" : "<Back  OK:Play");
     } else if (s_game->phase == RESULT) {
         uint8_t first = first_option();
-        char *title = s_game->won ? (chinese ? "过关" : "Cleared") :
-                                    (chinese ? "已结束" : "Finished");
+        char *title = s_game->won ? (chinese ? "过关 长按回看" : "Win / Hold:Review") :
+                                   (chinese ? "结束 长按回看" : "End / Hold:Review");
         char *actions[] = {
             chinese ? "下关" : "Next", chinese ? "重玩" : "New", chinese ? "退出" : "Exit",
         };
@@ -501,6 +504,11 @@ void app_breakout_ui_key(uint8_t key, Key_return_t event)
         if (key == 2u && event == start_short_press) (void)wegui_mlist_Back_menu();
         return;
     }
+    if (s_game->phase == PAUSE) {
+        s_game->dirty = 1u;
+        if (app_ui_game_pause_key(&s_game->focus, key, event, 0u)) pause_confirm();
+        return;
+    }
     if (key == 5u && (s_game->phase == PLAY || s_game->phase == RESUME_COUNTDOWN) &&
         (event == start_short_press || event == start_long_press)) {
         pause_game();
@@ -523,7 +531,6 @@ void app_breakout_ui_key(uint8_t key, Key_return_t event)
             s_game->phase = PLAY;
             s_game->last_step = os_svc_get_tick_ms();
             break;
-        case PAUSE: pause_confirm(); break;
         case REVIEW: review_menu(); wegui_wait_key_release(); break;
         case SELECT_LEVEL: start_level(); wegui_wait_key_release(); break;
         case RESULT: result_confirm(); break;
@@ -536,8 +543,8 @@ void app_breakout_ui_key(uint8_t key, Key_return_t event)
             else if (key == 3u && s_game->level + 1u < LEVEL_COUNT) s_game->level++;
             else if (key == 4u) { start_level(); wegui_wait_key_release(); }
             else if (key == 2u) (void)wegui_mlist_Back_menu();
-        } else if (s_game->phase == PAUSE || s_game->phase == RESULT) {
-            uint8_t last = s_game->phase == PAUSE ? 2u : 2u - first_option();
+        } else if (s_game->phase == RESULT) {
+            uint8_t last = 2u - first_option();
             if (key == 2u && s_game->focus) s_game->focus--;
             else if (key == 4u && s_game->focus < last) s_game->focus++;
         }

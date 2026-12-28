@@ -13,6 +13,7 @@
 enum { BOOK_AUTO, BOOK_UTF8, BOOK_GBK, BOOK_UTF16_LE, BOOK_UTF16_BE, BOOK_ENCODING_COUNT };
 
 extern int16_t g_app_ebook_percent;
+extern char g_app_ebook_read_label[20];
 extern uint8_t g_app_ebook_encoding_selected[BOOK_ENCODING_COUNT];
 
 /** @brief 进入或恢复 TXT 文件浏览。 @param 无 @retval 无 */

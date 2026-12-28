@@ -438,15 +438,15 @@ uint8_t app_2048_ui_refresh(uint8_t frames, uint16_t time_count)
         app_ui_draw_game_pause(s_2048->focus);
         break;
     case GAME_2048_WIN:
-        game_2048_center(0, chinese ? "达到2048! 长按返回" : "2048 / Hold:Back");
+        game_2048_center(0, chinese ? "达到2048! 长按回看" : "2048 / Hold:Review");
         snprintf(text, sizeof(text), chinese ? "得分 %lu" : "Score: %lu", (unsigned long)s_2048->score);
         game_2048_center(16, text);
         game_2048_center(30, chinese ? "继续挑战?" : "Keep playing?");
         game_2048_choices(45, chinese ? "继续" : "Go on", chinese ? "结束" : "Finish");
         break;
     case GAME_2048_RESULT:
-        game_2048_center(0, s_2048->completed ? (chinese ? "完成 长按返回" : "Win / Hold:Back") :
-                         (chinese ? "结束 长按返回" : "End / Hold:Back"));
+        game_2048_center(0, s_2048->completed ? (chinese ? "完成 长按回看" : "Win / Hold:Review") :
+                         (chinese ? "结束 长按回看" : "End / Hold:Review"));
         snprintf(text, sizeof(text), chinese ? "得分 %lu" : "Score: %lu", (unsigned long)s_2048->score);
         game_2048_center(14, text);
         if (s_2048->record_error != ERR_OK || s_2048->save_error != ERR_OK)
@@ -504,6 +504,11 @@ void app_2048_ui_key(uint8_t key, Key_return_t event)
         return;
     }
     state = s_2048->state;
+    if (state == GAME_2048_PAUSED) {
+        s_2048->dirty = 1u;
+        if (app_ui_game_pause_key(&s_2048->focus, key, event, 0u)) game_2048_confirm();
+        return;
+    }
     if (key == 5u && state == GAME_2048_PLAY &&
         (event == start_short_press || event == start_long_press)) {
         game_2048_pause();
@@ -531,11 +536,7 @@ void app_2048_ui_key(uint8_t key, Key_return_t event)
     if (event != start_short_press || key < 1u || key > 4u || s_2048->center_down ||
         state == GAME_2048_REVIEW || state == GAME_2048_WIN_REVIEW) return;
     if (state == GAME_2048_PLAY) game_2048_move(key == 1u ? 0u : key == 2u ? 3u : key == 3u ? 2u : 1u);
-    else if (state == GAME_2048_PAUSED) {
-        if (key == 2u && s_2048->focus) s_2048->focus--;
-        else if (key == 4u && s_2048->focus < 2u) s_2048->focus++;
-        s_2048->dirty = 1u;
-    } else {
+    else {
         if (key == 2u) s_2048->focus = 0u;
         else if (key == 4u) s_2048->focus = 1u;
         s_2048->dirty = 1u;

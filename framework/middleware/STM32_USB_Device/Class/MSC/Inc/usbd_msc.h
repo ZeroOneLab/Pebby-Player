@@ -128,6 +128,8 @@ uint8_t  USBD_MSC_RegisterStorage(USBD_HandleTypeDef   *pdev,
   * @note   Invoked in USB interrupt context after the host receives the CSW.
   */
 void USBD_MSC_MediaEjectCallback(uint8_t lun);
+/* Optional, non-blocking: true while this LUN is becoming ready. */
+uint8_t USBD_MSC_MediaPreparing(uint8_t lun);
 /* Asynchronous storage cancels outstanding requests on BOT reset or deinit. */
 void USBD_MSC_CancelIO(void);
 /**

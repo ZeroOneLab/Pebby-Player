@@ -77,7 +77,7 @@ void app_ui_screen_save_timer_sleep(void);
 void app_ui_screen_idle(void);
 
 /* 主机弹出读卡器后排队提示，等待亮屏且消息区域空闲。 */
-void app_ui_screen_notify_usb_ejected(void);
+void app_ui_screen_notify_usb_ejected(uint8_t resume_failed);
 
 /**
  * @brief   初始化空闲计时，注册按键门禁和预提示绘制回调
@@ -118,6 +118,9 @@ void app_ui_screen_tick(uint32_t now_ms);
  * @note    只查询状态，不唤醒屏幕或重置空闲计时。
  */
 uint8_t app_ui_screen_is_on(void);
+
+/** @brief UI 页面轮询持续按键前检查，排除唤醒首帧及随后等待松键的帧。 */
+uint8_t app_ui_screen_can_poll_keys(void);
 
 /* 取出并清除一次熄屏后的亮屏事件，仅在 UI 任务调用。 */
 uint8_t app_ui_screen_take_wake(void);

@@ -30,3 +30,29 @@ __pycache__/
 # Original footage for README GIFs
 /docs/视频图片/*.mp4
 /docs/图片/演示视频转gif/*.mp4
+
+# 本地构建、调试和实验结果
+/output/
+/result.json
+/board/MDK-ARM/*.uvoptx
+/bootloader/MDK-ARM/*.uvoptx
+/board/MDK-ARM/EventRecorderStub.scvd
+/board/MDK-ARM/DebugConfig/*STM32F103*.dbgconf
+
+# 作者工作资料、备份和独立工具
+/本地整理/
+/资料备份/
+/docs/开发记录/项目交接/
+/tools/歌词生成器.exe
+/tools/settings.json
+/framework/middleware/WeGui_RGB/配套工具/
+
+# 结构设计与测试音单独分发，打印 STEP 保留在仓库
+/docs/3D外壳模型/*/模型/
+/docs/PCB文件/*/*.[sS][tT][eE][pP]
+/docs/硬件实测/测试音/
+/docs/图片/时钟图标/
+/docs/图片/**/*.mp4
+/docs/图片/**/*.mov
+/docs/图片/**/*占位*
+/Release/

@@ -26,13 +26,20 @@ typedef enum {
 int app_playlist_catalog(uint32_t generation, uint8_t *mask);
 int app_playlist_count(uint8_t id, uint16_t *count);
 int app_playlist_get(uint8_t id, uint16_t index, char *path, uint32_t size, uint16_t *record);
+/* 比较 FAT 路径或文件名。忽略 ASCII 大小写，其他 UTF-8 字节原样比较。 */
+uint8_t app_playlist_same_path(const char *a, const char *b);
 int app_playlist_find(uint8_t id, const char *path, uint16_t *index, uint16_t *record);
 int app_playlist_find_on_media(uint8_t id, uint32_t generation, const char *path,
                                uint16_t *index, uint16_t *record);
+/* draw(n) 返回 [0,n) 序号，须在歌单锁内无阻塞运行。随机与相邻选曲的 path
+ * 至少 APP_MUSIC_PATH_BYTES 字节，随机选曲的 current 和 path 必须独立。 */
+int app_playlist_random(uint8_t id, const char *current, uint32_t (*draw)(uint32_t),
+                        char *path, uint16_t *record);
 int app_playlist_adjacent(uint8_t id, uint16_t current, int direction, uint8_t wrap,
                           char *path, uint16_t *record);
 
-/* 创建使用 APP_PLAYLIST_NONE；添加和移出须传入完整歌曲路径。 */
+/* 创建使用 APP_PLAYLIST_NONE；添加和移出须传入完整歌曲路径。
+ * 收藏列表允许显式移出，已被移出的路径不会再加入，结果由 app_playlist_result 领取。 */
 int app_playlist_request(uint8_t id, app_playlist_action_t action, const char *path,
                          uint32_t generation);
 int app_playlist_result(uint8_t *id, app_playlist_action_t *action, int *result);
@@ -76,7 +83,7 @@ int app_favorites_find(const char *path, uint16_t *index, uint16_t *record);
  * @param   [in] current: 当前记录编号
  * @param   [in] direction: 正数下一首，负数上一首，零仅查询当前项
  * @param   [in] wrap: 非零允许首尾回绕
- * @param   [out] path: 至少 128 字节的路径缓冲区
+ * @param   [out] path: 至少 APP_MUSIC_PATH_BYTES 字节的路径缓冲区
  * @param   [out] record: 选中的记录编号
  * @retval  ERR_OK 成功；ERR_EMPTY 无候选；其他 ERR_* 读取失败
  */
@@ -85,7 +92,7 @@ int app_favorites_adjacent(uint16_t current, int direction, uint8_t wrap,
 
 /**
  * @brief   复制并绑定本次挂载的收藏切换请求，不在调用处写卡
- * @param   [in] path: 至多 127 字节的完整歌曲路径
+ * @param   [in] path: 至多 APP_MUSIC_PATH_BYTES - 1 字节的完整歌曲路径
  * @retval  ERR_OK 已提交；ERR_BUSY 前次请求未领取；其他 ERR_* 请求无效
  */
 int app_favorites_request(const char *path);

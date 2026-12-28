@@ -1,40 +1,207 @@
 /**
  * @file    app_player_scan.c
- * @brief   递归播放范围下的上一首/下一首查找
+ * @brief   全卡播放的相邻查找和随机选曲
  *
- * 遍历规则：同一目录先播可播放文件，再按目录顺序进入子目录，深度优先。
- * 不缓存歌单；每次只返回一条路径，由播放器立即启播。
+ * 同一目录先播音乐文件，再按目录顺序深度优先进入子目录。
+ * 仅由音频任务在解码器释放后串行调用。两种遍历均在输出路径上原地进退。
  */
 
 #include "app_player_scan.h"
 
 #include <string.h>
 
-#include "app_config.h"
+#include "app_media.h"
 #include "error_code.h"
 #include "fs_svc.h"
 
 #if APP_PLAYER_EN
 
-/* 扫描只在音频任务的结束回调中串行执行，静态缓冲避免占用 3KB 任务栈。 */
-static char s_dir[APP_PLAYER_SCAN_PATH_LEN];
-static char s_parent[APP_PLAYER_SCAN_PATH_LEN];
-static char s_child[APP_PLAYER_SCAN_PATH_LEN];
-static char s_sub[APP_PLAYER_SCAN_PATH_LEN];
-static char s_name[APP_PLAYER_SCAN_PATH_LEN];
+/* 一条最长路径的预算。紧密存放最多四条以 NUL 结尾的候选，不保留全卡索引。 */
+#define SCAN_POOL_MAX 4u
+static char s_pool[APP_PLAYER_SCAN_PATH_LEN];
+static uint32_t s_pool_generation, s_pool_revision;
+static uint8_t s_pool_count;
+
+typedef struct {
+    const app_player_scan_ops_t *ops;
+    const char *current;
+    uint32_t (*draw)(uint32_t);
+    uint32_t count;
+    uint16_t longest[SCAN_POOL_MAX];
+    uint8_t capacity;
+    uint8_t found_current;
+} random_tree_t;
+
+/* slot 也可以等于有效条数，此时返回现有数据的尾端。 */
+static char *scan_pool_at(uint32_t slot)
+{
+    char *p = s_pool;
+    for (uint32_t i = 0u; i < slot; i++) p += strlen(p) + 1u;
+    return p;
+}
+
+/* 统计全卡最长的几条路径（含当前曲），选择任何组合都能放下的批量。
+ * 容量只减不增，且与随机抽中了哪些文件无关，长文件名不会因此更难入选。 */
+static void scan_budget(random_tree_t *scan, uint16_t bytes)
+{
+    uint32_t used = 0u;
+    for (uint8_t i = 0u; i < scan->capacity; i++) {
+        if (bytes > scan->longest[i]) {
+            uint16_t next = scan->longest[i];
+            scan->longest[i] = bytes;
+            bytes = next;
+        }
+        used += scan->longest[i];
+        if (used > sizeof(s_pool)) {
+            scan->capacity = i;
+            break;
+        }
+    }
+}
+
+static int scan_random_visit(const char *path, uint8_t directory, uint8_t attributes, void *user)
+{
+    random_tree_t *scan = user;
+    const char *name = fs_svc_path_name(path);
+    uint32_t bytes, kept, slot;
+    char *dest, *tail, *end;
+
+    if (scan->ops->aborted()) return ERR_AGAIN;
+    if (directory)
+        return app_media_directory(name, attributes, name == path + strlen(scan->ops->root) + 1u);
+    if (!scan->ops->is_playable(name)) return 0;
+    bytes = (uint32_t)strlen(path) + 1u;
+    scan_budget(scan, (uint16_t)bytes);
+    if (fs_svc_path_equal(path, scan->current)) {
+        scan->found_current = 1u;
+        return 0;
+    }
+
+    /* 有序蓄水池：未满时随机插入，满后等概率替换。每个前缀都是均匀样本，
+     * 因而容量缩小时可直接舍去末尾。先算旧尾端，再移动后续的完整字符串。 */
+    kept = scan->count < scan->capacity ? scan->count : scan->capacity;
+    slot = scan->draw(++scan->count);
+    if (slot >= scan->capacity) return 0;
+    dest = scan_pool_at(slot);
+    end = scan_pool_at(kept);
+    tail = kept < scan->capacity ? dest : dest + strlen(dest) + 1u;
+    if (end > tail) memmove(dest + bytes, tail, (size_t)(end - tail));
+    memcpy(dest, path, bytes);
+    return 0;
+}
+
+int app_player_scan_random(const app_player_scan_ops_t *ops, const char *current,
+                           uint32_t revision, uint32_t (*draw)(uint32_t), char *path)
+{
+    random_tree_t scan = {0};
+    uint32_t generation, size;
+    int rc;
+
+    if (!ops || !ops->root || !ops->is_playable || !ops->aborted ||
+        !current || !draw || !path || path == current || strlen(ops->root) != 2u) return ERR_PARAM;
+    if (ops->aborted()) return ERR_AGAIN;
+    rc = fs_svc_get_generation(ops->root, &generation);
+    if (rc != ERR_OK) return rc;
+    if (s_pool_generation != generation || s_pool_revision != revision) s_pool_count = 0u;
+    while (s_pool_count) {
+        const char *next = scan_pool_at(--s_pool_count);
+        if (ops->aborted()) return ERR_AGAIN;
+        if (fs_svc_path_equal(current, next)) continue;
+        rc = fs_svc_stat(next, &size);
+        if (rc == ERR_NOT_FOUND || rc == ERR_FS_NOENT) continue;
+        if (rc != ERR_OK) return rc;
+        strcpy(path, next);
+        return ERR_OK;
+    }
+
+    scan.ops = ops;
+    scan.current = current;
+    scan.draw = draw;
+    scan.capacity = SCAN_POOL_MAX;
+    strcpy(path, ops->root);
+    rc = fs_svc_tree_walk(path, APP_PLAYER_SCAN_PATH_LEN, APP_PLAYER_SCAN_MAX_DEPTH, generation,
+                          scan_random_visit, &scan);
+    if (rc != ERR_OK) return rc;
+    if (ops->aborted()) return ERR_AGAIN;
+    if (!scan.count) {
+        if (!scan.found_current) return ERR_EMPTY;
+        strcpy(path, current);
+        return ERR_OK;
+    }
+    s_pool_revision = revision;
+    s_pool_generation = generation;
+    s_pool_count = scan.count < scan.capacity ? (uint8_t)scan.count : scan.capacity;
+    strcpy(path, scan_pool_at(--s_pool_count));
+    return ERR_OK;
+}
 
 /* ================================================================
- *  通用辅助
+ *  相邻查找
  * ================================================================ */
 
-static int scan_copy(char *dst, const char *src, uint32_t size)
-{
-    uint32_t len;
+typedef struct {
+    const app_player_scan_ops_t *ops;
+    const char *current;    /* 查找相邻文件时的起点，遇到后清空 */
+    uint32_t *cursor;       /* 非空时查找子目录，指向当前层上次进入的子目录序号 */
+    char *name;             /* 父路径结束符之后的可用空间 */
+    uint32_t room;
+    uint32_t found;
+    uint8_t reverse;
+    uint8_t root;
+} scan_query_t;
 
-    if (!dst || !src || !size) return ERR_PARAM;
-    len = (uint32_t)strlen(src);
-    if (len >= size) return ERR_RANGE;
-    memcpy(dst, src, len + 1u);
+static int scan_visit(const fs_dir_entry_t *entry, void *user)
+{
+    scan_query_t *q = user;
+    if (q->ops->aborted()) return ERR_AGAIN;
+    if (q->cursor) {
+        uint32_t anchor = *q->cursor;
+        if (q->reverse && anchor && entry->index >= anchor) return 1;
+        if (!q->reverse && entry->index <= anchor) return 0;
+        if (!entry->is_dir || !app_media_directory(entry->name, entry->attributes, q->root)) return 0;
+    } else {
+        if (entry->is_dir) return 0;
+        if (q->current) {
+            if (fs_svc_path_equal(entry->name, q->current)) {
+                q->current = NULL;
+                return q->reverse;
+            }
+            if (!q->reverse) return 0;
+        }
+        if (!q->ops->is_playable(entry->name)) return 0;
+    }
+    if (strlen(entry->name) >= q->room) return 0;
+    strcpy(q->name, entry->name);
+    q->found = entry->index;
+    /* 正向取第一个命中，反向保留到起点之前的最后一个。 */
+    return !q->reverse;
+}
+
+/* 遍历时目录路径仍以 NUL 结尾。仅在找到了目标并关闭目录后才补上分隔符，
+ * 因此空目录、过长文件名和取消都不会破坏父路径。 */
+static int scan_lookup(const app_player_scan_ops_t *ops, char *path, uint32_t size,
+                       uint8_t reverse, const char *current, uint32_t *cursor)
+{
+    uint32_t len = (uint32_t)strlen(path);
+    scan_query_t q = {0};
+    int rc;
+
+    if (ops->aborted()) return ERR_AGAIN;
+    if (len + 1u >= size) return ERR_EMPTY;
+    q.ops = ops;
+    q.current = current;
+    q.cursor = cursor;
+    q.name = path + len + 1u;
+    q.room = size - len - 1u;
+    q.reverse = reverse;
+    q.root = len == strlen(ops->root);
+    rc = fs_svc_dir_walk(path, scan_visit, &q);
+    if (ops->aborted()) return ERR_AGAIN;
+    if (rc != ERR_OK) return rc;
+    if (q.current) return ERR_NOT_FOUND;
+    if (!q.found) return ERR_EMPTY;
+    if (cursor) *cursor = q.found;
+    path[len] = '/';
     return ERR_OK;
 }
 
@@ -44,527 +211,73 @@ static uint8_t scan_skippable(int rc)
                      rc == ERR_FS_NOENT || rc == ERR_PERM || rc == ERR_RANGE);
 }
 
-/* 只跳过隐藏/系统目录；隐藏文件与当前文件夹范围保持一致。 */
-static uint8_t scan_dir_hidden(const fs_dir_entry_t *entry)
-{
-    return (uint8_t)((entry->attributes &
-                      (FS_DIR_ATTR_HIDDEN | FS_DIR_ATTR_SYSTEM)) != 0u);
-}
-
-/* 把目录路径写入输出缓冲并补斜杠；后续回调只在末尾追加文件名。 */
-static int scan_prepare(const char *dir, char *out, uint32_t size, uint32_t *prefix)
-{
-    uint32_t len;
-
-    if (!dir || !out || !size || !prefix) return ERR_PARAM;
-    len = (uint32_t)strlen(dir);
-    if (!len || len + 2u > size) return ERR_RANGE;
-    memcpy(out, dir, len);
-    if (dir[len - 1u] != '/') out[len++] = '/';
-    out[len] = '\0';
-    *prefix = len;
-    return ERR_OK;
-}
-
-static int scan_walk(const app_player_scan_ops_t *ops, const char *path,
-                     fs_dir_visit_fn_t visit, void *user_data)
-{
-    int rc;
-
-    if (ops->aborted()) return ERR_AGAIN;
-    rc = fs_svc_dir_walk(path, visit, user_data);
-    if (ops->aborted()) return ERR_AGAIN;
-    return rc;
-}
-
-/* ================================================================
- *  文件与子目录枚举
- * ================================================================ */
-
-typedef struct {
-    const app_player_scan_ops_t *ops;
-    const char *current;
-    char *out;
-    uint32_t size;
-    uint32_t prefix;
-    uint8_t found_current;
-    uint8_t found;
-} scan_file_cb_t;
-
-static int scan_next_file_visit(const fs_dir_entry_t *entry, void *user_data)
-{
-    scan_file_cb_t *scan = user_data;
-
-    if (scan->ops->aborted()) return ERR_AGAIN;
-    if (strcmp(entry->name, scan->current) == 0) {
-        scan->found_current = 1u;
-        return 0;
-    }
-    if (entry->is_dir || !scan->ops->is_playable(entry->name)) return 0;
-    if (scan->prefix + strlen(entry->name) >= scan->size) return 0;
-    if (scan->found_current) {
-        strcpy(scan->out + scan->prefix, entry->name);
-        scan->found = 1u;
-        return 1;
-    }
-    return 0;
-}
-
-static int scan_first_file_visit(const fs_dir_entry_t *entry, void *user_data)
-{
-    scan_file_cb_t *scan = user_data;
-
-    if (scan->ops->aborted()) return ERR_AGAIN;
-    if (entry->is_dir ||
-        !scan->ops->is_playable(entry->name)) return 0;
-    if (scan->prefix + strlen(entry->name) >= scan->size) return 0;
-    strcpy(scan->out + scan->prefix, entry->name);
-    scan->found = 1u;
-    return 1;
-}
-
-static int scan_last_file_visit(const fs_dir_entry_t *entry, void *user_data)
-{
-    scan_file_cb_t *scan = user_data;
-
-    if (scan->ops->aborted()) return ERR_AGAIN;
-    if (entry->is_dir ||
-        !scan->ops->is_playable(entry->name)) return 0;
-    if (scan->prefix + strlen(entry->name) >= scan->size) return 0;
-    strcpy(scan->out + scan->prefix, entry->name);
-    scan->found = 1u;
-    return 0;
-}
-
-static int scan_prev_file_visit(const fs_dir_entry_t *entry, void *user_data)
-{
-    scan_file_cb_t *scan = user_data;
-
-    if (scan->ops->aborted()) return ERR_AGAIN;
-    if (strcmp(entry->name, scan->current) == 0) {
-        scan->found_current = 1u;
-        return 1;
-    }
-    if (entry->is_dir ||
-        !scan->ops->is_playable(entry->name)) return 0;
-    if (scan->prefix + strlen(entry->name) >= scan->size) return 0;
-    strcpy(scan->out + scan->prefix, entry->name);
-    scan->found = 1u;
-    return 0;
-}
-
-static int scan_next_file(const app_player_scan_ops_t *ops, const char *dir,
-                          const char *current, char *out, uint32_t size)
-{
-    scan_file_cb_t scan;
-    uint32_t prefix;
-    int rc;
-
-    rc = scan_prepare(dir, out, size, &prefix);
-    if (rc != ERR_OK) return rc;
-    memset(&scan, 0, sizeof(scan));
-    scan.ops = ops;
-    scan.current = current;
-    scan.out = out;
-    scan.size = size;
-    scan.prefix = prefix;
-    rc = scan_walk(ops, dir, scan_next_file_visit, &scan);
-    if (rc != ERR_OK) return rc;
-    if (!scan.found_current) return ERR_NOT_FOUND;
-    return scan.found ? ERR_OK : ERR_EMPTY;
-}
-
-static int scan_first_file(const app_player_scan_ops_t *ops, const char *dir,
-                           char *out, uint32_t size)
-{
-    scan_file_cb_t scan;
-    uint32_t prefix;
-    int rc;
-
-    rc = scan_prepare(dir, out, size, &prefix);
-    if (rc != ERR_OK) return rc;
-    memset(&scan, 0, sizeof(scan));
-    scan.ops = ops;
-    scan.out = out;
-    scan.size = size;
-    scan.prefix = prefix;
-    rc = scan_walk(ops, dir, scan_first_file_visit, &scan);
-    if (rc != ERR_OK) return rc;
-    return scan.found ? ERR_OK : ERR_EMPTY;
-}
-
-static int scan_last_file(const app_player_scan_ops_t *ops, const char *dir,
-                          char *out, uint32_t size)
-{
-    scan_file_cb_t scan;
-    uint32_t prefix;
-    int rc;
-
-    rc = scan_prepare(dir, out, size, &prefix);
-    if (rc != ERR_OK) return rc;
-    memset(&scan, 0, sizeof(scan));
-    scan.ops = ops;
-    scan.out = out;
-    scan.size = size;
-    scan.prefix = prefix;
-    rc = scan_walk(ops, dir, scan_last_file_visit, &scan);
-    if (rc != ERR_OK) return rc;
-    return scan.found ? ERR_OK : ERR_EMPTY;
-}
-
-static int scan_prev_file(const app_player_scan_ops_t *ops, const char *dir,
-                          const char *current, char *out, uint32_t size)
-{
-    scan_file_cb_t scan;
-    uint32_t prefix;
-    int rc;
-
-    rc = scan_prepare(dir, out, size, &prefix);
-    if (rc != ERR_OK) return rc;
-    memset(&scan, 0, sizeof(scan));
-    scan.ops = ops;
-    scan.current = current;
-    scan.out = out;
-    scan.size = size;
-    scan.prefix = prefix;
-    rc = scan_walk(ops, dir, scan_prev_file_visit, &scan);
-    if (rc != ERR_OK) return rc;
-    if (!scan.found_current) return ERR_NOT_FOUND;
-    return scan.found ? ERR_OK : ERR_EMPTY;
-}
-
-typedef struct {
-    const app_player_scan_ops_t *ops;
-    char *out;
-    uint32_t size;
-    uint32_t prefix;
-    uint32_t after;
-    uint32_t before;
-    uint32_t index;
-    uint8_t found;
-} scan_dir_cb_t;
-
-static int scan_next_dir_visit(const fs_dir_entry_t *entry, void *user_data)
-{
-    scan_dir_cb_t *scan = user_data;
-
-    if (scan->ops->aborted()) return ERR_AGAIN;
-    if (!entry->is_dir || scan_dir_hidden(entry)) return 0;
-    if (entry->index <= scan->after) return 0;
-    if (scan->prefix + strlen(entry->name) >= scan->size) return 0;
-    strcpy(scan->out + scan->prefix, entry->name);
-    scan->index = entry->index;
-    scan->found = 1u;
-    return 1;
-}
-
-static int scan_prev_dir_visit(const fs_dir_entry_t *entry, void *user_data)
-{
-    scan_dir_cb_t *scan = user_data;
-
-    if (scan->ops->aborted()) return ERR_AGAIN;
-    if (entry->index >= scan->before) return 1;
-    if (!entry->is_dir || scan_dir_hidden(entry)) return 0;
-    if (scan->prefix + strlen(entry->name) >= scan->size) return 0;
-    strcpy(scan->out + scan->prefix, entry->name);
-    scan->index = entry->index;
-    scan->found = 1u;
-    return 0;
-}
-
-static int scan_next_dir(const app_player_scan_ops_t *ops, const char *dir,
-                         uint32_t after, char *out, uint32_t size, uint32_t *index)
-{
-    scan_dir_cb_t scan;
-    uint32_t prefix;
-    int rc;
-
-    rc = scan_prepare(dir, out, size, &prefix);
-    if (rc != ERR_OK) return rc;
-    memset(&scan, 0, sizeof(scan));
-    scan.ops = ops;
-    scan.out = out;
-    scan.size = size;
-    scan.prefix = prefix;
-    scan.after = after;
-    rc = scan_walk(ops, dir, scan_next_dir_visit, &scan);
-    if (rc != ERR_OK) return rc;
-    if (!scan.found) return ERR_EMPTY;
-    *index = scan.index;
-    return ERR_OK;
-}
-
-static int scan_prev_dir(const app_player_scan_ops_t *ops, const char *dir,
-                         uint32_t before, char *out, uint32_t size, uint32_t *index)
-{
-    scan_dir_cb_t scan;
-    uint32_t prefix;
-    int rc;
-
-    rc = scan_prepare(dir, out, size, &prefix);
-    if (rc != ERR_OK) return rc;
-    memset(&scan, 0, sizeof(scan));
-    scan.ops = ops;
-    scan.out = out;
-    scan.size = size;
-    scan.prefix = prefix;
-    scan.before = before;
-    rc = scan_walk(ops, dir, scan_prev_dir_visit, &scan);
-    if (rc != ERR_OK) return rc;
-    if (!scan.found) return ERR_EMPTY;
-    *index = scan.index;
-    return ERR_OK;
-}
-
-/* ================================================================
- *  子树查找
- * ================================================================ */
-
-/* 返回子树中第一个可播文件；目录内先文件，再按顺序下探子目录。 */
-static int scan_first_in_subtree(const app_player_scan_ops_t *ops, const char *dir,
-                                 char *out, uint32_t size)
-{
-    uint32_t next[APP_PLAYER_SCAN_MAX_DEPTH];
-    uint8_t depth = 0u;
-    int rc;
-
-    if (scan_copy(s_sub, dir, sizeof(s_sub)) != ERR_OK) return ERR_RANGE;
-    next[0] = 0u;
-    for (;;) {
-        rc = scan_first_file(ops, s_sub, out, size);
-        if (rc == ERR_OK) return ERR_OK;
-        if (rc == ERR_AGAIN) return rc;
-        if (!scan_skippable(rc)) return rc;
-
-        for (;;) {
-            uint32_t index;
-
-            rc = scan_next_dir(ops, s_sub, next[depth], s_child, size, &index);
-            if (rc == ERR_AGAIN) return rc;
-            if (rc == ERR_OK) {
-                next[depth] = index;
-                if (depth + 1u >= APP_PLAYER_SCAN_MAX_DEPTH ||
-                    scan_copy(s_sub, s_child, sizeof(s_sub)) != ERR_OK) {
-                    continue;
-                }
-                depth++;
-                next[depth] = 0u;
-                break;
-            }
-            if (!scan_skippable(rc)) return rc;
-            if (depth == 0u) return ERR_EMPTY;
-            if (fs_svc_path_parent(s_sub) != ERR_OK) return ERR_EMPTY;
-            depth--;
-            break;
-        }
-    }
-}
-
-/* 返回子树中最后一个可播文件；用于上一曲跨目录回退。 */
-static int scan_last_in_subtree(const app_player_scan_ops_t *ops, const char *dir,
-                                char *out, uint32_t size)
-{
-    uint32_t next[APP_PLAYER_SCAN_MAX_DEPTH];
-    uint8_t files_done[APP_PLAYER_SCAN_MAX_DEPTH];
-    uint8_t depth = 0u;
-    uint8_t found = 0u;
-    int rc;
-
-    if (scan_copy(s_sub, dir, sizeof(s_sub)) != ERR_OK) return ERR_RANGE;
-    next[0] = 0u;
-    files_done[0] = 0u;
-    for (;;) {
-        if (!files_done[depth]) {
-            rc = scan_last_file(ops, s_sub, out, size);
-            if (rc == ERR_OK) found = 1u;
-            else if (rc == ERR_AGAIN) return rc;
-            else if (!scan_skippable(rc)) return rc;
-            files_done[depth] = 1u;
-        }
-
-        for (;;) {
-            uint32_t index;
-
-            rc = scan_next_dir(ops, s_sub, next[depth], s_child, size, &index);
-            if (rc == ERR_AGAIN) return rc;
-            if (rc == ERR_OK) {
-                next[depth] = index;
-                if (depth + 1u >= APP_PLAYER_SCAN_MAX_DEPTH ||
-                    scan_copy(s_sub, s_child, sizeof(s_sub)) != ERR_OK) {
-                    continue;
-                }
-                depth++;
-                next[depth] = 0u;
-                files_done[depth] = 0u;
-                break;
-            }
-            if (!scan_skippable(rc)) return rc;
-            if (depth == 0u) return found ? ERR_OK : ERR_EMPTY;
-            if (fs_svc_path_parent(s_sub) != ERR_OK) return found ? ERR_OK : ERR_EMPTY;
-            depth--;
-            break;
-        }
-    }
-}
-
-/* 在 parent 中找 current 之后第一个有内容的兄弟目录。 */
-static int scan_next_sibling_subtree(const app_player_scan_ops_t *ops,
-                                     const char *parent, const char *current,
-                                     char *out, uint32_t size)
-{
-    uint32_t after;
-    int index;
-    int rc;
-
-    index = fs_svc_dir_get_index(parent, current);
-    if (index == 0) return ERR_NOT_FOUND;
-    if (index < 0) return index;
-    after = (uint32_t)index;
-    for (;;) {
-        uint32_t child_index;
-
-        rc = scan_next_dir(ops, parent, after, s_child, size, &child_index);
-        if (rc == ERR_AGAIN) return rc;
-        if (rc != ERR_OK) return scan_skippable(rc) ? ERR_EMPTY : rc;
-        after = child_index;
-
-        rc = scan_first_in_subtree(ops, s_child, out, size);
-        if (rc == ERR_OK) return ERR_OK;
-        if (rc == ERR_AGAIN) return rc;
-        if (!scan_skippable(rc)) return rc;
-    }
-}
-
-/* 在 parent 中找 current 之前第一个有内容的兄弟目录。 */
-static int scan_prev_sibling_subtree(const app_player_scan_ops_t *ops,
-                                     const char *parent, const char *current,
-                                     char *out, uint32_t size)
-{
-    uint32_t before;
-    int index;
-    int rc;
-
-    index = fs_svc_dir_get_index(parent, current);
-    if (index == 0) return ERR_NOT_FOUND;
-    if (index < 0) return index;
-    before = (uint32_t)index;
-    for (;;) {
-        uint32_t child_index;
-
-        rc = scan_prev_dir(ops, parent, before, s_child, size, &child_index);
-        if (rc == ERR_AGAIN) return rc;
-        if (rc != ERR_OK) return scan_skippable(rc) ? ERR_EMPTY : rc;
-        before = child_index;
-
-        rc = scan_last_in_subtree(ops, s_child, out, size);
-        if (rc == ERR_OK) return ERR_OK;
-        if (rc == ERR_AGAIN) return rc;
-        if (!scan_skippable(rc)) return rc;
-    }
-}
-
-/* ================================================================
- *  向前 / 向后
- * ================================================================ */
-
-static int scan_next_adjacent(const app_player_scan_ops_t *ops, const char *current,
-                              uint8_t wrap, char *out, uint32_t size)
-{
-    const char *name;
-    uint32_t after = 0u;
-    int rc;
-
-    if (scan_copy(s_dir, current, sizeof(s_dir)) != ERR_OK) return ERR_RANGE;
-    name = fs_svc_path_name(s_dir);
-    if (scan_copy(s_name, name, sizeof(s_name)) != ERR_OK) return ERR_RANGE;
-    if (fs_svc_path_parent(s_dir) != ERR_OK) return ERR_NOT_FOUND;
-
-    rc = scan_next_file(ops, s_dir, s_name, out, size);
-    if (rc != ERR_EMPTY) return rc;
-
-    for (;;) {
-        uint32_t index;
-
-        rc = scan_next_dir(ops, s_dir, after, s_child, size, &index);
-        if (rc == ERR_AGAIN) return rc;
-        if (rc != ERR_OK) {
-            if (!scan_skippable(rc)) return rc;
-            break;
-        }
-        after = index;
-
-        rc = scan_first_in_subtree(ops, s_child, out, size);
-        if (rc == ERR_OK) return ERR_OK;
-        if (rc == ERR_AGAIN) return rc;
-        if (!scan_skippable(rc)) return rc;
-    }
-
-    while (strcmp(s_dir, ops->root) != 0) {
-        if (scan_copy(s_parent, s_dir, sizeof(s_parent)) != ERR_OK) return ERR_RANGE;
-        name = fs_svc_path_name(s_parent);
-        if (scan_copy(s_name, name, sizeof(s_name)) != ERR_OK) return ERR_RANGE;
-        if (fs_svc_path_parent(s_parent) != ERR_OK) break;
-
-        rc = scan_next_sibling_subtree(ops, s_parent, s_name, out, size);
-        if (rc == ERR_OK) return ERR_OK;
-        if (rc == ERR_AGAIN) return rc;
-        if (rc == ERR_NOT_FOUND) return rc;
-        if (!scan_skippable(rc)) return rc;
-        if (scan_copy(s_dir, s_parent, sizeof(s_dir)) != ERR_OK) return ERR_RANGE;
-    }
-
-    if (!wrap) return ERR_EMPTY;
-    return scan_first_in_subtree(ops, ops->root, out, size);
-}
-
-static int scan_prev_adjacent(const app_player_scan_ops_t *ops, const char *current,
-                              uint8_t wrap, char *out, uint32_t size)
-{
-    const char *name;
-    int rc;
-
-    if (scan_copy(s_dir, current, sizeof(s_dir)) != ERR_OK) return ERR_RANGE;
-    name = fs_svc_path_name(s_dir);
-    if (scan_copy(s_name, name, sizeof(s_name)) != ERR_OK) return ERR_RANGE;
-    if (fs_svc_path_parent(s_dir) != ERR_OK) return ERR_NOT_FOUND;
-
-    rc = scan_prev_file(ops, s_dir, s_name, out, size);
-    if (rc != ERR_EMPTY) return rc;
-
-    while (strcmp(s_dir, ops->root) != 0) {
-        if (scan_copy(s_parent, s_dir, sizeof(s_parent)) != ERR_OK) return ERR_RANGE;
-        name = fs_svc_path_name(s_parent);
-        if (scan_copy(s_name, name, sizeof(s_name)) != ERR_OK) return ERR_RANGE;
-        if (fs_svc_path_parent(s_parent) != ERR_OK) break;
-
-        rc = scan_prev_sibling_subtree(ops, s_parent, s_name, out, size);
-        if (rc == ERR_OK) return ERR_OK;
-        if (rc == ERR_AGAIN) return rc;
-        if (rc == ERR_NOT_FOUND) return rc;
-        if (!scan_skippable(rc)) return rc;
-
-        rc = scan_last_file(ops, s_parent, out, size);
-        if (rc == ERR_OK) return ERR_OK;
-        if (rc == ERR_AGAIN) return rc;
-        if (!scan_skippable(rc)) return rc;
-        if (scan_copy(s_dir, s_parent, sizeof(s_dir)) != ERR_OK) return ERR_RANGE;
-    }
-
-    if (!wrap) return ERR_EMPTY;
-    return scan_last_in_subtree(ops, ops->root, out, size);
-}
-
 int app_player_scan_adjacent(const app_player_scan_ops_t *ops, const char *current,
                              int direction, uint8_t wrap, char *path, uint32_t size)
 {
-    if (!ops || !ops->root || !ops->is_playable || !ops->aborted ||
-        !current || !path || size < 2u) return ERR_PARAM;
-    if (!direction) return ERR_PARAM;
-    if (ops->aborted()) return ERR_AGAIN;
-    if (strncmp(current, ops->root, strlen(ops->root)) != 0) return ERR_PARAM;
+    enum { SCAN_ENTER, SCAN_CHILDREN, SCAN_ASCEND } phase;
+    uint32_t cursor[APP_PLAYER_SCAN_MAX_DEPTH + 1u] = {0};
+    uint8_t depth = 0u;
+    uint8_t reverse = direction < 0;
+    int rc;
 
-    return direction > 0 ? scan_next_adjacent(ops, current, wrap, path, size) :
-                           scan_prev_adjacent(ops, current, wrap, path, size);
+    if (!ops || !ops->root || !ops->is_playable || !ops->aborted ||
+        !current || !path || path == current || size < 2u || !direction) return ERR_PARAM;
+    if (ops->aborted()) return ERR_AGAIN;
+    if (strlen(ops->root) != 2u || strncmp(current, ops->root, 2u) || current[2] != '/') return ERR_PARAM;
+    if (size > APP_PLAYER_SCAN_PATH_LEN) size = APP_PLAYER_SCAN_PATH_LEN;
+    if (strlen(current) >= size) return ERR_RANGE;
+    s_pool_count = 0u;
+    strcpy(path, current);
+    if (fs_svc_path_parent(path) != ERR_OK) return ERR_NOT_FOUND;
+    for (const char *p = path; *p; p++)
+        if (*p == '/' && ++depth > APP_PLAYER_SCAN_MAX_DEPTH) return ERR_RANGE;
+
+    rc = scan_lookup(ops, path, size, reverse, fs_svc_path_name(current), NULL);
+    if (rc != ERR_EMPTY) return rc;
+
+    /* 当前层的文件已查完。正向接着查子目录，反向直接退到父目录。
+     * 正向先查本层文件再下探，反向先下探最后的子目录再查本层文件。 */
+    phase = reverse ? SCAN_ASCEND : SCAN_CHILDREN;
+    for (;;) {
+        if (phase == SCAN_ENTER && !reverse) {
+            rc = scan_lookup(ops, path, size, 0u, NULL, NULL);
+            if (rc == ERR_OK || !scan_skippable(rc)) return rc;
+        }
+        if (phase != SCAN_ASCEND) {
+            if (depth < APP_PLAYER_SCAN_MAX_DEPTH) {
+                rc = scan_lookup(ops, path, size, reverse, NULL, &cursor[depth]);
+                if (rc == ERR_OK) {
+                    cursor[++depth] = 0u;
+                    phase = SCAN_ENTER;
+                    continue;
+                }
+                if (!scan_skippable(rc)) return rc;
+            }
+            if (reverse) {
+                rc = scan_lookup(ops, path, size, 1u, NULL, NULL);
+                if (rc == ERR_OK || !scan_skippable(rc)) return rc;
+            }
+        }
+
+        if (!depth) {
+            if (!wrap) return ERR_EMPTY;
+            wrap = 0u;
+            cursor[0] = 0u;
+            phase = SCAN_ENTER;
+            continue;
+        }
+
+        /* 进入子目录时已记下序号。只有原始路径的祖先尚无记录，
+         * 退回时用截断后仍保存在 NUL 后方的目录名反查一次。 */
+        const char *child = fs_svc_path_name(path);
+        if (fs_svc_path_parent(path) != ERR_OK) return ERR_NOT_FOUND;
+        if (!cursor[--depth]) {
+            int index = fs_svc_dir_get_index(path, child);
+            if (index <= 0) return index == 0 ? ERR_NOT_FOUND : index;
+            cursor[depth] = (uint32_t)index;
+        }
+        phase = SCAN_CHILDREN;
+    }
 }
 
 #endif /* APP_PLAYER_EN */

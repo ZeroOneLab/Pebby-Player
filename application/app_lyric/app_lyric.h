@@ -25,7 +25,7 @@ typedef struct {
  * @retval  ERR_OK 已预读首句
  * @retval  ERR_AGAIN 已打开，调用 app_lyric_update 继续查找首句
  * @retval  ERR_NOT_FOUND 没有匹配的歌词文件
- * @retval  ERR_RANGE 未找到歌词，且有候选路径超长
+ * @retval  ERR_RANGE 音频或同名 .lrc 路径超长，过长的备选名会跳过
  * @retval  ERR_FRAME 没有有效歌词
  * @retval  ERR_IO 读取失败
  * @retval  其他 ERR_* 参数或文件操作失败

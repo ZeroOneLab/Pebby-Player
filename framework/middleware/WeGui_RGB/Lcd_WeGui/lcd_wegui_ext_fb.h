@@ -19,8 +19,8 @@
 
 #define FB_SLOT_COUNT   4U          /**< 屏幕同时显示的文件条目数 */
 #define FB_MAX_DEPTH    10U         /**< 最大目录嵌套层数           */
-#define FB_PATH_LEN     128         /**< 路径字符串缓冲区长度       */
-#define FB_NAME_LEN     128U        /**< UTF-8 文件名显示与读取缓冲区 */
+#define FB_PATH_LEN     256U        /**< 浏览和选中回调的完整路径，含结尾零 */
+#define FB_NAME_LEN     128U        /**< 章节标题和未选中行的预览，选中时使用完整文件名 */
 
 #if WEGUI_FONT_CHINESE_EN == 2
 #define FB_EXT_FONT_BITMAP_BYTES 24u /**< 12x12 点阵，纵向按 8 点对齐 */
@@ -78,6 +78,9 @@ void fb_text_schedule(const char *const *texts, uint8_t count);
  */
 int fb_text_update(void);
 
+/** 取走本次挂载的首个实际缺字错误。仅 UI 在可显示提示时调用。 */
+int fb_font_take_notice(void);
+
 /**
  * @brief   取消当前页面的字形需求，保留已缓存的点阵
  * @param   无
@@ -106,8 +109,15 @@ extern struct menu_t fb_slots[FB_SLOT_COUNT];  /**< 文件浏览器动态菜单�
  *  类型
  * ================================================================ */
 
-/** @brief 文件选中回调：用户确认选择文件时调用，参数为完整路径 */
+/** @brief 文件选中回调：传入最多 FB_PATH_LEN - 1 字节的完整路径，仅在回调期间有效。 */
 typedef void (*fb_callback_t)(const char *path);
+
+/** 过滤仅作用于物理目录。判定函数在文件系统持锁期间执行，不能做 I/O。 */
+typedef struct {
+    uint8_t (*file)(const char *name);
+    uint8_t (*directory)(const char *name, uint8_t attributes, uint8_t root);
+    wegui_string_t empty;
+} fb_filter_t;
 
 /** 平铺列表的数据入口；回调仅在 UI 任务读取阶段调用，返回 ERR_*。 */
 typedef struct {
@@ -133,6 +143,7 @@ void fb_set_callback(fb_callback_t cb);
 
 /** @brief 进入文件浏览器 */
 void fb_begin(void);
+void fb_begin_filtered(const fb_filter_t *filter);
 
 /**
  * @brief   使用平铺路径列表启动浏览，共用文件浏览器的四个显示槽位
@@ -154,7 +165,12 @@ void fb_text_list_end(void);
 uint16_t fb_get_index(void);
 
 #if WEGUI_FB_EN
-#define FB_NAME_X 10u /**< 文件名文字区域左边距 */
+uint8_t fb_draw_empty(void);
+uint8_t fb_row_is_dir(uint8_t slot);
+/** 文件名、光标、字形预读和横滚共用同一个起点。 */
+int16_t fb_name_x(void);
+void fb_draw_marker(uint8_t slot, int16_t name_x, int16_t y);
+void fb_refresh_markers(void);
 
 /**
  * @brief   推进选中文件名的滚动，并准备可见字形

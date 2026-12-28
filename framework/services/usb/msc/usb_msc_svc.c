@@ -25,10 +25,17 @@
  *  静态状态（单实例）
  * ================================================================ */
 
+typedef enum {
+    MEDIA_UNAVAILABLE,
+    MEDIA_PROBING,
+    MEDIA_READY
+} msc_media_state_t;
+
 static const usb_msc_media_t *s_media;
 static volatile uint8_t  s_initialized;
 static volatile uint8_t  s_enabled;     /**< 读卡器模式已打开（本地卷暂停） */
-static volatile uint8_t  s_ready;       /**< USB 可访问（介质已识别）       */
+static volatile msc_media_state_t s_media_state;
+static volatile usb_msc_host_progress_t s_host_progress;
 static volatile uint8_t  s_present;     /**< 上次确认的卡在位状态           */
 static volatile uint8_t  s_ejected;     /**< 主机已弹出，保持到模式关闭     */
 static volatile uint32_t s_blocks;      /**< 缓存的介质总块数               */
@@ -92,8 +99,16 @@ static void media_task(void *arg)
         worker->active = 0u;
         worker->recovering = 0u;
         if (job.buf && usb_generation == worker->usb_generation) {
-            if (!s_ready || job.media_generation != worker->media_generation) rc = ERR_NOT_READY;
-            if (!job.write && rc == ERR_OK) memcpy(job.buf, data, job.bytes);
+            if (s_media_state != MEDIA_READY || job.media_generation != worker->media_generation)
+                rc = ERR_NOT_READY;
+            if (rc == ERR_OK) {
+                if (job.write) {
+                    s_host_progress = USB_MSC_HOST_WRITE;
+                } else {
+                    memcpy(job.buf, data, job.bytes);
+                    if (s_host_progress < USB_MSC_HOST_READ) s_host_progress = USB_MSC_HOST_READ;
+                }
+            }
             job.complete(rc);
         }
         os_svc_exit_critical();
@@ -176,7 +191,7 @@ static uint8_t media_ready_publish(void)
 
     os_svc_enter_critical();
     enabled = s_enabled;
-    if (enabled) s_ready = 1u;
+    if (enabled) s_media_state = MEDIA_READY;
     os_svc_exit_critical();
     return enabled;
 }
@@ -195,7 +210,7 @@ int usb_msc_svc_init(const usb_msc_media_t *media)
 
     s_media = media;
     s_enabled = 0u;
-    s_ready = 0u;
+    s_media_state = MEDIA_UNAVAILABLE;
     s_present = 0u;
     s_ejected = 0u;
     s_blocks = 0u;
@@ -222,11 +237,10 @@ int usb_msc_svc_set_enabled(uint8_t enabled)
         /* 播放时不占用读卡任务的栈与 DMA 缓冲。 */
         rc = media_task_start();
         if (rc != ERR_OK) return rc;
-        /* 先进入读卡器模式；卷任务随后通过 media_changed 识别并发布介质。
-           主机在识别完成前看到“无介质”，不会与本地挂载并发访问。 */
+        /* 卷任务首次确认卡状态之前，只提示主机稍后重试，仍不放行读写。 */
         os_svc_enter_critical();
         s_enabled = 1u;
-        s_ready = 0u;
+        s_media_state = MEDIA_PROBING;
         s_present = 0u;
         s_ejected = 0u;
         os_svc_exit_critical();
@@ -235,6 +249,7 @@ int usb_msc_svc_set_enabled(uint8_t enabled)
         if (rc != ERR_OK) {
             os_svc_enter_critical();
             s_enabled = 0u;
+            s_media_state = MEDIA_UNAVAILABLE;
             os_svc_exit_critical();
             media_task_stop();
             media_task_release();
@@ -249,7 +264,7 @@ int usb_msc_svc_set_enabled(uint8_t enabled)
     /* 先撤销 USB 访问，再恢复本地卷；卷恢复过程会 deinit 介质。 */
     os_svc_enter_critical();
     s_enabled = 0u;
-    s_ready = 0u;
+    s_media_state = MEDIA_UNAVAILABLE;
     s_present = 0u;
     s_ejected = 0u;
     os_svc_exit_critical();
@@ -289,11 +304,16 @@ void usb_msc_svc_on_media_changed(uint8_t present, uint8_t suspended)
     if (!s_initialized || !s_enabled || !suspended) return;
 
     present = present ? 1u : 0u;
-    if (present == s_present) return;
+    if (present == s_present) {
+        /* 首次轮询就没有卡时，结束交接等待。 */
+        if (!present) s_media_state = MEDIA_UNAVAILABLE;
+        return;
+    }
 
     os_svc_enter_critical();
     s_present = present;
-    s_ready = 0u;
+    s_media_state = present ? MEDIA_PROBING : MEDIA_UNAVAILABLE;
+    s_host_progress = USB_MSC_HOST_WAIT;
     ++s_worker->media_generation;
     os_svc_exit_critical();
 
@@ -308,6 +328,7 @@ void usb_msc_svc_on_media_changed(uint8_t present, uint8_t suspended)
 
     rc = media_start();
     if (rc != ERR_OK) {
+        s_media_state = MEDIA_UNAVAILABLE;
         s_media->deinit();
         LOG_E("media init failed: %d", rc);
         return;
@@ -328,7 +349,12 @@ void usb_msc_svc_on_media_changed(uint8_t present, uint8_t suspended)
 
 int usb_msc_svc_media_ready(void)
 {
-    return (s_ready && !s_ejected && !s_worker->recovering) ? 1 : 0;
+    return (s_media_state == MEDIA_READY && !s_ejected && !s_worker->recovering) ? 1 : 0;
+}
+
+usb_msc_host_progress_t usb_msc_svc_host_progress(void)
+{
+    return usb_msc_svc_media_ready() ? s_host_progress : USB_MSC_HOST_WAIT;
 }
 
 int usb_msc_svc_media_capacity(uint32_t *blocks, uint16_t *block_size)
@@ -337,6 +363,7 @@ int usb_msc_svc_media_capacity(uint32_t *blocks, uint16_t *block_size)
 
     *blocks = s_blocks;
     *block_size = s_block_size;
+    if (s_host_progress == USB_MSC_HOST_WAIT) s_host_progress = USB_MSC_HOST_CAPACITY;
     return 0;
 }
 
@@ -362,6 +389,7 @@ int usb_msc_svc_submit(uint8_t write, uint8_t *buf, uint32_t lba, uint16_t block
 void usb_msc_svc_cancel(void)
 {
     msc_worker_t *worker = s_worker;
+    s_host_progress = USB_MSC_HOST_WAIT;
     if (worker) {
         ++worker->usb_generation;
         worker->request.buf = NULL;
@@ -375,6 +403,15 @@ void usb_msc_svc_cancel(void)
 
 /* 对应 usbd_msc.h 中的弱声明；此处提供强定义。 */
 void USBD_MSC_MediaEjectCallback(uint8_t lun);
+uint8_t USBD_MSC_MediaPreparing(uint8_t lun);
+
+/* 主机可能在 UI 交接前就查询介质。只在请求已受理或卷任务识卡期间提示重试。 */
+uint8_t USBD_MSC_MediaPreparing(uint8_t lun)
+{
+    if (lun != 0u || !s_initialized || s_ejected) return 0u;
+    if (s_enabled) return s_media_state == MEDIA_PROBING;
+    return s_media->handoff_pending && s_media->handoff_pending();
+}
 
 /* 主机弹出：只锁存状态，不在中断内操作 SD/卷/日志。 */
 void USBD_MSC_MediaEjectCallback(uint8_t lun)

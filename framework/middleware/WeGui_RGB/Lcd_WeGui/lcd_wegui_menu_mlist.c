@@ -84,12 +84,58 @@ void wegui_mList_Init()
 
 
 
+/* 只读已经生效的单选状态，不依赖光标、菜单顺序或子项的完整描述。 */
+static char *mlist_summary(menu_t *item)
+{
+	const mList_Par_t *list = &item->menuPar.mList_Par;
+	if (!list->show_selection) return list->value_string;
+	for (menu_t *p = item->subMenu; p; p = p->nextMenu) {
+		if (p->menuType != wCheckBox) continue;
+		const wCheckBox_Par_t *choice = &p->menuPar.wCheckBox_Par;
+		if (choice->radio && choice->pstr && *choice->pstr)
+			return wegui_get_string(choice->short_label, wegui.setting.language);
+	}
+	return NULL;
+}
+
+/* 标号按实际列表位置生成，切换语言、隐藏功能和动态改名都不影响顺序。 */
+static wegui_list_row_t mlist_layout(menu_t *item, uint8_t index, int16_t y, uint8_t draw)
+{
+	const mList_Par_t *list = &wegui.menu->menuPar.mList_Par;
+	char *s = wegui_get_string(item->discribe, wegui.setting.language);
+	wegui_list_row_t row = {s, 6, 6};
+#if WEGUI_FB_EN
+	if (fb_is_active()) {
+		row.text_x = fb_name_x();
+		row.cursor_x = row.text_x + 1;
+		return row;
+	}
+#endif
+	if (wegui.setting.menu_numbers_en) {
+		/* 一位和两位共享同一列，10、11 向左利用行首留白。 */
+		int16_t step = lcd_driver.fonts_ASCII->width + lcd_driver.fonts_ASCII->scape;
+		row.text_x = 7 + (index >= 100u ? 3 : 2) * step;
+		row.cursor_x = row.text_x;
+		if (draw) {
+			char number[4];
+			int16_t x = index < 10u ? 3 : 0;
+			my_itoa(index, number, 10);
+			for (char *digit = number; *digit; ++digit, x += step)
+				lcd_draw_ascii(x, y, *digit);
+			lcd_draw_ascii(x, y, '.');
+		}
+	}
+	if (list->layout_row) list->layout_row(&row, index, y, draw);
+	return row;
+}
+
 void wegui_show_mList(uint16_t farmes)
 {
 	#define LINE0_START_X_SCAPE 3  //标题位置
-	#define LINE1_START_X_SCAPE 10 //菜单位置
+	uint8_t entering = !mList_par.list_animation_temp_y;
 	int16_t temp_y;
 	int16_t header_y = 0;
+	int16_t cursor_limit = SCREEN_WIDTH - 1;
 	char* string;
 	uint8_t id;//序号
 	uint8_t id_min;//当前界面可视的最小菜单id号
@@ -99,7 +145,8 @@ void wegui_show_mList(uint16_t farmes)
 	temp_y=0;
 	//---------------------------------------1.菜单-------------------------------------------------
 	lcd_set_driver_mode((lcd_driver_mode_t)COLOUR_MLIST_NORMAL_TEXT);//设定笔刷颜色
-	id_min = (mList_par.list_y_offset_cur + mList_par.list_y_scape-mList_par.list_font_high)/mList_par.list_y_scape;
+	/* 返回长列表时优先恢复历史位置，避免从首行滚过整页。 */
+	if (entering) mList_par.list_y_offset_cur = mList_par.list_y_offset_target;
 
 	if(farmes != 0)
 	{
@@ -150,6 +197,8 @@ void wegui_show_mList(uint16_t farmes)
 
 
 
+	/* 依据本帧的偏移选取首行，向上快速滚动时也不会漏画刚露出的行。 */
+	id_min = (mList_par.list_y_offset_cur + mList_par.list_y_scape-mList_par.list_font_high)/mList_par.list_y_scape;
 	p = wegui.menu->subMenu;
 	//-----显示首行标题-----
 	if(id_min==0)
@@ -163,7 +212,10 @@ void wegui_show_mList(uint16_t farmes)
 			temp_y = (-mList_par.list_y_offset_cur);
 		}
 		string=wegui_get_string(wegui.menu->titel,wegui.setting.language);
-		lcd_draw_utf8_string(LINE0_START_X_SCAPE,temp_y,string);
+		if (!mList_par.cursor_id && string && *string != '<') {
+			lcd_draw_ascii(LINE0_START_X_SCAPE, temp_y, '<');
+			lcd_draw_utf8_string(LINE0_START_X_SCAPE + 7, temp_y, string);
+		} else lcd_draw_utf8_string(LINE0_START_X_SCAPE, temp_y, string);
 		header_y = temp_y;
 
 		/*
@@ -191,6 +243,12 @@ void wegui_show_mList(uint16_t farmes)
 	temp_show_id_max = 1+(mList_par.list_y_offset_cur +
 	(mList_par.list_y_scape-mList_par.list_font_high) + SCREEN_HIGH)/mList_par.list_y_scape;
 
+	#if WEGUI_FB_EN
+	if (fb_draw_empty()) {
+		if (wegui.draw_menu_status) wegui.draw_menu_status(header_y);
+		return;
+	}
+	#endif
 	//-----显示余下菜单-----
 	if(p!=0x00)
 	{
@@ -198,48 +256,50 @@ void wegui_show_mList(uint16_t farmes)
 		while((p!=0x00)&&(temp_y<SCREEN_HIGH)&&(id<temp_show_id_max))
 		{
 			temp_y=mList_par.list_y_scape*(id+1)-mList_par.list_y_offset_cur;
-			//temp_y+=list_y_scape;
-			if(temp_y>mList_par.list_animation_temp_y)
-				temp_y=mList_par.list_animation_temp_y;
 			#if((COLOUR_MLIST_NORMAL_TEXT != COLOUR_MLIST_WSLIDER_NUM) || (COLOUR_MLIST_NORMAL_TEXT != COLOUR_MLIST_WMESSAGE_TEXT) || (COLOUR_MLIST_NORMAL_TEXT != COLOUR_MLIST_WCHECKBOX_BORDER)|| (COLOUR_MLIST_NORMAL_TEXT != COLOUR_MLIST_WCHECKBOX_INTER))//检测有无必要更换笔刷
 				lcd_set_driver_mode((lcd_driver_mode_t)COLOUR_MLIST_NORMAL_TEXT);//设定笔刷颜色
 			#endif
-			lcd_draw_ascii(LINE1_START_X_SCAPE-lcd_driver.fonts_ASCII->width-lcd_driver.fonts_ASCII->scape - 4,temp_y,'-');
-			string=wegui_get_string(p->discribe,wegui.setting.language);
+			wegui_list_row_t row = mlist_layout(p, id + 1u, temp_y, 1u);
 			#if WEGUI_FB_EN
-			if(fb_is_active())
-				fb_draw_utf8_string(FB_NAME_X,temp_y,string);
-			else
+			if (fb_is_active()) {
+				fb_draw_marker(id, row.text_x, temp_y);
+				fb_draw_utf8_string(row.text_x, temp_y, row.text);
+			} else
 			#endif
-				lcd_draw_utf8_string(LINE1_START_X_SCAPE,temp_y,string);
+				lcd_draw_utf8_string(row.text_x, temp_y, row.text);
 
-			//---若菜单是带参数设置的, 末尾显示各自参数---
+			/* 选项摘要、状态和滑条共用右侧布局，光标与参数之间保留两列空白。 */
+			char number[7];
+			char *value = NULL;
+			int16_t control_x = 0;
 			switch (p->menuType)
 			{
+				case mList:
+					value = mlist_summary(p);
+					break;
 				case wMessage:
-				{
-					if(p->menuPar.wMessage_Par.Value_string != 0x00)
-					{
-						lcd_set_driver_mode((lcd_driver_mode_t)COLOUR_MLIST_WMESSAGE_TEXT);//设定笔刷颜色
-						lcd_draw_utf8_string	(SCREEN_WIDTH - 1 - lcd_get_utf8_string_xlen(p->menuPar.wMessage_Par.Value_string) -2,
-														temp_y,
-														p->menuPar.wMessage_Par.Value_string);
-					}
-				}break;
+					value = p->menuPar.wMessage_Par.Value_string;
+					lcd_set_driver_mode((lcd_driver_mode_t)COLOUR_MLIST_WMESSAGE_TEXT);
+					break;
 				case wSlider:
-				{
-						if(p->menuPar.wSliderTip_Par.pvalue != 0x00)
-						{
-							char str[7];
-							my_itoa(*p->menuPar.wSliderTip_Par.pvalue,str,10);//数值转10进制字符串, 传递回给字符串指针
-							lcd_set_driver_mode((lcd_driver_mode_t)COLOUR_MLIST_WSLIDER_NUM);//设定笔刷颜色
-							lcd_draw_utf8_string	(SCREEN_WIDTH - 1 - lcd_get_utf8_string_xlen(str) -2,
-															temp_y,
-															str);
-						}
-				}break;
+					if (p->menuPar.wSliderTip_Par.pvalue) {
+						value = my_itoa(*p->menuPar.wSliderTip_Par.pvalue, number, 10);
+						lcd_set_driver_mode((lcd_driver_mode_t)COLOUR_MLIST_WSLIDER_NUM);
+					}
+					break;
 				case wCheckBox:
 				{
+					control_x = SCREEN_WIDTH - 3 - mList_par.list_font_high;
+					if (p->menuPar.wCheckBox_Par.radio) {
+						control_x = SCREEN_WIDTH - 15;
+						lcd_set_driver_mode((lcd_driver_mode_t)COLOUR_MLIST_WCHECKBOX_BORDER);
+						lcd_draw_circel_part(SCREEN_WIDTH - 10, temp_y + 6, 5, C_ALL);
+						if (p->menuPar.wCheckBox_Par.pstr && *p->menuPar.wCheckBox_Par.pstr) {
+							lcd_set_driver_mode((lcd_driver_mode_t)COLOUR_MLIST_WCHECKBOX_INTER);
+							lcd_fill_circel_part(SCREEN_WIDTH - 10, temp_y + 6, 2, C_ALL);
+						}
+						break;
+					}
 					//---外框---
 					lcd_set_driver_mode((lcd_driver_mode_t)COLOUR_MLIST_WCHECKBOX_BORDER);//设定笔刷颜色
 					lcd_draw_rbox(SCREEN_WIDTH - 1 -1 +1 - mList_par.list_font_high -2 ,
@@ -277,6 +337,16 @@ void wegui_show_mList(uint16_t farmes)
 				}break;
 				default: break;
 			}
+			if (value && *value) {
+				int16_t margin = p->menuType == mList ? 5 : 3;
+				int16_t x = SCREEN_WIDTH - margin - lcd_get_utf8_string_xlen(value);
+				/* 遇到过长的翻译时优先保留完整行名。 */
+				if (row.text_x + lcd_get_utf8_string_xlen(row.text) + 4 <= x) {
+					control_x = x;
+					lcd_draw_utf8_string(x, temp_y, value);
+				}
+			}
+			if (control_x && id + 1u == mList_par.cursor_id) cursor_limit = control_x - 3;
 
 			p=p->nextMenu;
 			id++;
@@ -290,12 +360,22 @@ void wegui_show_mList(uint16_t farmes)
 
 	int16_t curr_target_x0;//光标左上角目标位置x
 	int16_t curr_target_y0;//光标左上角目标位置y
+	int16_t text_x;
 
 	p = wegui.menu->subMenu;
 	if(p==0x00){
 		mList_par.cursor_box_x0=0;mList_par.cursor_box_y0=0;mList_par.cursor_box_x1=0;mList_par.cursor_box_y1=0;
 		if (id_min == 0 && wegui.draw_menu_status) wegui.draw_menu_status(header_y);
 		return;
+	}
+
+	/* 返回动态列表时条目数可能减少，先把旧光标约束到仍然存在的最后一行。 */
+	for (id = 1; id < mList_par.cursor_id; ++id) {
+		if (!p->nextMenu) {
+			mList_par.cursor_id = id;
+			break;
+		}
+		p = p->nextMenu;
 	}
 
 	//调整菜单位置使得光标完全显示
@@ -313,65 +393,70 @@ void wegui_show_mList(uint16_t farmes)
 		curr_target_x0 = LINE0_START_X_SCAPE;
 		curr_target_y0 = mList_par.list_y_offset_target;
 		string=wegui_get_string(wegui.menu->titel,wegui.setting.language);
+		text_x = curr_target_x0 + (string && *string != '<' ? 7 : 0);
 	}
 	//子菜单项光标位置
 	else
 	{
-		for(id=0;(id+1)<mList_par.cursor_id;id++){p=p->nextMenu;if(p==0x00){mList_par.cursor_id=id+1;break;}};
-		curr_target_x0=LINE1_START_X_SCAPE;
-		//curr_target_y0=mList_par.list_y_scape*mList_par.cursor_id - mList_par.list_y_offset_target;
 		curr_target_y0=mList_par.list_y_scape*mList_par.cursor_id - mList_par.list_y_offset_cur;
-		string=wegui_get_string(p->discribe,wegui.setting.language);
+		wegui_list_row_t row = mlist_layout(p, mList_par.cursor_id, curr_target_y0, 0u);
+		curr_target_x0 = row.cursor_x;
+		text_x = row.text_x;
+		string = row.text;
 	}
 
 
+	if (entering) {
+		mList_par.cursor_box_x0 = curr_target_x0;
+		mList_par.cursor_box_x1 = curr_target_x0;
+		mList_par.cursor_box_y0 = curr_target_y0;
+	}
 	if(farmes != 0)
 	{
 		//----------------A 光标矩形两点移动----------------
 		//使用P(PID)的方式,使当前值接近目标值
 		//(cur_value:当前变量, target_value目标值, P:[0快:16慢], count:连续处理count次)
 		//函数名称:Value_Change_PID_P(cur_value,target_value,P,count)
-		Value_Change_PID_P( (mList_par.cursor_box_x0),
-												(curr_target_x0),
-												(3),
-												(farmes));
-	
-	
 		Value_Change_PID_P( mList_par.cursor_box_y0,
 												(curr_target_y0),
 												(2),
 												//(SCREEN_HIGH/64+1),
 												(farmes));
-		//--------------B 关闭光标矩形两点移动动画--------------
-		//mList_par.cursor_box_x0 = curr_target_x0;
-		//mList_par.cursor_box_y0 = curr_target_y0;
-
-
-
-		if(mList_par.cursor_box_y0 > mList_par.list_animation_temp_y)//防止光标比菜单下滑还要快
-		{
-			mList_par.cursor_box_y0 = mList_par.list_animation_temp_y;
+		/* 滚动到标题时，光标完全离开序号列后才向左展开。 */
+		if (mList_par.cursor_id) {
+			mList_par.cursor_box_x0 = curr_target_x0;
+		} else if (mList_par.cursor_box_y0 + mList_par.list_font_high <
+		               mList_par.list_y_scape - mList_par.list_y_offset_cur) {
+			Value_Change_PID_P(mList_par.cursor_box_x0, curr_target_x0, 3, farmes);
 		}
+
+
+
 		//----------------A 光标右上角移动----------------
 		//使用P(PID)的方式,使当前值接近目标值
 		//(cur_value:当前变量, target_value目标值, P:[0快:16慢], count:连续处理count次)
 		//函数名称:Value_Change_PID_P(cur_value,target_value,P,count)
-		Value_Change_PID_P( (mList_par.cursor_box_x1),
-												(curr_target_x0+(lcd_get_utf8_string_xlen(string))),
-												(1),
-												(farmes));
-
-		//----------------B 无动画----------------
-		///mList_par.cursor_box_x1=curr_target_x0+(lcd_get_utf8_string_xlen((char*)string));
+		int16_t right = text_x + lcd_get_utf8_string_xlen(string);
+		Value_Change_PID_P(mList_par.cursor_box_x1, right, 1, farmes);
 
 	}
 
+	int16_t cursor_right = mList_par.cursor_box_x1 + CURSOR_Y_EXTENED_LEN;
+	if (cursor_right > cursor_limit) cursor_right = cursor_limit;
 	lcd_set_driver_mode(write_inverse);
 	lcd_fill_rbox( mList_par.cursor_box_x0-CURSOR_X_EXTENED_LEN,
 	                mList_par.cursor_box_y0,
-	                mList_par.cursor_box_x1+CURSOR_Y_EXTENED_LEN,
+	                cursor_right,
 	                mList_par.cursor_box_y0+mList_par.list_font_high,//mList_par.cursor_box_y1,
 	                CURSOR_R);//画方框, 输入x起点 Y起点, x终点, y终点, r倒圆角
+	/* 首行立即显示，文字、图标、复选框和光标一起从上到下展开。 */
+	if (!mList_par.list_y_offset_cur) {
+		uint16_t hidden_y = mList_par.list_y_scape + mList_par.list_font_high + 1 + mList_par.list_animation_temp_y;
+		if (hidden_y < SCREEN_HIGH) {
+			lcd_set_driver_mode(write_0);
+			lcd_fill_box(0, hidden_y, SCREEN_WIDTH - 1, SCREEN_HIGH - 1);
+		}
+	}
 
 
 
@@ -521,32 +606,9 @@ uint8_t wegui_mlist_cursor_Next(uint8_t allow_loop)
 //进入光标位置菜单
 uint8_t wegui_mlist_Enter_cursor()
 {
-	menu_history_t* i;
 	menu_t *p;
-	//--------------光标在标题处返回父菜单----------------
-	if(mList_par.cursor_id==0)
-	{
-		//检测是否存在该父菜单
-		p=wegui.menu->fatherMenu;
-		if(p==0x00){mList_par.cursor_id=0;mList_par.list_y_offset_target=0;return 0;}//没有菜单
-		//进入菜单
-		wegui_enter_menu(p);
-		//光标
-		//if(wegui.menu->subMenu!=0x00){mList_par.cursor_id=1;}
-
-		//HISTORY
-		i = Pop_menu_historyPar();
-		if(i != 0x00)
-		{
-			mList_par.cursor_id = i->cursor_id;//光标历史记录
-			mList_par.list_y_offset_target = i->posi;//位置历史记录
-		}
-		else
-		{
-			mList_par.cursor_id = 0;
-			mList_par.list_y_offset_target = 0;
-		}
-	}
+	// 标题确认与左键走同一个返回回调。
+	if (mList_par.cursor_id == 0) return wegui_mlist_Back_menu();
 	//--------------光标在菜单处,进入菜单----------------
 	else
 	{
@@ -572,7 +634,7 @@ uint8_t wegui_mlist_Enter_cursor()
 				i.posi=mList_par.list_y_offset_target;
 				Push_menu_historyPar(i);
 				wegui_enter_menu(p);
-				if(wegui.menu->subMenu!=0x00){mList_par.cursor_id=1;}
+				if (wegui.menu->subMenu && !mList_par.cursor_id) mList_par.cursor_id = 1;
 			}break;
 			case mPorgram:
 			{

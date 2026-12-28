@@ -251,7 +251,7 @@ static void sokoban_move(uint8_t direction)
     for (uint8_t i = 0u; i < SOKOBAN_CELLS; i++)
         if ((s_sokoban->board[i] & SOKOBAN_BOX) && !(s_sokoban->board[i] & SOKOBAN_GOAL)) return;
     s_sokoban->state = SOKOBAN_REVIEW;
-    s_sokoban->focus = s_sokoban->level + 1u < APP_SOKOBAN_LEVELS ? 1u : 2u;
+    s_sokoban->focus = 1u; /* 有下一关时选它，末关的第 2 项是退出。 */
     s_sokoban->center_down = 0u;
     if (!s_sokoban->best[s_sokoban->level] || s_sokoban->moves < s_sokoban->best[s_sokoban->level]) {
         s_sokoban->best[s_sokoban->level] = s_sokoban->moves;
@@ -495,11 +495,11 @@ uint8_t app_sokoban_ui_refresh(uint8_t frames, uint16_t time_count)
             sokoban_center(28, text);
         }
         sokoban_center(40, chinese ? "上下选关" : "Up/Down: level");
-        sokoban_center(52, chinese ? "<返回  开始>" : "<Back  Play>");
+        sokoban_center(52, chinese ? "<返回  中键开始" : "<Back  OK:Play");
         break;
     }
     case SOKOBAN_WIN:
-        sokoban_center(0, chinese ? "完成 长按返回" : "Win / Hold:Back");
+        sokoban_center(0, chinese ? "完成 长按回看" : "Win / Hold:Review");
         snprintf(text, sizeof(text), chinese ? "步数 %lu" : "Moves %lu", (unsigned long)s_sokoban->moves);
         sokoban_center(14, text);
         if (s_sokoban->save_error != ERR_OK || s_sokoban->record_error != ERR_OK)
@@ -559,7 +559,8 @@ static void sokoban_menu_level_key(uint8_t key, Key_return_t event)
         s_sokoban->progress_dirty = 0u;
         wegui_mlist_Back_menu();
         wegui_wait_key_release();
-    } else if (event == start_short_press && key == 4u) {
+    } else if ((event == start_short_press && key == 4u) ||
+               (event == end_short_press && key == 5u)) {
         sokoban_start();
         wegui_wait_key_release();
     } else if (event == start_short_press || event == long_press_trig || event == long_long_press_trig) {
@@ -603,6 +604,11 @@ void app_sokoban_ui_key(uint8_t key, Key_return_t event)
         sokoban_menu_level_key(key, event);
         return;
     }
+    if (s_sokoban->state == SOKOBAN_PAUSED) {
+        s_sokoban->dirty = 1u;
+        if (app_ui_game_pause_key(&s_sokoban->focus, key, event, 0u)) sokoban_confirm();
+        return;
+    }
     if (key == 5u && s_sokoban->state == SOKOBAN_PLAY) {
         sokoban_play_center(event);
         return;
@@ -629,7 +635,7 @@ void app_sokoban_ui_key(uint8_t key, Key_return_t event)
     if (s_sokoban->state == SOKOBAN_PLAY) {
         sokoban_move(key == 1u ? 0u : key == 2u ? 3u : key == 3u ? 2u : 1u);
     } else {
-        uint8_t last = s_sokoban->state == SOKOBAN_PAUSED || sokoban_has_next() ? 2u : 1u;
+        uint8_t last = sokoban_has_next() ? 2u : 1u;
         if (key == 2u && s_sokoban->focus) s_sokoban->focus--;
         else if (key == 4u && s_sokoban->focus < last) s_sokoban->focus++;
     }

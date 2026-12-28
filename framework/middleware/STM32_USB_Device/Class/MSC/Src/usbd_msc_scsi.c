@@ -739,7 +739,7 @@ static int8_t SCSI_RequestSense(USBD_HandleTypeDef *pdev, uint8_t lun, uint8_t *
   */
 void SCSI_SenseCode(USBD_HandleTypeDef *pdev, uint8_t lun, uint8_t sKey, uint8_t ASC)
 {
-  UNUSED(lun);
+  uint8_t ASCQ = 0U;
   USBD_MSC_BOT_HandleTypeDef *hmsc = (USBD_MSC_BOT_HandleTypeDef *)pdev->pClassDataCmsit[pdev->classId];
 
   if (hmsc == NULL)
@@ -747,9 +747,18 @@ void SCSI_SenseCode(USBD_HandleTypeDef *pdev, uint8_t lun, uint8_t sKey, uint8_t
     return;
   }
 
+  /* Some hosts stop probing after 3A/00. Record the state at command
+     failure, even if the medium becomes ready before REQUEST SENSE. */
+  if ((sKey == NOT_READY) && (ASC == MEDIUM_NOT_PRESENT) &&
+      (hmsc->scsi_medium_state != SCSI_MEDIUM_EJECTED) && USBD_MSC_MediaPreparing(lun))
+  {
+    ASC = 0x04U;  /* Logical unit not ready */
+    ASCQ = 0x01U; /* In process of becoming ready */
+  }
+
   hmsc->scsi_sense[hmsc->scsi_sense_tail].Skey = sKey;
   hmsc->scsi_sense[hmsc->scsi_sense_tail].w.b.ASC = ASC;
-  hmsc->scsi_sense[hmsc->scsi_sense_tail].w.b.ASCQ = 0U;
+  hmsc->scsi_sense[hmsc->scsi_sense_tail].w.b.ASCQ = ASCQ;
   hmsc->scsi_sense_tail++;
 
   if (hmsc->scsi_sense_tail == SENSE_LIST_DEEPTH)
@@ -768,6 +777,12 @@ void SCSI_SenseCode(USBD_HandleTypeDef *pdev, uint8_t lun, uint8_t sKey, uint8_t
   }
 }
 
+
+__weak uint8_t USBD_MSC_MediaPreparing(uint8_t lun)
+{
+  UNUSED(lun);
+  return 0U;
+}
 
 /**
   * @brief  Optional weak hook for media ejection.

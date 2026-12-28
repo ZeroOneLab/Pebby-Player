@@ -14,7 +14,7 @@
 #include "board_config.h"
 
 /* 固件标识 */
-#define APP_FIRMWARE_VERSION            "1.5.8"
+#define APP_FIRMWARE_VERSION            "2.0.0"
 #define APP_PRODUCT_MODEL               "Pebby-Player"
 
 /* 通用基础功能 */
@@ -40,10 +40,18 @@
 #define APP_UI_LANGUAGE_DEFAULT         APP_UI_LANGUAGE_ZH_CN
 #define APP_UI_FONT_MODE                2               /**< 0=片内基础菜单，1=片内常用，2=基础菜单+浏览器外置字库 */
 #define APP_UI_FONT_FILE_PATH           APP_SD_SYSTEM_DIR "/FONT/FONT12.BIN"
-#define APP_UI_BRIGHTNESS_DEFAULT       0xCFu           /**< 1~255 */
+#define APP_UI_BRIGHTNESS_DEFAULT       127u            /**< 50%（1~255） */
 #define APP_UI_SCREEN_FPS_DEFAULT       60u
 #define APP_UI_FPS_DEFAULT              60u
 #define APP_UI_MENU_LOOP_DEFAULT        1u              /**< 菜单与文件浏览首尾循环 */
+#define APP_UI_SMALL_SECONDS_DEFAULT    1u              /**< 时钟主页缩小秒钟 */
+#define APP_UI_HOME_KEY_ICONS_DEFAULT   0u              /**< 时钟主页默认显示“调时”和“菜单” */
+#define APP_UI_MENU_NUMBERS_DEFAULT     1u              /**< 菜单与文件列表显示序号 */
+#define APP_UI_MENU_ICONS_DEFAULT       1u              /**< 主菜单显示图标 */
+/* 三个时间均从最后一次操作起算，0 表示关闭对应计时。 */
+#define APP_UI_DIM_MINUTES_DEFAULT      2u
+#define APP_UI_OFF_MINUTES_DEFAULT      3u
+#define APP_UI_SLEEP_MINUTES_DEFAULT    5u
 #define APP_UI_SCREEN_DIM_MAX_MINUTES   60u             /**< 暗屏时间上限，分钟 */
 #define APP_UI_SCREEN_OFF_MAX_MINUTES   60u             /**< 熄屏时间上限，分钟 */
 #define APP_UI_SCREEN_DIM_BRIGHTNESS    1u              /**< 暗屏固定对比度目标 */
@@ -78,6 +86,8 @@
 #define APP_AUDIO_VOLUME_DEFAULT        10u             /**< 设备音量 0~30 */
 #define APP_AUDIO0_DEV_NAME             "es8388"
 #define APP_PLAYER_EN                   1
+#define APP_MEDIA_PATH_BYTES            256u            /**< 音乐和书籍的完整 UTF-8 路径，含盘符和结尾 NUL */
+#define APP_MUSIC_PATH_BYTES            APP_MEDIA_PATH_BYTES
 #define APP_PLAYER_MODE_DEFAULT         0u              /**< 目录循环 */
 #define APP_PLAYER_SCOPE_DEFAULT        0u              /**< 0=当前文件夹，1=全部（含子文件夹） */
 
@@ -101,7 +111,8 @@
 #define APP_SD0_DEV_NAME                "sd0"
 #define APP_SD0_DRIVE                   "0:"            /**< FatFs 卷号，与设备实例序号无关 */
 #define APP_SD0_HOTPLUG_EN              1
-#define APP_SD_SYSTEM_DIR               APP_SD0_DRIVE "/PEBBY_SYSTEM"
+#define APP_SD_SYSTEM_NAME              "PEBBY_SYSTEM"
+#define APP_SD_SYSTEM_DIR               APP_SD0_DRIVE "/" APP_SD_SYSTEM_NAME
 #define APP_SD_MUSIC_DIR                APP_SD_SYSTEM_DIR "/MUSIC"
 
 /* KV 参数持久化 */
@@ -113,9 +124,10 @@
 #define APP_USB_EN                      (APP_USB_MSC_EN || APP_USB_VCP_EN || APP_USB_AUDIO_EN)
 #define APP_USB_MSC_EN                  (APP_USB_MSC_SD_EN)
 #define APP_USB_VCP_EN                  (APP_LOG_USB_CDC_EN || APP_SHELL_USB_CDC_EN)
+#define APP_USB_CDC_DEFAULT             0u              /**< 虚拟串口通信，按需从连接电脑菜单开启 */
 #define APP_USB_MSC_SD_EN               1
 #define APP_USB_MSC_IO_BYTES            2048u           /**< 每批四个 SD 扇区 */
-#define APP_USB_AUDIO_EN                1               /**< 编译 USB 声卡，运行时由菜单开启 */
+#define APP_USB_AUDIO_EN                1               /**< 编译 USB 声卡，支持手动或连接时自动开启 */
 #define APP_LOG_USB_CDC_EN              (APP_LOG_EN)
 #define APP_SHELL_USB_CDC_EN            (APP_SHELL_EN)
 #define APP_USB_BOOT_WAIT_MS            1000u           /**< 开机 USB 日志等待预算（ms）；0 不等待 */
@@ -198,6 +210,19 @@
 #endif
 #if APP_UI_EN && APP_UI_MENU_LOOP_DEFAULT > 1u
 #error "Default menu loop must be 0 or 1"
+#endif
+#if APP_UI_EN && (APP_UI_DIM_MINUTES_DEFAULT > APP_UI_SCREEN_DIM_MAX_MINUTES || \
+    APP_UI_OFF_MINUTES_DEFAULT > APP_UI_SCREEN_OFF_MAX_MINUTES || \
+    APP_UI_SLEEP_MINUTES_DEFAULT > APP_UI_SCREEN_OFF_MAX_MINUTES || \
+    (APP_UI_OFF_MINUTES_DEFAULT && APP_UI_DIM_MINUTES_DEFAULT >= APP_UI_OFF_MINUTES_DEFAULT))
+#error "Invalid default display timeouts"
+#endif
+#if APP_USB_CDC_DEFAULT > 1u
+#error "Default USB CDC setting must be 0 or 1"
+#endif
+#if APP_UI_EN && (APP_UI_SMALL_SECONDS_DEFAULT > 1u || APP_UI_HOME_KEY_ICONS_DEFAULT > 1u || \
+                  APP_UI_MENU_NUMBERS_DEFAULT > 1u || APP_UI_MENU_ICONS_DEFAULT > 1u)
+#error "Default UI style switches must be 0 or 1"
 #endif
 #if APP_UI_SCREEN_DIM_MAX_MINUTES == 0 || APP_UI_SCREEN_DIM_MAX_MINUTES > 60u || \
     APP_UI_SCREEN_OFF_MAX_MINUTES == 0 || APP_UI_SCREEN_OFF_MAX_MINUTES > 60u

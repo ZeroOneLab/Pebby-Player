@@ -538,17 +538,17 @@ static void tetris_choices(int y, char *left, char *right)
     lcd_set_driver_mode(write_1);
 }
 
-static void tetris_pause_panel(uint8_t chinese)
+static void tetris_pause_panel(void)
 {
-    char *labels[] = {chinese ? "继续" : "Resume", chinese ? "重玩" : "Replay",
-                      chinese ? "退出" : "Exit"};
+    char *title, *labels[3];
+    uint8_t count = app_ui_game_pause_options(&title, labels);
 
     lcd_set_driver_mode(write_0);
     tetris_fill(1, 32, 62, 96);
     lcd_set_driver_mode(write_1);
     tetris_box(1, 32, 62, 96);
-    tetris_center(35, chinese ? "已暂停" : "Paused");
-    for (uint8_t i = 0u; i < 3u; i++) {
+    tetris_center(35, title);
+    for (uint8_t i = 0u; i < count; i++) {
         int y = 49 + i * 15;
 
         if (i == s_tetris->focus) {
@@ -630,7 +630,7 @@ static void tetris_draw_frame(void)
         break;
     case TETRIS_PAUSED:
         tetris_board();
-        tetris_pause_panel(chinese);
+        tetris_pause_panel();
         break;
     case TETRIS_RESULT:
         tetris_center(6, s_tetris->new_record ? (chinese ? "新纪录!" : "New best!") :
@@ -646,8 +646,8 @@ static void tetris_draw_frame(void)
             else snprintf(text, sizeof(text), "Top --");
             tetris_center(60, text);
         }
-        tetris_choices(86, chinese ? "重开" : "New", chinese ? "退出" : "Exit");
-        tetris_center(112, chinese ? "长按返回" : "Hold:Back");
+        tetris_choices(86, chinese ? "重玩" : "New", chinese ? "退出" : "Exit");
+        tetris_center(112, chinese ? "长按回看" : "Hold:View");
         break;
     case TETRIS_COUNTDOWN:
         tetris_board();
@@ -858,6 +858,11 @@ void app_tetris_ui_key(uint8_t key, Key_return_t event)
     }
     state = s_tetris->state;
     key = portrait_keys[g_app_tetris_direction == APP_TETRIS_SCREEN_RIGHT][key];
+    if (state == TETRIS_PAUSED) {
+        s_tetris->dirty = 1u;
+        if (app_ui_game_pause_key(&s_tetris->focus, key, event, 1u)) tetris_confirm();
+        return;
+    }
     if (key == 5u) {
         if ((state == TETRIS_RUNNING || state == TETRIS_COUNTDOWN) &&
             (event == start_short_press || event == start_long_press)) {
@@ -883,15 +888,7 @@ void app_tetris_ui_key(uint8_t key, Key_return_t event)
         return;
     }
     if (event != start_short_press) return;
-    if (state == TETRIS_PAUSED) {
-        if (key == 1u && s_tetris->focus > 0u) {
-            s_tetris->focus--;
-            s_tetris->dirty = 1u;
-        } else if (key == 3u && s_tetris->focus < TETRIS_EXIT) {
-            s_tetris->focus++;
-            s_tetris->dirty = 1u;
-        }
-    } else if (state == TETRIS_RESULT) {
+    if (state == TETRIS_RESULT) {
         if (key == 2u) s_tetris->focus = 0u;
         else if (key == 4u) s_tetris->focus = 1u;
         s_tetris->dirty = 1u;

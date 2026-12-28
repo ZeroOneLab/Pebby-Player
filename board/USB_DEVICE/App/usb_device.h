@@ -20,8 +20,9 @@ typedef enum {
 } usb_device_state_t;
 
 typedef enum {
-    USB_DEVICE_MODE_DATA = 0, /**< 常规 CDC / MSC */
-    USB_DEVICE_MODE_AUDIO,   /**< UAC 播放及编译启用的 CDC */
+    USB_DEVICE_MODE_READER = 0, /**< 读卡器独占 USB，向手机提供单一 MSC 接口 */
+    USB_DEVICE_MODE_AUDIO,      /**< UAC 播放及编译启用的 CDC */
+    USB_DEVICE_MODE_CONSOLE,    /**< 单独使用 CDC 虚拟串口 */
 } usb_device_mode_t;
 
 /**
@@ -84,6 +85,10 @@ int usb_device_host_configured(void);
 #if APP_USB_MSC_EN
 /** @brief 重新导出介质前清除 MSC 类的弹出状态，保留当前 USB 会话。 */
 void usb_device_msc_rearm(void);
+#if USBD_MSC_DEFER_FIRST_CBW
+/** 仅在首次接收仍待启动且配置有效时，按介质状态或时限放行。 */
+void usb_device_msc_poll(uint8_t expired);
+#endif
 #endif
 
 /* ST 类和 HAL 回调共享的设备实例；业务通过上面的接口查询状态。 */

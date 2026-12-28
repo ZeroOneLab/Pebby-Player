@@ -37,6 +37,10 @@ typedef enum {
     APP_SETTING_AUTO_SLEEP,         /**< 电池空闲进入 Stop 的分钟数 */
     APP_SETTING_TIMER_SLEEP,        /**< 定时停止后进入 Stop */
     APP_SETTING_UART_DEBUG,        /**< USART1 日志和 Shell，出厂关闭 */
+    APP_SETTING_SMALL_SECONDS,     /**< 主页秒钟使用小字号 */
+    APP_SETTING_MENU_NUMBERS,      /**< 菜单与文件列表显示序号 */
+    APP_SETTING_MENU_ICONS,        /**< 主菜单显示图标 */
+    APP_SETTING_HOME_KEY_ICONS,    /**< 时钟主页左右键提示使用图标 */
     APP_SETTING_COUNT,             /**< 参数项数量（哨兵，勿作为 ID 使用） */
 } app_setting_id_t;
 

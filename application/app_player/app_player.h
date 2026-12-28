@@ -5,7 +5,6 @@
 
 #include "audio_svc.h"
 
-#define APP_PLAYER_NAME_LEN  128u  /**< 播放文件名缓冲大小 */
 #define APP_PLAYER_LYRIC_OFFSET_MAX_MS 2000 /**< 用户歌词偏移上限（ms） */
 #define APP_PLAYER_TIMER_MAX_MINUTES 90u /**< 一次性定时上限，分钟 */
 
@@ -27,10 +26,10 @@ typedef enum {
 
 /* 数值用于 player.mode 持久化；目录循环保留为默认值 0。 */
 typedef enum {
-    APP_PLAYER_MODE_DIRECTORY_LOOP = 0, /**< 当前目录首尾循环 */
-    APP_PLAYER_MODE_SEQUENCE,           /**< 当前目录顺序播放，末曲后停止 */
+    APP_PLAYER_MODE_DIRECTORY_LOOP = 0, /**< 在当前播放范围内首尾循环 */
+    APP_PLAYER_MODE_SEQUENCE,           /**< 按当前范围顺序播放，末曲后停止 */
     APP_PLAYER_MODE_SINGLE_LOOP,        /**< 单曲循环，手动仍可切歌 */
-    APP_PLAYER_MODE_RANDOM,             /**< 下一曲随机；上一曲回取最多三首运行期历史 */
+    APP_PLAYER_MODE_RANDOM,             /**< 随机播放，前后共用三首历史 */
     APP_PLAYER_MODE_COUNT
 } app_player_mode_t;
 
@@ -41,15 +40,16 @@ typedef enum {
     APP_PLAYER_SCOPE_COUNT
 } app_player_scope_t;
 
-/** 播放页显示标志，可组合；分行时歌词和频谱互斥。 */
+/** 播放页显示标志，可组合。歌词和频谱同显时快照自动包含同行标志。 */
 #define APP_PLAYER_DISPLAY_LYRIC    0x01u
 #define APP_PLAYER_DISPLAY_SPECTRUM 0x02u
 #define APP_PLAYER_DISPLAY_INLINE   0x04u
+#define APP_PLAYER_DISPLAY_CONTENT  (APP_PLAYER_DISPLAY_LYRIC | APP_PLAYER_DISPLAY_SPECTRUM)
+#define APP_PLAYER_DISPLAY_DEFAULT  APP_PLAYER_DISPLAY_CONTENT
 #define APP_PLAYER_DISPLAY_MASK     0x07u
 
 typedef struct {
     app_player_state_t state;             /**< 当前播放状态 */
-    char name[APP_PLAYER_NAME_LEN];        /**< 文件名副本 */
     uint32_t track_id;                     /**< 曲目会话编号，防止旧界面请求定位新曲 */
     uint8_t seeking;                       /**< 定位请求处理中 */
     uint8_t playlist_id;                   /**< 自建歌单 ID，0 表示普通播放或收藏 */
@@ -65,6 +65,7 @@ typedef struct {
     int error;                            /**< 播放错误码 */
     audio_failure_stage_t error_stage;     /**< 播放失败阶段 */
     uint8_t card_removed;                 /**< 播放期间检测到拔卡 */
+    uint32_t file_size;                   /**< 包含文件头和标签的总字节数，0 表示未知 */
 } app_player_snapshot_t;
 
 typedef struct {
@@ -90,6 +91,7 @@ typedef struct {
     uint16_t minutes;     /**< 剩余分钟，向上取整；尚未播放时为设定时长 */
     uint8_t finish_track; /**< 到时是否播完本曲 */
     uint8_t expired;      /**< 已到时，与关闭区分 */
+    uint8_t running;      /**< 开播后计时，待开播的预设不扣时间 */
 } app_player_timer_t;
 
 /**
@@ -254,18 +256,19 @@ int app_player_hold_idle(void);
 void app_player_release_idle(void);
 
 /**
- * @brief   请求下一曲；随机模式重新随机，其他模式按当前范围顺序首尾回绕
+ * @brief   请求下一曲；随机模式先沿历史前进，到最新后随机，其他模式按当前范围顺序首尾回绕
  * @param   无
  * @retval  ERR_OK 已接受；ERR_NOT_READY 当前不可切歌
- * @note    “全部歌曲”范围按递归目录顺序；随机仍只在当前文件夹内。
+ * @note    文件夹随机遵循播放范围，收藏和歌单只在当前列表中随机。
  */
 int app_player_next(void);
 
 /**
- * @brief   请求上一曲；随机模式重新随机，不返回播放历史
+ * @brief   请求上一曲；随机时最多回溯三首，到最早时保持当前播放
  * @param   无
  * @retval  ERR_OK 已接受；ERR_NOT_READY 当前不可切歌
- * @note    “全部歌曲”范围的上一曲会回到上一棵子树最后一首。
+ * @retval  ERR_EMPTY 随机播放已到最早记录，未请求停止音频
+ * @note    选择「全部文件夹」时，按顺序查找上一曲可跨目录回到前一子树的最后一首。
  */
 int app_player_prev(void);
 
@@ -275,6 +278,8 @@ int app_player_prev(void);
  * @retval  ERR_OK 成功；ERR_NOT_READY 当前不可切换
  */
 int app_player_toggle_pause(void);
+/** 延迟的中键单击只对原来的曲目生效。 */
+int app_player_toggle_track(uint32_t track_id);
 
 /**
  * @brief   设置当前会话的暂停状态，重复设置同一状态返回成功
@@ -330,7 +335,7 @@ int app_player_get_mode(app_player_mode_t *mode);
  * @brief   设置播放范围，不中断当前歌曲
  * @param   [in] scope: 播放范围，影响后续自然结束和手动切歌
  * @retval  ERR_OK 成功；ERR_RANGE 范围无效；ERR_NOT_READY 尚未初始化
- * @note    随机和单曲循环当前只在当前文件夹内生效，范围设置仍会保存。
+ * @note    范围适用于文件夹顺序、循环、随机及单曲循环时的手动切歌。
  */
 int app_player_set_scope(app_player_scope_t scope);
 
@@ -345,13 +350,13 @@ int app_player_get_scope(app_player_scope_t *scope);
  * @brief   设置播放页显示标志，不中断当前歌曲
  * @param   [in] flags: APP_PLAYER_DISPLAY_* 组合；0 表示仅显示曲目信息
  * @retval  ERR_OK 成功；ERR_RANGE 含未知标志；ERR_NOT_READY 尚未初始化
- * @note    分行且同时请求歌词与频谱时保留歌词，清除频谱标志。
+ * @note    同时显示歌词和频谱时，快照将歌名和歌手合为一行，保留用户原来的排版偏好。
  */
 int app_player_set_display_flags(uint8_t flags);
 
 /**
  * @brief   读取播放页显示标志
- * @param   [out] flags: 已归一化的 APP_PLAYER_DISPLAY_* 组合
+ * @param   [out] flags: 用户选择的 APP_PLAYER_DISPLAY_* 组合，同行位保留原偏好
  * @retval  ERR_OK 成功；ERR_PARAM 输出参数为空；ERR_NOT_READY 尚未初始化
  */
 int app_player_get_display_flags(uint8_t *flags);
@@ -379,6 +384,7 @@ int app_player_get_lyric_offset(int16_t *offset_ms);
  * @note    只在曲目切换/歌词加载时调用，避免在绘制回调中复制长路径。
  */
 int app_player_copy_path(char *path, uint32_t size);
+int app_player_copy_track_path(char *path, uint32_t size, uint32_t track_id);
 
 /**
  * @brief   查询音频读取等待文件系统锁的最长时间
@@ -388,7 +394,7 @@ int app_player_copy_path(char *path, uint32_t size);
 uint32_t app_player_read_wait_max(uint8_t reset);
 
 /**
- * @brief   复制播放状态，不暴露内部对象
+ * @brief   复制播放状态，不含文件名；换曲时可按 track_id 单独复制完整路径
  * @param   [out] snapshot: 状态副本
  * @retval  ERR_OK 成功；ERR_PARAM 输出参数为空；ERR_NOT_READY 尚未初始化
  */

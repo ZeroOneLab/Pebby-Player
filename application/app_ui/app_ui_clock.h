@@ -3,24 +3,9 @@
 
 #include <stdint.h>
 
-#include "wegui_4key_port.h"   
+#include "wegui_4key_port.h"
 
-extern int16_t g_app_clock_year;
-extern int16_t g_app_clock_month;
-extern int16_t g_app_clock_day;
-extern int16_t g_app_clock_hour;
-extern int16_t g_app_clock_minute;
-extern int16_t g_app_clock_second;
-
-/* 时间设置滑条：确认退出时写入 RTC */
-void app_clock_set_year(void);
-void app_clock_set_month(void);
-void app_clock_set_day(void);
-void app_clock_set_hour(void);
-void app_clock_set_minute(void);
-void app_clock_set_second(void);
-
-/* 时钟显示页（mProgram）生命周期 */
+/* 时钟首页和钟面调时共用的自绘页面回调 */
 void app_clock_begin(void);
 void app_clock_quit(void);
 void app_clock_loop(void);
@@ -37,7 +22,7 @@ uint8_t app_clock_refresh(uint8_t ui_farmes, uint16_t time_count);
 /* 自绘页面按键回调（由 app_ui.c 的 app_ui_program_key 分发） */
 void app_clock_user_key(uint8_t key, Key_return_t key_value);
 
-/* 主菜单左键先复位光标，光标在标题行时回时钟首页。 */
+/* 从主菜单返回时清空菜单历史，直接回到时钟首页。 */
 void app_clock_main_back(void);
 
 /* 秒表与倒计时由 UI 任务推进，允许离开页面继续计时。 */
