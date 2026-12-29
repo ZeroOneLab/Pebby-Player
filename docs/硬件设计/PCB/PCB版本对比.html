@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PCB 版本对比 · Pebby-Player</title>
+<style>:root{font-family:"HarmonyOS Sans SC","Microsoft YaHei",system-ui,sans-serif;color:#162c41;background:white;--blue:#135b9a;--muted:#51667a;--line:#dce5ed;--wash:#eff5fa;line-height:1.65}
+*{box-sizing:border-box}
+body{margin:0 auto;padding:0 38px;max-width:1060px}
+header,nav,.name,.actions,.group,footer{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+header,footer{justify-content:space-between;padding:21px 0}
+header{border-bottom:1px solid var(--line)}
+.name{font-size:20px;font-weight:800;gap:9px;letter-spacing:-.6px}
+svg{color:var(--blue)}
+nav,a,button{font-size:14px;color:var(--blue);font-weight:600;text-underline-offset:4px}
+nav a{text-decoration:none}
+nav [aria-current]{color:#152c42;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:7px}
+a:hover{color:#003458;text-decoration:underline}
+button{border:0;cursor:pointer;background:var(--wash);padding:7px 15px;border-radius:6px;font:inherit}
+.lead{display:grid;grid-template-columns:1.28fr 1fr;align-items:center;gap:35px;padding:30px 0 27px}
+figure{margin:0}
+figure img{display:block;width:100%;height:210px;object-fit:contain}
+figcaption{font-size:13px;text-align:center;color:var(--muted);margin-top:7px}
+h1,h2,h3,p,ol{margin:0}
+h1{font-size:clamp(31px,5.5vw,46px);line-height:1.28;letter-spacing:-.035em;margin-bottom:16px}
+h2{font-size:22px;margin:24px 0 11px;letter-spacing:-.02em}
+p,li{color:#42596e}
+.lead p{font-size:17px;line-height:1.85}
+.lead div a{display:inline-block;margin-top:15px}
+b,strong{color:#162c41}
+table{border-collapse:collapse;width:100%;text-align:left;table-layout:fixed;font-size:15px}
+th,td{padding:11px 14px;vertical-align:top;border-bottom:1px solid var(--line)}
+thead{background:var(--wash);color:var(--blue)}
+th:first-child{width:19%}
+.group{gap:10px;margin:10px 0}
+.group a{font-size:14px;padding:7px 14px;border:1px solid #c1d4e4;border-radius:6px;text-decoration:none;white-space:nowrap}
+.group a:hover{border-color:var(--blue);background:var(--wash)}
+.options{border-top:1px solid var(--line)}
+.option{display:grid;align-items:center;grid-template-columns:1fr auto;gap:10px;padding:16px 0;border-bottom:1px solid var(--line);scroll-margin-top:22px;break-inside:avoid}
+.option:target{background:#eef7ff;box-shadow:0 0 0 9px #eef7ff}
+.option h3{font-size:17px}
+.option p,.hint,ol,footer{font-size:14px}
+.option p{margin-top:4px}
+.hint{margin:12px 0 6px}
+ol{padding-left:1.4em}
+ol li{padding-left:4px;margin:6px 0}
+footer{border-top:1px solid var(--line);margin-top:28px;padding-bottom:36px}
+@media(max-width:860px){.option{display:block}.lead{gap:15px}.group{margin-bottom:0}}
+@media(max-width:680px){body{padding:0 18px}header,footer,nav{gap:14px}header{padding:16px 0}nav{width:100%;justify-content:space-between}nav,nav a{font-size:13px}nav button{padding:6px 11px}.lead{display:block;padding:25px 0 15px}.lead p{font-size:16px}.lead div a{margin-top:10px}figure img{height:180px;margin:18px 0 0}figcaption{font-size:12px}table{font-size:14px}th,td{padding:10px 6px;overflow-wrap:anywhere}th:first-child{width:23%}.group{gap:7px}.group a{padding:6px 10px;font-size:13px}footer{justify-content:flex-start}}
+@media print{@page{size:A4;margin:13mm}body{padding:0;font-size:10pt}nav,footer{display:none}header,.option{padding:8px 0}h2{margin:14px 0 6px}h1{font-size:26pt}.lead{padding:12px 0;display:grid}.lead p,table,.hint,ol,.option p{font-size:10pt}.group a{color:inherit;font-size:9pt;border:0;padding:0 4px}.option{display:grid}figure img{height:140px}th,td{padding:6px 9px}}</style>
+</head>
+<body>
+<header>
+  <div class="name"><svg width="27" height="26" viewBox="0 0 27 26" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" aria-hidden="true"><path d="M2 11v4M7.7 6v14M13.5 2v22M19.3 7v12M25 10v6"/></svg>Pebby-Player</div>
+  <nav aria-label="硬件资料"><span aria-current="page">主板</span><a href="../外壳/外壳版本记录.html">外壳</a><a href="../../硬件实测/实测报告.html">实测报告</a><button onclick="window.print()">打印 / PDF</button></nav>
+</header>
+<main>
+<section class="lead">
+  <div><h1>PCB 版本对比</h1><p>先看耳机座旁的电容，再看 TF 卡座的位置。<strong>两版主板使用同一套固件</strong>，选壳时请核对主板丝印或制板文件。</p><a href="../外壳/外壳版本记录.html">按主板选外壳 →</a></div>
+  <figure><a href="主板图片/主板全景.png"><img src="主板图片/主板全景.png" alt="V2.0 主板 · 耳机座旁有两颗圆柱形电容"></a><figcaption>V2.0 主板 · 耳机座旁有两颗圆柱形电容</figcaption></figure>
+</section>
+<table aria-label="主板识别与适配">
+<thead><tr><th>核对位置</th><th>PCB V1.0</th><th>PCB V2.0</th></tr></thead>
+<tbody>
+<tr><th>耳机输出</th><td>每声道两颗 47 µF 贴片陶瓷电容</td><td>每声道一颗 220 µF 铝电解电容</td></tr>
+<tr><th>TF 卡座</th><td>靠近板边</td><td>向板内移动约 1.78 mm</td></tr>
+<tr><th>外壳</th><td><a href="../外壳/外壳版本记录.html#v11">整套打印选 V1.1</a><br><a href="../外壳/外壳版本记录.html#v10">原版补件选 V1.0</a></td><td><a href="../外壳/外壳版本记录.html#v20">选 V2.0 弧形导向窗</a></td></tr>
+<tr><th>烧录口 CN1</th><td>1 脚 3V3，2 脚 GND</td><td>1 脚 GND，2 脚 3V3</td></tr>
+</tbody></table>
+<p class="hint"><strong>接线前核对 1、2 脚。</strong> 两版顺序相反。3 脚均为 CLK，4 脚均为 DIO。<a href="../硬件复刻.md#接-st-link">查看 SWD 接线图</a></p>
+<h2>制板文件</h2>
+<p class="hint">两版外形均约 30 × 48.54 mm，成品板厚选 1.2 mm。按同一行取用工程、物料和制板文件。</p>
+<div class="options">
+<div id="v20" class="option"><div><h3>PCB V2.0</h3><p>首次制板可选这一版。工程导出于 2026-12-29。</p></div><div class="group"><a href="V2.0/ProPrj_Pebby-Player%20迷你多功能音乐播放器_2026-12-29.epro2" download>嘉立创工程</a><a href="V2.0/SCH_Schematic1_2026-12-23.pdf">原理图</a><a href="V2.0/BOM_Board1_Schematic1_2026-12-23.xlsx" download>BOM</a><a href="V2.0/Gerber_PCB1_2026-12-23.zip" download="Pebby-Player-V2.0-Gerber.zip">Gerber</a></div></div>
+<div id="v10" class="option"><div><h3>PCB V1.0</h3><p>适合复刻原版，卡座靠外。</p></div><div class="group"><a href="V1.0/Pebby-Player-HW-v1.0-EDA.epro2" download>嘉立创工程</a><a href="V1.0/Pebby-Player-HW-v1.0-Schematic.pdf">原理图</a><a href="V1.0/Pebby-Player-HW-v1.0-BOM.xlsx" download>BOM</a><a href="V1.0/Gerber_PCB1_2026-12-23.zip" download="Pebby-Player-V1.0-Gerber.zip">Gerber</a></div></div>
+</div>
+</main>
+<footer><a href="../硬件复刻.md">装配与烧录指南</a><a href="https://github.com/ZeroOneLab/Pebby-Player/releases/download/v2.0.0/Pebby-Player-CAD.zip">SolidWorks 总成与 PCB STEP ↓</a><a href="../../../README.md#资料下载">全部资料</a></footer>
+</body>
+</html>

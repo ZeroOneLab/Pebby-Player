@@ -1,6 +1,6 @@
 # Pebby-Player
 
-<img align="right" width="44%" alt="两台白色 Pebby-Player，一台显示时钟，另一台显示歌词和频谱" src="docs/图片/整机/时钟与播放封面.jpg">
+<img align="right" width="44%" alt="两台白色 Pebby-Player，一台显示时钟，另一台显示歌词和频谱" src="docs/项目展示/整机图片/时钟与播放封面.jpg">
 
 **迷你多功能音乐播放器**
 
@@ -17,7 +17,7 @@
 
 <table width="100%">
 <tr>
-<td width="33%" rowspan="3" align="center" valign="middle"><img width="248" style="max-width:100%;height:auto" alt="音乐播放实拍，从选歌、快进、收藏和切歌，到查看曲目信息、浏览播放设置、创建歌单并返回时钟" src="docs/图片/演示/音乐操作实拍.gif"></td>
+<td width="33%" rowspan="3" align="center" valign="middle"><img width="248" style="max-width:100%;height:auto" alt="音乐播放实拍，从选歌、快进、收藏和切歌，到查看曲目信息、浏览播放设置、创建歌单并返回时钟" src="docs/项目展示/功能演示/音乐操作实拍.gif"></td>
 <td valign="middle"><p><strong>歌词与频谱</strong><br>歌词和 16 段频谱同屏</p></td>
 <td valign="middle"><p><strong>后台播放</strong><br>边听歌边阅读或玩游戏</p></td>
 </tr>
@@ -35,13 +35,13 @@
 - **播放显示**　可单独显示歌词、频谱或曲目信息，调整歌词偏移和滚动速度。
 - **音效设置**　自定义 EQ 可 A/B 试听。支持立体声增强、单声道和左右声道互换。
 
-[按键速查](docs/使用指南/使用手册.md)　·　[完整菜单](docs/使用指南/菜单树.md)
+[按键速查](docs/使用指南/使用手册.md)　·　[完整菜单](docs/使用指南/使用手册.md#完整菜单)
 
 ### 电子书
 
 <table width="100%">
 <tr>
-<td width="28%" align="center" valign="middle"><img width="192" style="max-width:100%;height:auto;aspect-ratio:1;object-fit:contain" alt="电子书实拍，打开 TXT、翻页、查看书籍信息、按章节跳转和切换阅读设置" src="docs/图片/演示/电子书翻页与选章实拍.gif"></td>
+<td width="28%" align="center" valign="middle"><img width="192" style="max-width:100%;height:auto;aspect-ratio:1;object-fit:contain" alt="电子书实拍，打开 TXT、翻页、查看书籍信息、按章节跳转和切换阅读设置" src="docs/项目展示/功能演示/电子书翻页与选章实拍.gif"></td>
 <td valign="middle">
 <p><strong>章节识别</strong>　识别 TXT 中常见的中英文标题，自动生成目录。</p>
 <p><strong>阅读跳转</strong>　从目录选章，或按阅读百分比定位。</p>
@@ -56,11 +56,11 @@
 
 <table width="100%">
 <tr>
-<td width="28%" align="center" valign="middle"><img width="192" style="max-width:100%;height:auto;aspect-ratio:1;object-fit:contain" alt="游戏实拍，转动播放器操作俄罗斯方块，暂停游戏并查看历史榜单和操作说明" src="docs/图片/演示/游戏与横握操作实拍.gif"></td>
+<td width="28%" align="center" valign="middle"><img width="192" style="max-width:100%;height:auto;aspect-ratio:1;object-fit:contain" alt="游戏实拍，转动播放器操作俄罗斯方块，暂停游戏并查看历史榜单和操作说明" src="docs/项目展示/功能演示/游戏与横握操作实拍.gif"></td>
 <td valign="middle">
 <p><strong>五款游戏</strong>　俄罗斯方块、贪吃蛇、推箱子、2048、打砖块。</p>
 <p><strong>竖屏操作</strong>　俄罗斯方块支持两种握法，屏幕可在左侧或右侧。</p>
-<p><strong>历史榜单</strong>　五款游戏各有独立榜单和操作说明，长按中键暂停。</p>
+<p><strong>历史榜单</strong>　五款游戏各有独立榜单和操作说明，支持暂停和继续游戏。</p>
 <p><small>推箱子可选关，双击中键可撤销一步。打砖块也能选关，2048 达标后可继续玩。</small></p>
 </td>
 </tr>
@@ -70,7 +70,7 @@
 
 <table width="100%">
 <tr>
-<td width="28%" align="center" valign="middle"><img width="192" style="max-width:100%;height:auto;aspect-ratio:1;object-fit:contain" alt="时钟实拍，设置亮屏闹钟、运行倒计时和秒表、切换时钟显示样式" src="docs/图片/演示/闹钟倒计时与秒表实拍.gif"></td>
+<td width="28%" align="center" valign="middle"><img width="192" style="max-width:100%;height:auto;aspect-ratio:1;object-fit:contain" alt="时钟实拍，设置亮屏闹钟、运行倒计时和秒表、切换时钟显示样式" src="docs/项目展示/功能演示/闹钟倒计时与秒表实拍.gif"></td>
 <td valign="middle">
 <p><strong>桌面时钟</strong>　显示日期、电量和播放状态</p>
 <p><strong>亮屏闹钟</strong>　每日定时亮屏，不响铃</p>
@@ -85,7 +85,7 @@
 
 <table width="100%">
 <tr>
-<td width="28%" align="center" valign="middle"><img width="192" style="max-width:100%;height:auto;aspect-ratio:1;object-fit:contain" alt="SD 卡实拍，浏览文件夹和文件，查看挂载状态、总容量和可用空间" src="docs/图片/演示/SD卡浏览与容量实拍.gif"></td>
+<td width="28%" align="center" valign="middle"><img width="192" style="max-width:100%;height:auto;aspect-ratio:1;object-fit:contain" alt="SD 卡实拍，浏览文件夹和文件，查看挂载状态、总容量和可用空间" src="docs/项目展示/功能演示/SD卡浏览与容量实拍.gif"></td>
 <td valign="middle">
 <p><strong>卡片状态</strong>　连接状态、容量和余量</p>
 <p><strong>文件浏览</strong>　仅查看目录和文件</p>
@@ -101,7 +101,7 @@
 
 <table width="100%">
 <tr>
-<td width="28%" align="center" valign="middle"><img width="192" style="max-width:100%;height:auto;aspect-ratio:1;object-fit:contain;background:#f5f7f9" alt="USB 读卡器演示，复制歌曲到卡内并安全弹出" src="docs/图片/演示/读卡器拷歌与弹出.gif"></td>
+<td width="28%" align="center" valign="middle"><img width="192" style="max-width:100%;height:auto;aspect-ratio:1;object-fit:contain;background:#f5f7f9" alt="USB 读卡器演示，复制歌曲到卡内并安全弹出" src="docs/项目展示/功能演示/读卡器拷歌与弹出.gif"></td>
 <td valign="middle">
 <p><strong>USB 读卡器 · 免拔卡传歌</strong></p>
 <p>用 USB 数据线连接电脑或已开启 OTG 的手机，即可读写卡内的歌曲、歌词、电子书和升级包。</p>
@@ -109,7 +109,7 @@
 </td>
 </tr>
 <tr>
-<td width="28%" align="center" valign="middle"><img width="192" style="max-width:100%;height:auto;aspect-ratio:1;object-fit:contain;background:#f5f7f9" alt="USB 声卡演示，选择 Pebby-Player USB Audio 并调节电脑音量" src="docs/图片/演示/电脑选择USB声卡.gif"></td>
+<td width="28%" align="center" valign="middle"><img width="192" style="max-width:100%;height:auto;aspect-ratio:1;object-fit:contain;background:#f5f7f9" alt="USB 声卡演示，选择 Pebby-Player USB Audio 并调节电脑音量" src="docs/项目展示/功能演示/电脑选择USB声卡.gif"></td>
 <td valign="middle">
 <p><strong>USB 声卡 · 用播放器听电脑的声音</strong></p>
 <p>把耳机接在播放器上，电脑的音频输出选择 <code>Pebby-Player USB Audio</code>。音量和 EQ 沿用本机设置。</p>
@@ -123,7 +123,7 @@
 
 <table width="100%">
 <tr>
-<td width="28%" align="center" valign="middle"><img width="192" style="max-width:100%;height:auto;aspect-ratio:1;object-fit:contain" alt="设置实拍，浏览显示与休眠、音量与音效、设备信息和调试选项" src="docs/图片/演示/系统设置与设备信息实拍.gif"></td>
+<td width="28%" align="center" valign="middle"><img width="192" style="max-width:100%;height:auto;aspect-ratio:1;object-fit:contain" alt="设置实拍，浏览显示与休眠、音量与音效、设备信息和调试选项" src="docs/项目展示/功能演示/系统设置与设备信息实拍.gif"></td>
 <td valign="middle">
 <p><strong>熄屏听歌</strong>　在播放面板手动熄屏，音乐继续播放。</p>
 <p><strong>按键防误触</strong>　手动熄屏可锁键，长按中键解锁。</p>
@@ -163,7 +163,7 @@
 2. **装字库**　解压[字库包](docs/使用指南/Pebby-Player-SD.zip)，将 `PEBBY_SYSTEM` 放到卡根目录，用于显示中文歌名、歌词和正文。
 3. **拷歌和书**　歌曲和 TXT 可放在根目录或任意普通文件夹。LRC 歌词推荐与歌曲同目录、同名。可用电脑或开启 OTG 的手机通过[机内读卡器](#连接电脑与手机)直接拷入。
 
-<p align="center"><img width="534" alt="歌曲和 TXT 直接放在卡根目录的示例，升级时才需要 UPDATE.BIN" src="docs/图片/使用/装卡示例.png"></p>
+<p align="center"><img width="534" alt="歌曲和 TXT 直接放在卡根目录的示例，升级时才需要 UPDATE.BIN" src="docs/使用指南/图片/装卡示例.png"></p>
 
 支持最多 10 层子目录，歌曲和书籍的完整路径最长 255 字节（UTF-8）。
 
@@ -171,7 +171,7 @@
 
 **读书**　在时钟页按右键，选「电子书 → 浏览书籍」，找到 TXT 后选「开始阅读」。
 
-[按键速查](docs/使用指南/使用手册.md)　·　[完整菜单树](docs/使用指南/菜单树.md)　·　[常见问题](docs/使用指南/常见问题.md)
+[按键速查](docs/使用指南/使用手册.md)　·　[完整菜单树](docs/使用指南/使用手册.md#完整菜单)　·　[常见问题](docs/使用指南/常见问题.md)
 
 ### 充电与电源
 
@@ -195,14 +195,14 @@ USB-C 接 5 V 电源，可关机充电，也可边充边听。装有电池时，
 
 | V2.0 主板正面 | V2.0 主板背面 |
 | :---: | :---: |
-| <img width="218" alt="V2.0 主板正面 3D 预览，已装 OLED 屏幕，屏幕下方是五颗十字排列的轻触按键" src="docs/图片/主板/屏幕与按键面-带屏.png"> | <img width="218" alt="V2.0 主板背面 3D 预览，电池座、主控、蓝色电源灯和烧录孔" src="docs/图片/主板/芯片与卡座面.png"> |
+| <img width="218" alt="V2.0 主板正面 3D 预览，已装 OLED 屏幕，屏幕下方是五颗十字排列的轻触按键" src="docs/硬件设计/PCB/主板图片/屏幕与按键面-带屏.png"> | <img width="218" alt="V2.0 主板背面 3D 预览，电池座、主控、蓝色电源灯和烧录孔" src="docs/硬件设计/PCB/主板图片/芯片与卡座面.png"> |
 | OLED 屏幕、五颗轻触按键、安装孔 | 主控、音频芯片、卡座及接口 |
 
 **STM32F401RET6** 负责读卡、显示和音频解码，其中 MP3 使用 Helix 软件解码。**ES8388** 通过 I²S 接收音频，驱动耳机输出。
 
 ### 外壳怎样装在一起
 
-<p align="center"><img width="478" alt="V2.0 装配动画，前壳、连体键帽、屏幕垫片、主板和后壳依次展开" src="docs/图片/复刻/外壳装配顺序.gif"></p>
+<p align="center"><img width="478" alt="V2.0 装配动画，前壳、连体键帽、屏幕垫片、主板和后壳依次展开" src="docs/硬件设计/装配图片/外壳装配顺序.gif"></p>
 
 五颗键帽连成一件，对准主板的轻触开关。动画取自 SolidWorks 导出模型，绿色标出屏幕垫片，省略了 OLED 面板、电池和螺丝。打印前请按[主板版本](#版本说明)选后壳。
 
@@ -218,36 +218,36 @@ USB-C 接 5 V 电源，可关机充电，也可边充边听。装有电池时，
 
 用 15 档音量播放同一段测试音，熄屏后平均电流**降低约 19%**。
 
-<p align="center"><img width="632" alt="V2.0 实测，亮屏与熄屏播放、插卡时钟、休眠及关机电流对照，关机单独以微安计" src="docs/图片/实测/整机电流对照.png"></p>
+<p align="center"><img width="632" alt="V2.0 实测，亮屏与熄屏播放、插卡时钟、休眠及关机电流对照，关机单独以微安计" src="docs/硬件实测/对比图表/整机电流对照.png"></p>
 
-[查看各场景的测量条件和原图](docs/硬件实测/目录说明.md#关机和休眠相差多少)
+[查看各场景的测量条件和原图](docs/硬件实测/测试说明.md#关机和休眠相差多少)
 
 ### 耳机口的低频表现
 
 用同一副耳机，以 20 档音量测量同一声道。**在 20 Hz 处，V2.0 主板的衰减比 V1.0 小约 11 dB**。
 
-<p align="center"><img width="632" alt="两版主板的 21 点耳机口频响曲线，同一负载下低频 −3 dB 点约为 94 Hz 和 18 Hz" src="docs/图片/实测/耳机口频率响应.png"></p>
+<p align="center"><img width="632" alt="两版主板的 21 点耳机口频响曲线，同一负载下低频 −3 dB 点约为 94 Hz 和 18 Hz" src="docs/硬件实测/对比图表/耳机口频率响应.png"></p>
 
-[原始波形与条件](docs/硬件实测/目录说明.md#频响怎么比)　·　[交互频响曲线](docs/硬件实测/硬件实测对比.html)
+[原始波形与条件](docs/硬件实测/测试说明.md#频响怎么比)　·　[交互频响曲线](docs/硬件实测/实测报告.html)
 
 ## 复刻指南
 
 ### 选板、备料与下单
 
-首次制板可选 [V2.0 主板与配套外壳](docs/版本与选型.md#直接取对应的文件)。按同版 BOM 备料，电池、打印件和螺丝另备。
+首次制板可选 [V2.0 主板与配套外壳](docs/硬件设计/硬件复刻.md#直接取对应的文件)。按同版 BOM 备料，电池、打印件和螺丝另备。
 
-**焊接要点**　0402 阻容、ES8388 底部焊盘、30 针 OLED 排线、USB-C 数据脚。[焊点图](docs/图片/复刻/焊点与连锡处理.png)
+**焊接要点**　0402 阻容、ES8388 底部焊盘、30 针 OLED 排线、USB-C 数据脚。[焊点图](docs/硬件设计/装配图片/焊点与连锡处理.png)
 
 **裸板测试**　烧录后用 USB-C 供电，测试屏幕、按键、读卡和播放。
 
 - **屏幕**　0.96 英寸、128 × 64、SSD1315，选 **30 针焊接排线裸屏**，核对排线顺序和外形。
-- **电池**　样机用 301640。可接 **1.25 mm、2 针**电池座，或直焊至 U7 焊盘。[接法与极性](docs/复刻指南.md#电池怎么接)
+- **电池**　样机用 301640。可接 **1.25 mm、2 针**电池座，或直焊至 U7 焊盘。[接法与极性](docs/硬件设计/硬件复刻.md#电池怎么接)
 - **外壳**　前壳、后壳、连体按键和屏幕垫片。样机用 4 颗 **M2×10 mm** 螺丝，装配前核对孔深。
 - **烧录**　ST-Link、**1.27 mm 单排 6 针**排针或转接线。临时固定的排针须断电后取下。
 
 **PCB 下单**　两版 Gerber 压缩包同名，请分目录保存。PCB 约 **30 × 48.54 mm**，成品板厚选 **1.2 mm**，以便按键和接口对齐。
 
-<p align="center"><img width="448" alt="PCB 下单时选择 1.2 mm 成品板厚的示意图" src="docs/图片/复刻/下单板厚.png"></p>
+<p align="center"><img width="448" alt="PCB 下单时选择 1.2 mm 成品板厚的示意图" src="docs/硬件设计/装配图片/下单板厚.png"></p>
 
 ### 焊接与上电检查
 
@@ -255,13 +255,13 @@ USB-C 接 5 V 电源，可关机充电，也可边充边听。装有电池时，
 2. **焊芯片和排线**　先焊低矮元件，再装接口。ES8388 底部焊盘锡量过多会顶起芯片，容易让四周引脚虚焊。板子冷却后对齐 OLED 排线的 1 脚，固定两端再逐脚焊。连锡处加少量助焊剂，用吸锡带去除多余焊锡。
 3. **查 USB-C**　焊牢外壳固定脚，再放大检查尾部数据脚。断电测量时，A6 与 B6（D+）应相通，A7 与 B7（D−）也应相通，**D+ 与 D− 之间不能短路**。
 
-<p align="center"><img width="592" alt="主控引脚、USB-C 插座尾部数据脚和 OLED 排线焊盘位置" src="docs/图片/复刻/焊点与连锡处理.png"></p>
+<p align="center"><img width="592" alt="主控引脚、USB-C 插座尾部数据脚和 OLED 排线焊盘位置" src="docs/硬件设计/装配图片/焊点与连锡处理.png"></p>
 
 **断电查短路**　断开 USB、烧录器和电池，确认无残余电压后，用万用表通断档分别测板端 3V3、USB 5V、电池座正极与 GND。若持续蜂鸣，改用电阻档复查。阻值持续接近零欧时先别上电。下图测点仅对应 **V2.0**，V1.0 的 CN1 第 1、2 脚与图中相反。
 
-<p align="center"><img width="564" alt="V2.0 板端测点与蓝灯位置，标注 3V3、USB 5V、电池座、GND、U8 和 R28" src="docs/图片/复刻/断电检查与蓝灯.png"></p>
+<p align="center"><img width="564" alt="V2.0 板端测点与蓝灯位置，标注 3V3、USB 5V、电池座、GND、U8 和 R28" src="docs/硬件设计/装配图片/断电检查与蓝灯.png"></p>
 
-**首次上电**　先不接电池，用 USB-C 供电并打开开关。装有 U8 和 R28 的板子应亮蓝灯。用直流电压档确认 3V3 对地约为 3.3 V。若已装的灯不亮、电压异常、芯片迅速发热或有异味，立即断电。[测点与排查方法](docs/复刻指南.md#2-焊接和裸板检查)
+**首次上电**　先不接电池，用 USB-C 供电并打开开关。装有 U8 和 R28 的板子应亮蓝灯。用直流电压档确认 3V3 对地约为 3.3 V。若已装的灯不亮、电压异常、芯片迅速发热或有异味，立即断电。[测点与排查方法](docs/硬件设计/硬件复刻.md#2-焊接和裸板检查)
 
 ### 第一次烧录
 
@@ -269,7 +269,7 @@ USB-C 接 5 V 电源，可关机充电，也可边充边听。装有电池时，
 
 **断电取卡，核对 CN1 再接线。** 图中 V2.0 的 1、2 脚依次为 GND、3V3，**V1.0 顺序相反**。用 USB-C 供电时，勿并接烧录器的电源输出。
 
-<p align="center"><img width="506" alt="V2.0 主板 CN1 接线，DIO 接 SWDIO，CLK 接 SWCLK，GND 共地，3V3 仅接目标电压参考输入，SW6 为复位键" src="docs/图片/复刻/SWD接线图.png"></p>
+<p align="center"><img width="506" alt="V2.0 主板 CN1 接线，DIO 接 SWDIO，CLK 接 SWCLK，GND 共地，3V3 仅接目标电压参考输入，SW6 为复位键" src="docs/硬件设计/装配图片/SWD接线图.png"></p>
 
 接好线再供电，按 [STM32 ST-LINK Utility 图文教程](https://zhuanlan.zhihu.com/p/448660584) 写入并校验[引导程序](#资料下载)。本板主控为 **STM32F401RET6**。
 
@@ -285,7 +285,7 @@ HEX 自带地址，**不要全片擦除**。`UPDATE.BIN` 仅用于 SD 卡升级�
 
 | 等待插卡 | 安装成功 |
 | :---: | :---: |
-| <img width="204" alt="引导提示 APP LOST 和 INSERT SD" src="docs/图片/复刻/引导等待插卡.png"> | <img width="204" alt="安装完成提示 UPDATE DONE 和 SUCCESS" src="docs/图片/复刻/应用安装成功.png"> |
+| <img width="204" alt="引导提示 APP LOST 和 INSERT SD" src="docs/硬件设计/装配图片/引导等待插卡.png"> | <img width="204" alt="安装完成提示 UPDATE DONE 和 SUCCESS" src="docs/硬件设计/装配图片/应用安装成功.png"> |
 | 引导程序已运行 | 随后进入播放器 |
 
 ### 合壳前的检查
@@ -301,12 +301,12 @@ HEX 自带地址，**不要全片擦除**。`UPDATE.BIN` 仅用于 SD 卡升级�
 
 | 屏幕与垫片 | 电池与引线 |
 | :---: | :---: |
-| <img width="203" alt="装配实拍，OLED 屏幕翻开后的垫片位置与排线焊点" src="docs/图片/复刻/屏幕与垫片实拍.jpg"> | <img width="203" alt="装配实拍，电池插头、红黑引线和主板四角安装孔" src="docs/图片/复刻/电池与走线实拍.jpg"> |
+| <img width="203" alt="装配实拍，OLED 屏幕翻开后的垫片位置与排线焊点" src="docs/硬件设计/装配图片/屏幕与垫片实拍.jpg"> | <img width="203" alt="装配实拍，电池插头、红黑引线和主板四角安装孔" src="docs/硬件设计/装配图片/电池与走线实拍.jpg"> |
 | 排线留出弯曲余量，焊点不要顶住屏幕 | 断电试放，避开焊点、排针、螺柱和螺丝 |
 
-断开 USB 和烧录器，核对[电池保护与充电规格](docs/复刻指南.md#电池怎么接)。U7 第 1 脚接正极，第 2 脚接负极。直焊只焊主板端的引线，**不要直接焊电芯**。合壳时勿挤压电池。
+断开 USB 和烧录器，核对[电池保护与充电规格](docs/硬件设计/硬件复刻.md#电池怎么接)。U7 第 1 脚接正极，第 2 脚接负极。直焊只焊主板端的引线，**不要直接焊电芯**。合壳时勿挤压电池。
 
-合壳后再检查五键回弹、电源拨杆、插卡退卡和两个插头的行程，复测播放、收藏、读卡器和声卡。[物料、打印与装配详解](docs/复刻指南.md)
+合壳后再检查五键回弹、电源拨杆、插卡退卡和两个插头的行程，复测播放、收藏、读卡器和声卡。[物料、打印与装配详解](docs/硬件设计/硬件复刻.md)
 
 ## 版本说明
 
@@ -318,20 +318,20 @@ HEX 自带地址，**不要全片擦除**。`UPDATE.BIN` 仅用于 SD 卡升级�
 <tr><td>V2.0</td><td>V2.0 外壳</td><td>卡座内移，后壳为弧形导向窗。耳机输出每声道一颗 220 µF 电解电容。</td></tr>
 </table>
 
-[PCB 电路对比](docs/PCB文件/PCB版本对比.html)　·　[外壳结构与打印记录](docs/3D外壳模型/外壳版本记录.html)
+[PCB 电路对比](docs/硬件设计/PCB/PCB版本对比.html)　·　[外壳结构与打印记录](docs/硬件设计/外壳/外壳版本记录.html)
 
 ## 资料下载
 
 | 要做什么 | 下载哪些文件 |
 | --- | --- |
-| 第一次装卡 | [字库包 ZIP](docs/使用指南/Pebby-Player-SD.zip)，解压后把 `PEBBY_SYSTEM` 放到卡根目录 |
+| 第一次装卡 | [字库包 ZIP](https://github.com/ZeroOneLab/Pebby-Player/releases/download/v2.0.0/Pebby-Player-SD.zip) · [Gitee 直下](https://gitee.com/ZeroOneLab/Pebby-Player/raw/v2.0.0/docs/%E4%BD%BF%E7%94%A8%E6%8C%87%E5%8D%97/Pebby-Player-SD.zip) · [百度网盘](https://pan.baidu.com/s/14Jd7RoKGBvY8IloU4HgeAQ?pwd=1234)，解压后把 `PEBBY_SYSTEM` 放到卡根目录 |
 | 更新播放器 | [固件发行页](https://github.com/ZeroOneLab/Pebby-Player/releases) → **Assets** → `UPDATE.BIN`，按 [SD 卡升级](#sd-卡固件升级)操作 |
 | 首次烧录空板 | 从[发行附件](https://github.com/ZeroOneLab/Pebby-Player/releases)取带 `bootloader.hex` 的烧录包和 `UPDATE.BIN`，按[第一次烧录](#第一次烧录)操作 |
-| 制板和打印外壳 | [按主板版本下载](docs/版本与选型.md#直接取对应的文件)原理图、BOM、Gerber 和外壳 STEP，也可打开[嘉立创开源工程](https://oshwhub.com/wang_2869902214/project_gnmvcrwa) |
+| 制板和打印外壳 | [按主板版本下载](docs/硬件设计/硬件复刻.md#直接取对应的文件)原理图、BOM、Gerber 和外壳 STEP，也可打开[嘉立创开源工程](https://oshwhub.com/wang_2869902214/project_gnmvcrwa) |
 
 **完整工程**　[GitHub](https://github.com/ZeroOneLab/Pebby-Player) 选 **Code → Download ZIP**，或在 [Gitee](https://gitee.com/ZeroOneLab/Pebby-Player) 选「克隆/下载 → 下载 ZIP」。源码压缩包不能直接用于升级。
 
-[全部资料](docs/README.md)　·　[编译与打包](docs/开发记录/构建与烧录.md)　·　[ST-LINK Utility 官方下载](https://www.st.com/en/development-tools/stsw-link004.html)
+[全部资料](docs/)　·　[编译与打包](docs/固件开发/构建与烧录.md)　·　[ST-LINK Utility 官方下载](https://www.st.com/en/development-tools/stsw-link004.html)
 
 ## 购买与交流
 

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>外壳选配与打印 · Pebby-Player</title>
+<style>:root{font-family:"HarmonyOS Sans SC","Microsoft YaHei",system-ui,sans-serif;color:#162c41;background:white;--blue:#135b9a;--muted:#51667a;--line:#dce5ed;--wash:#eff5fa;line-height:1.65}
+*{box-sizing:border-box}
+body{margin:0 auto;padding:0 38px;max-width:1060px}
+header,nav,.name,.actions,.group,footer{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+header,footer{justify-content:space-between;padding:21px 0}
+header{border-bottom:1px solid var(--line)}
+.name{font-size:20px;font-weight:800;gap:9px;letter-spacing:-.6px}
+svg{color:var(--blue)}
+nav,a,button{font-size:14px;color:var(--blue);font-weight:600;text-underline-offset:4px}
+nav a{text-decoration:none}
+nav [aria-current]{color:#152c42;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:7px}
+a:hover{color:#003458;text-decoration:underline}
+button{border:0;cursor:pointer;background:var(--wash);padding:7px 15px;border-radius:6px;font:inherit}
+.lead{display:grid;grid-template-columns:1.28fr 1fr;align-items:center;gap:35px;padding:30px 0 27px}
+figure{margin:0}
+figure img{display:block;width:100%;height:210px;object-fit:contain}
+figcaption{font-size:13px;text-align:center;color:var(--muted);margin-top:7px}
+h1,h2,h3,p,ol{margin:0}
+h1{font-size:clamp(31px,5.5vw,46px);line-height:1.28;letter-spacing:-.035em;margin-bottom:16px}
+h2{font-size:22px;margin:24px 0 11px;letter-spacing:-.02em}
+p,li{color:#42596e}
+.lead p{font-size:17px;line-height:1.85}
+.lead div a{display:inline-block;margin-top:15px}
+b,strong{color:#162c41}
+table{border-collapse:collapse;width:100%;text-align:left;table-layout:fixed;font-size:15px}
+th,td{padding:11px 14px;vertical-align:top;border-bottom:1px solid var(--line)}
+thead{background:var(--wash);color:var(--blue)}
+th:first-child{width:19%}
+.group{gap:10px;margin:10px 0}
+.group a{font-size:14px;padding:7px 14px;border:1px solid #c1d4e4;border-radius:6px;text-decoration:none;white-space:nowrap}
+.group a:hover{border-color:var(--blue);background:var(--wash)}
+.options{border-top:1px solid var(--line)}
+.option{display:grid;align-items:center;grid-template-columns:1fr auto;gap:10px;padding:16px 0;border-bottom:1px solid var(--line);scroll-margin-top:22px;break-inside:avoid}
+.option:target{background:#eef7ff;box-shadow:0 0 0 9px #eef7ff}
+.option h3{font-size:17px}
+.option p,.hint,ol,footer{font-size:14px}
+.option p{margin-top:4px}
+.hint{margin:12px 0 6px}
+ol{padding-left:1.4em}
+ol li{padding-left:4px;margin:6px 0}
+footer{border-top:1px solid var(--line);margin-top:28px;padding-bottom:36px}
+@media(max-width:860px){.option{display:block}.lead{gap:15px}.group{margin-bottom:0}}
+@media(max-width:680px){body{padding:0 18px}header,footer,nav{gap:14px}header{padding:16px 0}nav{width:100%;justify-content:space-between}nav,nav a{font-size:13px}nav button{padding:6px 11px}.lead{display:block;padding:25px 0 15px}.lead p{font-size:16px}.lead div a{margin-top:10px}figure img{height:180px;margin:18px 0 0}figcaption{font-size:12px}table{font-size:14px}th,td{padding:10px 6px;overflow-wrap:anywhere}th:first-child{width:23%}.group{gap:7px}.group a{padding:6px 10px;font-size:13px}footer{justify-content:flex-start}}
+@media print{@page{size:A4;margin:13mm}body{padding:0;font-size:10pt}nav,footer{display:none}header,.option{padding:8px 0}h2{margin:14px 0 6px}h1{font-size:26pt}.lead{padding:12px 0;display:grid}.lead p,table,.hint,ol,.option p{font-size:10pt}.group a{color:inherit;font-size:9pt;border:0;padding:0 4px}.option{display:grid}figure img{height:140px}th,td{padding:6px 9px}}</style>
+</head>
+<body>
+<header>
+  <div class="name"><svg width="27" height="26" viewBox="0 0 27 26" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" aria-hidden="true"><path d="M2 11v4M7.7 6v14M13.5 2v22M19.3 7v12M25 10v6"/></svg>Pebby-Player</div>
+  <nav aria-label="硬件资料"><a href="../PCB/PCB版本对比.html">主板</a><span aria-current="page">外壳</span><a href="../../硬件实测/实测报告.html">实测报告</a><button onclick="window.print()">打印 / PDF</button></nav>
+</header>
+<main>
+<section class="lead">
+  <div><h1>外壳选配与打印</h1><p><strong>主板 V2.0 选外壳 V2.0。</strong> 主板 V1.0 重打整套选 V1.1，补打原版零件选 V1.0。先看卡座位置，再选后壳。</p><a href="../PCB/PCB版本对比.html">看图辨认主板 →</a></div>
+  <figure><a href="../装配图片/外壳装配顺序.gif"><img src="../装配图片/外壳装配顺序.gif" alt="V2.0 装配示意 · 绿色为屏幕垫片"></a><figcaption>V2.0 装配示意 · 绿色为屏幕垫片</figcaption></figure>
+</section>
+<h2>打印件下载</h2>
+<p class="hint">每套含四个 STEP 文件。厚度按合壳后计算，不含键帽。</p>
+<div class="options">
+<div id="v20" class="option"><div><h3>外壳 V2.0　配主板 V2.0</h3><p>厚 13 mm。后壳有弧形导向窗，方便按压内缩的 TF 卡。</p></div><div class="group"><a href="V2.0/打印/前壳.STEP" download="Pebby-Player-V2.0-前壳.STEP">前壳</a><a href="V2.0/打印/后壳.STEP" download="Pebby-Player-V2.0-后壳.STEP">后壳</a><a href="V2.0/打印/按键.STEP" download="Pebby-Player-V2.0-按键.STEP">按键</a><a href="V2.0/打印/屏幕垫片.STEP" download="Pebby-Player-V2.0-屏幕垫片.STEP">屏幕垫片</a></div></div>
+<div id="v11" class="option"><div><h3>外壳 V1.1　配主板 V1.0</h3><p>厚 13 mm。后壳为直通窗，四边有定位挡边。整套换新时前后壳、按键一起换。</p></div><div class="group"><a href="V1.1/打印/前壳.STEP" download="Pebby-Player-V1.1-前壳.STEP">前壳</a><a href="V1.1/打印/后壳.STEP" download="Pebby-Player-V1.1-后壳.STEP">后壳</a><a href="V1.1/打印/按键.STEP" download="Pebby-Player-V1.1-按键.STEP">按键</a><a href="V1.1/打印/屏幕垫片.STEP" download="Pebby-Player-V1.1-屏幕垫片.STEP">屏幕垫片</a></div></div>
+<div id="v10" class="option"><div><h3>外壳 V1.0　原版补件</h3><p>厚 12.6 mm。直通卡窗，前后壳平面对接。供原版外壳补件使用。</p></div><div class="group"><a href="V1.0/打印/前壳.STEP" download="Pebby-Player-V1.0-前壳.STEP">前壳</a><a href="V1.0/打印/后壳.STEP" download="Pebby-Player-V1.0-后壳.STEP">后壳</a><a href="V1.0/打印/按键.STEP" download="Pebby-Player-V1.0-按键.STEP">按键</a><a href="V1.0/打印/屏幕垫片.STEP" download="Pebby-Player-V1.0-屏幕垫片.STEP">屏幕垫片</a></div></div>
+</div>
+<p class="hint"><strong>V1.1 与 V2.0</strong> 共用前壳、按键和屏幕垫片。两版后壳的卡窗不同，请按主板选取。</p>
+<h2>摆放与试装</h2>
+<ol>
+<li><strong>前后壳</strong>　外表面贴打印板，内腔朝上。按键圆窝朝下，屏幕垫片平面贴板。</li>
+<li><strong>装入主板</strong>　先放好按键和屏幕垫片，对齐屏幕。整理电池引线，避开螺丝孔和合壳边缘。</li>
+<li><strong>轻合两半</strong>　试按五颗键，检查 TF 卡能否弹出、开关能否拨到位。确认耳机和 USB-C 插头能插到底后，再对角紧固。</li>
+</ol>
+</main>
+<footer><a href="../硬件复刻.md">装配与烧录指南</a><a href="https://github.com/ZeroOneLab/Pebby-Player/releases/download/v2.0.0/Pebby-Player-CAD.zip">SolidWorks 总成与 PCB STEP ↓</a><a href="../../../README.md#资料下载">全部资料</a></footer>
+</body>
+</html>
